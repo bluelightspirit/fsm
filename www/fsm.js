@@ -711,6 +711,12 @@ function ExportAsTypst() {
     var pageSize = PAGE_SIZES[pageSizeKey], pw = pageSize.w, ph = pageSize.h;
     var pwCm = pw * 2.54, phCm = ph * 2.54;
     var out = header + '#import "@preview/cetz:0.4.2"\n';
+    // With no prose to flow around the FSM, "Fit to content" should still
+    // preserve the editor's paper pages. The auto-height flow page below turns
+    // a multi-page diagram into one unusually tall PDF page.
+    if (pageMode === "flow" && !String(precedingText || "").trim() && !String(followingText || "").trim()) {
+      pageMode = true;
+    }
     if (pageMode === "flow") {
       if (flowOptions) {
         var outerWidth = (flowOptions.width / 96).toFixed(4);
@@ -818,17 +824,68 @@ function ExportAsTypst() {
           "        line((0, 0), (" + pwCm.toFixed(3) + ", -" + phCm.toFixed(3) + "), stroke: rgb(0%, 0%, 0%, 0%))\n" +
           data.replace(/\n/g, "\n        ") + "      })";
       }
+      function canvasOrigin(data) {
+        // CeTZ sizes a canvas to its actual drawing bounds. Keep the paper
+        // frame as the baseline, then account for paths that extend beyond it
+        // so absolute page coordinates stay fixed when the canvas is placed.
+        var minX = 0, maxY = 0;
+        function include(x, y) { minX = Math.min(minX, x); maxY = Math.max(maxY, y); }
+        function includeCubic(p0, p1, p2, p3, axis) {
+          var a = -p0 + 3 * p1 - 3 * p2 + p3;
+          var b = 3 * p0 - 6 * p1 + 3 * p2;
+          var c = -3 * p0 + 3 * p1;
+          var A = 3 * a, B = 2 * b, disc = B * B - 4 * A * c;
+          function value(t) { var u = 1 - t; return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3; }
+          var values = [p0, p3];
+          if (Math.abs(A) < 1e-10) {
+            if (Math.abs(B) > 1e-10) { var root = -c / B; if (root > 0 && root < 1) values.push(value(root)); }
+          } else if (disc >= 0) {
+            var root1 = (-B + Math.sqrt(disc)) / (2 * A), root2 = (-B - Math.sqrt(disc)) / (2 * A);
+            if (root1 > 0 && root1 < 1) values.push(value(root1));
+            if (root2 > 0 && root2 < 1) values.push(value(root2));
+          }
+          return axis === "x" ? Math.min.apply(Math, values) : Math.max.apply(Math, values);
+        }
+        String(data || "").split("\n").forEach(function (line) {
+          var tuples = [], re = /\((-?[0-9]+(?:\.[0-9]+)?),\s*(-?[0-9]+(?:\.[0-9]+)?)\)/g, match;
+          while ((match = re.exec(line))) tuples.push({ x: Number(match[1]), y: Number(match[2]) });
+          if (/^\s*bezier\(/.test(line) && tuples.length >= 4) {
+            var pts = tuples.slice(0, 4);
+            include(includeCubic(pts[0].x, pts[2].x, pts[3].x, pts[1].x, "x"), includeCubic(pts[0].y, pts[2].y, pts[3].y, pts[1].y, "y"));
+          } else {
+            tuples.forEach(function (point) { include(point.x, point.y); });
+            var circle = /circle\(\(\s*(-?[0-9.]+),\s*(-?[0-9.]+)\),\s*radius:\s*([0-9.]+)/.exec(line);
+            if (circle) include(Number(circle[1]) - Number(circle[3]), Number(circle[2]) + Number(circle[3]));
+          }
+        });
+        return { minX: minX, maxY: maxY };
+      }
       var nodePageData = this._nodePages[p] || "";
       if (constrainMargins) {
         var innerW = pw - pm.left - pm.right;
         var innerH = ph - pm.top - pm.bottom;
         out += "    #place(top + left, dx: " + pm.left + "in, dy: " + pm.top + "in)[\n";
         out += "      #box(width: " + innerW.toFixed(4) + "in, height: " + innerH.toFixed(4) + "in, clip: true)[\n";
-        if (nodePageData) out += "        #place(top + left, dx: -" + pm.left + "in, dy: -" + (p * ph + pm.top) + "in)[" + canvasCode(nodePageData) + "]\n";
-        if (this._arrowData) out += "        #place(top + left, dx: -" + pm.left + "in, dy: -" + (p * ph + pm.top) + "in)[" + canvasCode(this._arrowData) + "]\n";
+        // Keep nodes and arrows in one CeTZ canvas. Separate canvases auto-size
+        // to their own drawing bounds, so outlying arrow curves shift relative
+        // to the page-sized node canvas even when both are placed at the same
+        // top-left coordinate.
+        var pageDiagramData = nodePageData + this._data + this._arrowData;
+        if (pageDiagramData) {
+          var origin = canvasOrigin(pageDiagramData);
+          var dxAdjust = origin.minX < 0 ? " - " + fixed(-origin.minX, 3) + "cm" : (origin.minX > 0 ? " + " + fixed(origin.minX, 3) + "cm" : "");
+          var dyAdjust = origin.maxY < 0 ? " + " + fixed(-origin.maxY, 3) + "cm" : (origin.maxY > 0 ? " - " + fixed(origin.maxY, 3) + "cm" : "");
+          out += "        #place(top + left, dx: -" + pm.left + "in" + dxAdjust + ", dy: -" + (p * ph + pm.top) + "in" + dyAdjust + ")[" + canvasCode(pageDiagramData) + "]\n";
+        }
         out += "      ]\n    ]\n";
       } else {
-        out += "    #place(top + left, dy: -" + (p * ph) + "in)[" + canvasCode(nodePageData + this._data + this._arrowData) + "]\n";
+        var fullPageData = nodePageData + this._data + this._arrowData;
+        if (fullPageData) {
+          var fullOrigin = canvasOrigin(fullPageData);
+          var fullDxAdjust = fixed(fullOrigin.minX, 3) + "cm";
+          var fullDyAdjust = fullOrigin.maxY < 0 ? " + " + fixed(-fullOrigin.maxY, 3) + "cm" : (fullOrigin.maxY > 0 ? " - " + fixed(fullOrigin.maxY, 3) + "cm" : "");
+          out += "    #place(top + left, dx: " + fullDxAdjust + ", dy: -" + (p * ph) + "in" + fullDyAdjust + ")[" + canvasCode(fullPageData) + "]\n";
+        }
       }
       out += "  ]\n]\n";
     }
@@ -3368,7 +3425,9 @@ function saveAsTypst() {
   var exporter = new ExportAsTypst();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var wasLocked = constrainToMargins; constrainToMargins = exportPaged() && wasLocked;
+  var wasLocked = constrainToMargins;
+  var flowHasText = !!String(exportBeforeText() || "").trim() || !!String(exportFollowingText() || "").trim();
+  constrainToMargins = (exportPaged() || (exportFlow() && !flowHasText)) && wasLocked;
   drawUsing(exporter, EXPORT_COLORS);
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;

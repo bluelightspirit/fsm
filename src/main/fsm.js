@@ -1130,7 +1130,9 @@ function saveAsTypst() {
   var exporter = new ExportAsTypst();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var wasLocked = constrainToMargins; constrainToMargins = exportPaged() && wasLocked;
+  var wasLocked = constrainToMargins;
+  var flowHasText = !!String(exportBeforeText() || "").trim() || !!String(exportFollowingText() || "").trim();
+  constrainToMargins = (exportPaged() || (exportFlow() && !flowHasText)) && wasLocked;
   drawUsing(exporter, EXPORT_COLORS);
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
