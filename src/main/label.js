@@ -36,12 +36,38 @@ function greekAt(text, pos) {
   return null;
 }
 
+function unicodeSymbolToLatex(ch) {
+  if (ch === "ε") return "\\varepsilon ";
+  if (ch === "ϵ") return "\\epsilon ";
+  if (ch === "ς") return "\\varsigma ";
+  if (ch === "∅") return "\\emptyset ";
+  if (ch === "′") return "'";
+  if (ch === "→") return "\\to ";
+  var code = ch.charCodeAt(0);
+  if (typeof greekLetterNames !== "undefined") {
+    if (code >= 945 && code <= 969) {
+      var lowerIdx = code - 945 - (code > 962 ? 1 : 0);
+      var lowerName = greekLetterNames[lowerIdx];
+      if (lowerName) return lowerName === "Omicron" ? "o" : "\\" + lowerName.toLowerCase() + " ";
+    }
+    if (code >= 913 && code <= 937 && code !== 930) {
+      var upperIdx = code - 913 - (code > 930 ? 1 : 0);
+      var upperName = greekLetterNames[upperIdx];
+      var romanFallback = { Alpha: "A", Beta: "B", Epsilon: "E", Zeta: "Z", Eta: "H", Iota: "I", Kappa: "K", Mu: "M", Nu: "N", Omicron: "O", Rho: "P", Tau: "T", Chi: "X" };
+      if (upperName) return romanFallback[upperName] || "\\" + upperName + " ";
+    }
+  }
+  return null;
+}
+
 function labelAtomAt(text, pos) {
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "_") return { raw: "_", t: "_", latex: "\\_", len: 2, greek: false };
   var g = greekAt(text, pos);
   if (g) return g;
   var ch = text.charAt(pos);
-  var esc = "%&#$".indexOf(ch) >= 0 ? "\\" + ch : ch;
+  var sym = unicodeSymbolToLatex(ch);
+  if (sym !== null) return { raw: ch, t: ch, latex: sym, len: 1, greek: true };
+  var esc = "%&#${}".indexOf(ch) >= 0 ? "\\" + ch : ch === "^" ? "\\^{}" : ch === "~" ? "\\~{}" : ch === "\\" ? "\\backslash " : ch;
   return { raw: ch, t: ch, latex: esc, len: 1, greek: false };
 }
 

@@ -325,6 +325,21 @@ function flowTextLines(text, width) {
   return lines.map(function (line) { line.fontSize = fontSize; line.lineHeight = lineHeight; return line; });
 }
 
+function scanInkBounds(pixels, width, height) {
+  if (!pixels || pixels.length < width * height * 4) return { x: 0, y: 0, width: 0, height: 0, empty: true };
+  var minX = width, minY = height, maxX = -1, maxY = -1;
+  for (var y = 0; y < height; y++) for (var x = 0; x < width; x++) {
+    if (pixels[(y * width + x) * 4 + 3] !== 0) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < minX || maxY < minY) return { x: 0, y: 0, width: 0, height: 0, empty: true };
+  minX = Math.max(0, minX - 1); minY = Math.max(0, minY - 1);
+  maxX = Math.min(width - 1, maxX + 1); maxY = Math.min(height - 1, maxY + 1);
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1, empty: false };
+}
+
 function measureDiagramInk() {
   var width = pageWidthPx(), height = pageHeightPx() * pageCount;
   var probe = document.createElement("canvas");
@@ -334,22 +349,36 @@ function measureDiagramInk() {
   constrainToMargins = false; selectedObject = null;
   try { drawUsing(ctx, EXPORT_COLORS, true, true); }
   finally { constrainToMargins = wasLocked; selectedObject = oldSelected; }
-  var pixels = ctx.getImageData(0, 0, width, height).data;
-  var minX = width, minY = height, maxX = -1, maxY = -1;
-  for (var y = 0; y < height; y++) for (var x = 0; x < width; x++) {
-    if (pixels[(y * width + x) * 4 + 3] !== 0) {
-      if (x < minX) minX = x; if (x > maxX) maxX = x;
-      if (y < minY) minY = y; if (y > maxY) maxY = y;
+  return scanInkBounds(ctx.getImageData(0, 0, width, height).data, width, height);
+}
+
+// Measures visible ink bounds per page in page-local coordinates (96 dpi px).
+function measurePageInkBounds(respectMargins) {
+  var width = pageWidthPx(), pageH = pageHeightPx();
+  var probe = document.createElement("canvas");
+  probe.width = width; probe.height = pageH;
+  var ctx = probe.getContext("2d", { willReadFrequently: true });
+  var wasLocked = constrainToMargins, oldSelected = selectedObject;
+  constrainToMargins = !!respectMargins; selectedObject = null;
+  var bounds = [];
+  try {
+    for (var p = 0; p < pageCount; p++) {
+      ctx.clearRect(0, 0, width, pageH);
+      ctx.save();
+      ctx.translate(0, -p * pageH);
+      drawUsing(ctx, EXPORT_COLORS, !respectMargins, true);
+      ctx.restore();
+      bounds.push(scanInkBounds(ctx.getImageData(0, 0, width, pageH).data, width, pageH));
     }
+  } finally {
+    constrainToMargins = wasLocked; selectedObject = oldSelected;
   }
-  if (maxX < minX || maxY < minY) return { x: 0, y: 0, width: 0, height: 0 };
-  minX = Math.max(0, minX - 1); minY = Math.max(0, minY - 1);
-  maxX = Math.min(width - 1, maxX + 1); maxY = Math.min(height - 1, maxY + 1);
-  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
+  return bounds;
 }
 
 function flowExportOptions(beforeText, afterText, ppi) {
   var bounds = measureDiagramInk();
+  var pageBounds = measurePageInkBounds(constrainToMargins);
   var margins = pageMarginsForExport();
   var scale = (ppi || 96) / 96;
   var contentWidth = bounds.width || Math.max(1, pageWidthPx() - (margins.left + margins.right) * PX_PER_INCH);
@@ -363,7 +392,7 @@ function flowExportOptions(beforeText, afterText, ppi) {
   var gap = exportDiagramGapInches() * PX_PER_INCH;
   var diagramTop = top + beforeHeight + (beforeLines.length ? gap : 0);
   return {
-    bounds: bounds, margins: margins, beforeLines: beforeLines, afterLines: afterLines, contentWidth: contentWidth,
+    bounds: bounds, pageBounds: pageBounds, margins: margins, beforeLines: beforeLines, afterLines: afterLines, contentWidth: contentWidth,
     left: left, top: top, right: right, bottom: bottom, gap: gap,
     width: left + contentWidth + right,
     diagramTop: diagramTop,
@@ -1078,7 +1107,7 @@ function saveAsLaTeX() {
   var exporter = new ExportAsLaTeX();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var wasLocked = constrainToMargins; constrainToMargins = exportPaged() && wasLocked;
+  var wasLocked = constrainToMargins; constrainToMargins = (exportPaged() || exportFlow()) && wasLocked;
   drawUsing(exporter, EXPORT_COLORS);
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;

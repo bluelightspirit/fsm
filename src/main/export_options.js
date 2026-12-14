@@ -13,7 +13,7 @@ var exportFlowBeforeText = "";
 var exportDiagramGap = 0.25;
 function selectedExportPpi() { return exportPpi; }
 
-function exportPaged() { return exportLayoutMode === "paged"; }
+function exportPaged() { return !exportFlow() && exportLayoutMode === "paged"; }
 function exportFollowingText() { var el = document.getElementById("export-flow-text"); return el ? el.value : exportFlowText; }
 function exportBeforeText() { var el = document.getElementById("export-flow-before-text"); return el ? el.value : exportFlowBeforeText; }
 // Entering continuation text opts LaTeX and Typst into flowing layout directly,
@@ -135,19 +135,21 @@ function wireExportOptionsUI() {
   });
   try { exportLayoutMode = localStorage.getItem(EXPORT_LAYOUT_KEY) || "paged"; } catch (e) { exportLayoutMode = "paged"; }
   if (["full", "flow"].indexOf(exportLayoutMode) < 0) exportLayoutMode = "paged";
+  function syncFlowOptionState() {
+    var flowActive = exportFlow();
+    layout.value = flowActive ? "flow" : exportLayoutMode;
+    standaloneCaption.nodeValue = flowActive ? "Full document (LaTeX / Typst)" : "Standalone LaTeX document";
+    label.title = flowActive
+      ? "Checked: export a complete LaTeX or Typst document. Unchecked: export a source snippet for an existing document."
+      : "Controls whether LaTeX includes its document preamble.";
+  }
   layout.value = exportLayoutMode;
-  standaloneCaption.nodeValue = exportFlow() ? "Full document (LaTeX / Typst)" : "Standalone LaTeX document";
-  label.title = exportFlow()
-    ? "Checked: export a complete LaTeX or Typst document. Unchecked: export source to insert into an existing document."
-    : "Controls whether LaTeX includes its document preamble.";
+  syncFlowOptionState();
   layout.addEventListener("change", function () {
     exportLayoutMode = layout.value;
     try { localStorage.setItem(EXPORT_LAYOUT_KEY, exportLayoutMode); } catch (e) {}
     flowTextLabel.hidden = false;
-    standaloneCaption.nodeValue = exportFlow() ? "Full document (LaTeX / Typst)" : "Standalone LaTeX document";
-    label.title = exportFlow()
-      ? "Checked: export a complete LaTeX or Typst document. Unchecked: export source to insert into an existing document."
-      : "Controls whether LaTeX includes its document preamble.";
+    syncFlowOptionState();
   });
   layoutLabel.appendChild(layout);
   settingsRow.appendChild(layoutLabel);
@@ -176,34 +178,16 @@ function wireExportOptionsUI() {
   flowText.style.cssText = "width:100%;resize:vertical;";
   try { exportFlowText = localStorage.getItem(EXPORT_FLOW_TEXT_KEY) || ""; } catch (e) { exportFlowText = ""; }
   flowText.value = exportFlowText;
-  if (exportFlowText.trim() || exportFlowBeforeText.trim()) {
-    exportLayoutMode = "flow";
-    layout.value = "flow";
-    standaloneCaption.nodeValue = "Full document (LaTeX / Typst)";
-    label.title = "Checked: export a complete LaTeX or Typst document. Unchecked: export a source snippet for an existing document.";
-    try { localStorage.setItem(EXPORT_LAYOUT_KEY, "flow"); } catch (e) {}
-  }
+  syncFlowOptionState();
   beforeText.addEventListener("input", function () {
     exportFlowBeforeText = beforeText.value;
     try { localStorage.setItem(EXPORT_FLOW_BEFORE_TEXT_KEY, exportFlowBeforeText); } catch (e) {}
-    if (exportFlowBeforeText.trim()) {
-      exportLayoutMode = "flow";
-      layout.value = "flow";
-      standaloneCaption.nodeValue = "Full document (LaTeX / Typst)";
-      label.title = "Checked: export a complete LaTeX or Typst document. Unchecked: export a source snippet for an existing document.";
-      try { localStorage.setItem(EXPORT_LAYOUT_KEY, "flow"); } catch (e) {}
-    }
+    syncFlowOptionState();
   });
   flowText.addEventListener("input", function () {
     exportFlowText = flowText.value;
     try { localStorage.setItem(EXPORT_FLOW_TEXT_KEY, exportFlowText); } catch (e) {}
-    if (exportFlowText.trim()) {
-      exportLayoutMode = "flow";
-      layout.value = "flow";
-      standaloneCaption.nodeValue = "Full document (LaTeX / Typst)";
-      label.title = "Checked: export a complete LaTeX or Typst document. Unchecked: export a source snippet for an existing document.";
-      try { localStorage.setItem(EXPORT_LAYOUT_KEY, "flow"); } catch (e) {}
-    }
+    syncFlowOptionState();
   });
   flowTextLabel.appendChild(flowText);
   flowTextLabel.hidden = false;

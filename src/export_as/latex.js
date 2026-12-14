@@ -68,69 +68,142 @@ function ExportAsLaTeX() {
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var paged = "";
     var pageSize = PAGE_SIZES[pageSizeKey];
-    if (pageMode === "flow") {
-      if (flowOptions) {
-        var cmPerPx = 2.54 / 96;
-        var texDrawing = this._texData;
-        var pictureHeight = flowOptions.bounds.height;
-        var shiftX = flowOptions.left - flowOptions.bounds.x;
-        function pictureCode(height, yShift) {
-          return "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm]\n" +
-            "\\path[use as bounding box] (0,0) rectangle (" + (flowOptions.width / 10).toFixed(4) + "," + (-height / 10).toFixed(4) + ");\n" +
-            "\\clip (0,0) rectangle (" + (flowOptions.width / 10).toFixed(4) + "," + (-height / 10).toFixed(4) + ");\n" +
-            "\\begin{scope}[shift={(" + (shiftX * cmPerPx).toFixed(4) + "cm," + (yShift * cmPerPx).toFixed(4) + "cm)}]\n" +
-            "\\tikzstyle{every node}+=[inner sep=0pt]\n" + texDrawing + "\\end{scope}\n\\end{tikzpicture}\n";
+    function marginFor(p) {
+      return typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages && margins.pages.length ? margins.pages[Math.max(0, Math.min(margins.pages.length - 1, p))] : margins);
+    }
+    function shiftPageData(texData, p) {
+      if (!p) return texData;
+      var dy = p * pageHeightPx() * 0.1;
+      return texData.replace(/\((-?[0-9.]+),(-?[0-9.]+)\)/g, function (m, x, y) {
+        return "(" + x + "," + fixed(Number(y) + dy, 4) + ")";
+      });
+    }
+    function texCoordBounds(texData, yMinLimit, yMaxLimit) {
+      var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      texData.replace(/\((-?[0-9.]+),(-?[0-9.]+)\)/g, function (m, x, y) {
+        var nx = Number(x), ny = Number(y);
+        if (ny < yMinLimit || ny > yMaxLimit) return m;
+        if (nx < minX) minX = nx;
+        if (nx > maxX) maxX = nx;
+        if (ny < minY) minY = ny;
+        if (ny > maxY) maxY = ny;
+        return m;
+      });
+      return isFinite(minX) ? { minX: minX, maxX: maxX, minY: minY, maxY: maxY } : null;
+    }
+    function flowPagePicture(pageData, pm, pwPx, phPx, constrain, hasBeforeOnPage, pageInk) {
+      var boxLeft, boxRight, boxTop, boxBottom, clipLeft, clipRight, clipTop, clipBottom;
+      if (constrain) {
+        var leftPx = pm.left * 96, rightPx = pwPx - pm.right * 96;
+        var topMarginPx = pm.top * 96, bottomMarginPx = phPx - pm.bottom * 96;
+        if (rightPx <= leftPx + 1) { leftPx = 0; rightPx = pwPx; }
+        if (bottomMarginPx <= topMarginPx + 1) { topMarginPx = 0; bottomMarginPx = phPx; }
+        var yTopPx = (hasBeforeOnPage && pageInk && !pageInk.empty) ? Math.max(topMarginPx, Math.min(bottomMarginPx - 1, pageInk.y)) : topMarginPx;
+        var yBottomPx = (pageInk && !pageInk.empty) ? Math.min(bottomMarginPx, Math.max(yTopPx + 1, pageInk.y + pageInk.height)) : bottomMarginPx;
+        // Pull the outer bounding box inward by 0.02 picture units (~0.015pt) when at full
+        // printable width/height so TikZ picture dimensions never exceed \textwidth/\textheight.
+        boxLeft = leftPx * 0.1; boxRight = rightPx * 0.1 - 0.02;
+        boxTop = -yTopPx * 0.1; boxBottom = -yBottomPx * 0.1 + 0.02;
+        if (boxRight <= boxLeft + 0.1) boxRight = rightPx * 0.1;
+        if (boxBottom >= boxTop - 0.1) boxBottom = -yBottomPx * 0.1;
+        clipLeft = boxLeft + CLIP_INSET; clipRight = boxRight - CLIP_INSET;
+        clipTop = boxTop - CLIP_INSET; clipBottom = boxBottom + CLIP_INSET;
+        if (clipRight <= clipLeft) { clipLeft = boxLeft; clipRight = boxRight; }
+        if (clipTop <= clipBottom) { clipTop = boxTop; clipBottom = boxBottom; }
+      } else {
+        var lPx = pm.left * 96, rPx = pwPx - pm.right * 96;
+        var tPx = pm.top * 96, bPx = phPx - pm.bottom * 96;
+        boxLeft = lPx * 0.1; boxRight = rPx * 0.1;
+        boxTop = -((hasBeforeOnPage && pageInk && !pageInk.empty) ? pageInk.y : tPx) * 0.1;
+        boxBottom = -(pageInk && !pageInk.empty ? pageInk.y + pageInk.height : bPx) * 0.1;
+        if (pageInk && !pageInk.empty) {
+          boxLeft = Math.min(boxLeft, pageInk.x * 0.1);
+          boxRight = Math.max(boxRight, (pageInk.x + pageInk.width) * 0.1);
+          boxTop = Math.max(boxTop, -pageInk.y * 0.1);
+          boxBottom = Math.min(boxBottom, -(pageInk.y + pageInk.height) * 0.1);
         }
-        var flowPicture = pictureCode(pictureHeight, flowOptions.bounds.y);
-        var embeddedPicture = pictureCode(flowOptions.top + pictureHeight, flowOptions.bounds.y - flowOptions.top);
-        var beforeBody = flowTextLatex(precedingText), textBody = flowTextLatex(followingText);
-        function paragraphBlock(body, width) {
-          return body ? "\\noindent\\hspace*{" + (flowOptions.left / 96).toFixed(4) + "in}\\begin{minipage}{" + width + "}\n\\fontsize{12}{18}\\selectfont\n" + body + "\\end{minipage}\\par\n" : "";
+        var pad = (typeof nodeRadius === "number" ? nodeRadius : 30) * 0.1 + 0.5;
+        var tb = texCoordBounds(pageData, -phPx * 0.1 - pad, pad);
+        if (tb) {
+          boxLeft = Math.min(boxLeft, tb.minX - pad);
+          boxRight = Math.max(boxRight, tb.maxX + pad);
+          boxTop = Math.max(boxTop, Math.min(0, tb.maxY + pad));
+          boxBottom = Math.min(boxBottom, Math.max(-phPx * 0.1, tb.minY - pad));
         }
-        var flowBody = "\\vspace*{" + (flowOptions.top / 96).toFixed(4) + "in}\n";
-        flowBody += paragraphBlock(beforeBody, (flowOptions.contentWidth / 96).toFixed(4) + "in");
-        if (beforeBody) flowBody += "\\vspace*{" + (flowOptions.gap / 96).toFixed(4) + "in}\n";
-        flowBody += "\\noindent " + flowPicture + "\\par\n";
-        flowBody += "\\vspace*{" + (flowOptions.gap / 96).toFixed(4) + "in}\n";
-        flowBody += paragraphBlock(textBody, (flowOptions.contentWidth / 96).toFixed(4) + "in");
-        flowBody += "\\noindent\\rule{0pt}{" + (flowOptions.bottom / 96).toFixed(4) + "in}\\par\n";
-        if (!standalone) {
-          var embeddedBody = "\\par\n" + beforeBody + (beforeBody ? "\\par\\vspace*{" + (flowOptions.gap / 96).toFixed(4) + "in}\n" : "");
-          embeddedBody += "\\begingroup\n\\sbox0{" + embeddedPicture + "}\n\\sbox1{\\copy0}\n";
-          embeddedBody += "\\ifdim\\wd1>\\linewidth \\sbox1{\\resizebox{\\linewidth}{!}{\\copy0}}\\fi\n";
-          embeddedBody += "\\dimen0=\\dimexpr\\pagegoal-\\pagetotal-" + (flowOptions.gap / 96).toFixed(4) + "in" + (textBody ? "-\\baselineskip" : "") + "\\relax\n";
-          embeddedBody += "\\ifdim\\dimen0<1pt \\dimen0=1pt \\fi\n";
-          embeddedBody += "\\ifdim\\dimexpr\\ht1+\\dp1\\relax>\\dimen0 \\sbox1{\\resizebox{!}{\\dimen0}{\\copy1}}\\fi\n";
-          embeddedBody += "\\noindent\\usebox1\\par\n\\endgroup\n\\vspace*{" + (flowOptions.gap / 96).toFixed(4) + "in}\n" + textBody + "\\par\n";
-          return data + "% Requires \\usepackage{tikz,graphicx} in the host document.\n" +
-            "% Fit calculation assumes the selected paper size and bottom margin " + (flowOptions.bottom / 96).toFixed(4) + "in.\n" + embeddedBody;
-        }
-        return data +
-          "\\documentclass{article}\n\\usepackage[paperwidth=" + (flowOptions.width / 96).toFixed(4) + "in,paperheight=" + (flowOptions.height / 96).toFixed(4) + "in,margin=0pt]{geometry}\n\\usepackage{tikz}\n\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\topskip}{0pt}\n\\setlength{\\parskip}{0pt}\n\\begin{document}\n" +
-          "\\begin{minipage}{" + (flowOptions.width / 96).toFixed(4) + "in}\n" + flowBody + "\\end{minipage}\n\\end{document}\n";
+        if (boxRight <= boxLeft + 0.1) { boxLeft = 0; boxRight = pwPx * 0.1; }
+        if (boxTop <= boxBottom + 0.1) { boxTop = 0; boxBottom = -phPx * 0.1; }
+        clipLeft = boxLeft; clipRight = boxRight; clipTop = boxTop; clipBottom = boxBottom;
       }
-      var flowPicture =
-        "\\begingroup\n" +
-        "\\sbox0{\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm]\n" +
-        "\\tikzstyle{every node}+=[inner sep=0pt]\n" + this._texData +
-        "\\end{tikzpicture}}\n" +
-        "\\sbox1{\\resizebox{\\linewidth}{!}{\\copy0}}\n" +
-        "\\sbox2{\\resizebox{!}{\\textheight}{\\copy0}}\n" +
-        "\\ifdim\\wd0>\\linewidth\n" +
-        "  \\ifdim\\dimexpr\\ht1+\\dp1\\relax>\\textheight \\copy2 \\else \\copy1 \\fi\n" +
-        "\\else\n" +
-        "  \\ifdim\\dimexpr\\ht0+\\dp0\\relax>\\textheight \\copy2 \\else \\copy0 \\fi\n" +
-        "\\fi\n\\endgroup\n\\par\\medskip\n";
-      var flowBody = flowPicture + flowTextLatex(followingText) + "\n";
-      if (!standalone) return data +
-        "% Requires \\usepackage{tikz,graphicx} in the host document.\n" +
-        "% Set the host page margins to top=" + margins.top + "in, bottom=" + margins.bottom + "in, left=" + margins.left + "in, right=" + margins.right + "in.\n" +
-        flowBody;
+      return "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm]\n" +
+        "\\path[use as bounding box] (" + boxLeft.toFixed(4) + "," + boxTop.toFixed(4) + ") rectangle (" + boxRight.toFixed(4) + "," + boxBottom.toFixed(4) + ");\n" +
+        "\\clip (" + clipLeft.toFixed(4) + "," + clipTop.toFixed(4) + ") rectangle (" + clipRight.toFixed(4) + "," + clipBottom.toFixed(4) + ");\n" +
+        "\\tikzstyle{every node}+=[inner sep=0pt]\n" +
+        pageData +
+        "\\end{tikzpicture}\n";
+    }
+    if (pageMode === "flow") {
+      var pwPx = paperPx(96).w, phPx = paperPx(96).h;
+      var beforeBody = flowTextLatex(precedingText), textBody = flowTextLatex(followingText);
+      var gapDefault = typeof exportDiagramGapInches === "function" ? exportDiagramGapInches() : 0.25;
+      var gapIn = (flowOptions && typeof flowOptions.gap === "number" ? flowOptions.gap / 96 : gapDefault).toFixed(4);
+      var pageBounds = flowOptions && Array.isArray(flowOptions.pageBounds) ? flowOptions.pageBounds : [];
+      function wrapFittedBox(picture, reserveAfter) {
+        var box = "\\begingroup\n\\sbox0{" + picture + "}\n\\sbox1{\\copy0}\n";
+        box += "\\ifdim\\wd1>\\linewidth \\sbox1{\\resizebox{\\linewidth}{!}{\\copy0}}\\fi\n";
+        box += "\\ifdim\\pagegoal>\\textheight \\dimen0=\\textheight \\else \\dimen0=\\dimexpr\\pagegoal-\\pagetotal\\relax \\fi\n";
+        box += "\\dimen0=\\dimexpr\\dimen0-1pt" + (reserveAfter ? "-" + gapIn + "in-\\baselineskip" : "") + "\\relax\n";
+        box += "\\ifdim\\dimen0<1pt \\dimen0=1pt \\fi\n";
+        box += "\\ifdim\\dimexpr\\ht1+\\dp1\\relax>\\dimen0 \\sbox1{\\resizebox{!}{\\dimen0}{\\copy1}}\\fi\n";
+        box += "\\noindent\\usebox1\\par\n\\endgroup\n";
+        return box;
+      }
+      // Use a real zero-width box for vertical gaps before a fitted diagram so TeX
+      // immediately accounts for the gap in \pagetotal before \dimen0 is computed.
+      var flowGapBox = "\\par\\nointerlineskip\\vbox to " + gapIn + "in{}\\nointerlineskip\n";
+      if (!standalone) {
+        var embeddedBody = "";
+        for (var fp = 0; fp < pages; fp++) {
+          if (fp) embeddedBody += "\\FSMPageBreak\n";
+          if (fp === 0 && beforeBody) embeddedBody += "\\par\n" + beforeBody + flowGapBox;
+          var embPic = flowPagePicture(shiftPageData(this._texData, fp), marginFor(fp), pwPx, phPx, constrainMargins, fp === 0 && !!beforeBody, pageBounds[fp]);
+          embeddedBody += wrapFittedBox(embPic, fp === pages - 1 && !!textBody);
+          if (fp === pages - 1 && textBody) embeddedBody += "\\vspace*{" + gapIn + "in}\n" + textBody + "\\par\n";
+        }
+        var pmFirst = marginFor(0);
+        return data +
+          "% Requires \\usepackage{tikz,graphicx} in the host document.\n" +
+          "% Selected paper size: " + pageSize.w.toFixed(4) + "in x " + pageSize.h.toFixed(4) + "in; page 1 margins top=" + pmFirst.top + "in, bottom=" + pmFirst.bottom + "in, left=" + pmFirst.left + "in, right=" + pmFirst.right + "in.\n" +
+          "\\providecommand{\\FSMPageBreak}{\\newpage}\n" +
+          embeddedBody;
+      }
+      var pm0 = marginFor(0), prevPm = pm0;
+      var flowBody = "";
+      for (var p = 0; p < pages; p++) {
+        var pm = marginFor(p);
+        if (p) {
+          if (pm.top !== prevPm.top || pm.bottom !== prevPm.bottom || pm.left !== prevPm.left || pm.right !== prevPm.right) {
+            flowBody += "\\newgeometry{top=" + pm.top + "in,bottom=" + pm.bottom + "in,left=" + pm.left + "in,right=" + pm.right + "in}\n";
+          } else {
+            flowBody += "\\newpage\n";
+          }
+          prevPm = pm;
+        }
+        if (p === 0 && beforeBody) {
+          flowBody += "{\\fontsize{12}{18}\\selectfont\n" + beforeBody + "\\par}" + flowGapBox;
+        }
+        var flowPic = flowPagePicture(shiftPageData(this._texData, p), pm, pwPx, phPx, constrainMargins, p === 0 && !!beforeBody, pageBounds[p]);
+        if ((p === 0 && beforeBody) || !constrainMargins) flowBody += wrapFittedBox(flowPic, false);
+        else flowBody += "\\noindent " + flowPic + "\\par\n";
+        if (p === pages - 1 && textBody) {
+          flowBody += "\\vspace*{" + gapIn + "in}\n{\\fontsize{12}{18}\\selectfont\n" + textBody + "\\par}\n";
+        }
+      }
       return data +
         "\\documentclass{article}\n" +
-        "\\usepackage[paperwidth=" + pageSize.w + "in,paperheight=" + pageSize.h + "in,top=" + margins.top + "in,bottom=" + margins.bottom + "in,left=" + margins.left + "in,right=" + margins.right + "in]{geometry}\n" +
+        "\\usepackage[paperwidth=" + pageSize.w.toFixed(4) + "in,paperheight=" + pageSize.h.toFixed(4) + "in,top=" + pm0.top + "in,bottom=" + pm0.bottom + "in,left=" + pm0.left + "in,right=" + pm0.right + "in]{geometry}\n" +
         "\\usepackage{tikz}\n\\usepackage{graphicx}\n" +
-        "\\setlength{\\parindent}{0pt}\n\\begin{document}\n" + flowBody + "\\end{document}\n";
+        "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
+        "\\begin{document}\n" + flowBody + "\\end{document}\n";
     }
     var width = pageSize.w * 9.6, height = pageSize.h * 9.6;
     var outputPages = pageMode === false ? 1 : pages;
@@ -139,10 +212,7 @@ function ExportAsLaTeX() {
     if (pageMode === false) height *= pages;
     for (var p = 0; p < outputPages; p++) {
       if (p && !standalone) paged += "\\FSMPageBreak\n";
-      var pageData = this._texData;
-      if (pageMode !== false && p) pageData = pageData.replace(/\((-?[0-9.]+),(-?[0-9.]+)\)/g, function (m, x, y) {
-        return "(" + x + "," + (Number(y) + p * pageHeightPx() * 0.1) + ")";
-      });
+      var pageData = pageMode !== false ? shiftPageData(this._texData, p) : this._texData;
       var picture =
         "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm]\n" +
         "\\path[use as bounding box] (0," + (-trimH).toFixed(6) + ") rectangle (" + (width - trimW).toFixed(6) + "," + (-height).toFixed(3) + ");\n" +
