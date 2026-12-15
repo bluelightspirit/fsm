@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from pyformlang.finite_automaton import Epsilon
 from pyformlang.regular_expression import PythonRegex
 
 
-REGEX = "(a|b)*abb"
+HERE = Path(__file__).resolve().parent
+CASE = json.loads((HERE / "test_case.json").read_text(encoding="utf-8"))
+REGEX = CASE["regex"]
 automaton = PythonRegex(REGEX).to_epsilon_nfa()
 states = sorted(automaton.states, key=lambda state: (type(state.value).__name__, repr(state.value)))
 state_ids = {state: i for i, state in enumerate(states)}
@@ -74,5 +77,5 @@ theorem pyformlang_epsilon_nfa_to_cslib_dfa_preserves_language :
 
 end PyformlangCslibPoc
 '''
-Path(__file__).with_name("Poc.lean").write_text(source, encoding="utf-8")
+(HERE / "Poc.lean").write_text(source, encoding="utf-8")
 print(f"Wrote Poc.lean for {REGEX}: {n} states, {k} symbols, {len(rows)} transitions")

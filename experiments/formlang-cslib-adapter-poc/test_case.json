@@ -1,0 +1,7 @@
+{
+  "name": "pythonregex-trailing-abb",
+  "regex": "(a|b)*abb",
+  "alphabet": ["a", "b"],
+  "accepted": ["abb", "aabb", "babb", "abababb", "bbabb"],
+  "rejected": ["", "ab", "aba", "abba", "abbb", "baa"]
+}
