@@ -11,7 +11,16 @@ THEOREM = (
 )
 
 
-with Server(imports=["Poc"], project_path=str(PROJECT)) as server:
-    declaration = server.env_inspect(THEOREM)
-    print(f"PyPantograph resolved {THEOREM}")
-    print(declaration)
+TRANSDUCER_THEOREMS = (
+    "PyformlangTransducerPoc.mealyTransducer",
+    "PyformlangTransducerPoc.mooreTransducer",
+    "PyformlangTransducerPoc.mealy_last_output_is_dfa_output",
+    "PyformlangTransducerPoc.moore_last_output_is_dfa_output",
+)
+
+
+with Server(imports=["Poc", "TransducerPoc"], project_path=str(PROJECT)) as server:
+    for theorem in (THEOREM, *TRANSDUCER_THEOREMS):
+        declaration = server.env_inspect(theorem)
+        print(f"PyPantograph resolved {theorem}")
+        print(declaration)

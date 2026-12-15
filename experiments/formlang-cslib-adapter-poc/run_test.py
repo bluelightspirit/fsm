@@ -24,6 +24,8 @@ for word, expected, actual in case_results:
         raise AssertionError(f"Pyformlang mismatch for {word!r}: expected {expected}, got {actual}")
 
 subprocess.run([sys.executable, "generate_poc.py"], cwd=HERE, check=True)
+subprocess.run([sys.executable, "build_mealy_moore.py"], cwd=HERE, check=True)
+transducer_results = json.loads((HERE / "transducer_test_results.json").read_text(encoding="utf-8"))
 build = subprocess.run(["lake", "build"], cwd=HERE, text=True, capture_output=True)
 pantograph = subprocess.run(
     [sys.executable, "check_with_pantograph.py"],
@@ -37,6 +39,11 @@ word_rows = "\n".join(
     f"| `{word or 'ε'}` | {'accept' if expected else 'reject'} | {'PASS' if expected == actual else 'FAIL'} |"
     for word, expected, actual in case_results
 )
+transducer_rows = "\n".join(
+    f"| `{item['input'] or 'ε'}` | `{', '.join(item['mealy_output']) or 'ε'}` | "
+    f"`{', '.join(item['moore_output'])}` |"
+    for item in transducer_results["cases"]
+)
 report = f'''# CSLib adapter proof-of-concept results
 
 - Overall: **{status}**
@@ -46,6 +53,8 @@ report = f'''# CSLib adapter proof-of-concept results
 - Pyformlang: `{version("pyformlang")}`
 - Source epsilon-NFA: {len(automaton.states)} states, {len(automaton.symbols)} symbols
 - Input cases: {len(case_results)}
+- Pyformlang Mealy FST: {transducer_results["mealy_fst_states"]} states, {transducer_results["mealy_fst_transition_count"]} transitions
+- Pyformlang Moore FST: {transducer_results["moore_fst_states_including_epsilon_start"]} states, {transducer_results["moore_fst_transition_count"]} transitions (including initial-output epsilon edge)
 - Lean build exit code: {build.returncode}
 - PyPantograph exit code: {pantograph.returncode}
 
@@ -54,6 +63,15 @@ report = f'''# CSLib adapter proof-of-concept results
 | Word | Expected | Pyformlang |
 | --- | --- | --- |
 {word_rows}
+
+## Pyformlang FST output traces
+
+The Mealy FST emits one `accept`/`reject` output per consumed symbol. The
+Moore FST emits the start-state output first, then one output after each symbol.
+
+| Input | Mealy output | Moore output |
+| --- | --- | --- |
+{transducer_rows}
 
 ## Lean build
 
@@ -67,13 +85,15 @@ report = f'''# CSLib adapter proof-of-concept results
 {pantograph.stdout.strip() or pantograph.stderr.strip()}
 ```
 
-Pyformlang checks each listed word against the expected result. Lean proves
-language equality between the serialized source epsilon-NFA and the result of
-CSLib's epsilon-elimination and subset-construction pipeline; that theorem
-covers all input words for this encoded automaton. PyPantograph loads the Lean
-module and resolves the theorem declaration. This validates this example
-adapter path; it does not yet prove correctness for arbitrary Pyformlang inputs
-or implement FST/Mealy/Moore adapters.
+Pyformlang checks each listed word against the expected result and runs each
+Mealy/Moore machine as an actual `pyformlang.fst.FST`. Lean proves language
+equality for the acceptor conversion and proves that the final Mealy/Moore
+trace output equals the run result for arbitrary input lists. Generated Lean
+examples also check each listed output trace, and the Lean module contains the
+corresponding CSLib `NA.εTransducer` values. PyPantograph loads both Lean
+modules and resolves the transducer values and theorems. This does not yet
+prove a general theorem that CSLib's relational `Translates` semantics matches
+Pyformlang's `FST.translate` for arbitrary FST objects.
 '''
 (HERE / "RESULTS.md").write_text(report, encoding="utf-8")
 print(report)

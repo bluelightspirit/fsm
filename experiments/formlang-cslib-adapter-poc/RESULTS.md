@@ -1,12 +1,14 @@
 # CSLib adapter proof-of-concept results
 
 - Overall: **PASS**
-- Ran at: 2026-12-15T16:52:56+00:00
+- Ran at: 2026-12-15T17:08:30+00:00
 - Regex: `(a|b)*abb`
 - Python: `3.11.18`
 - Pyformlang: `1.0.13`
 - Source epsilon-NFA: 14 states, 2 symbols
 - Input cases: 11
+- Pyformlang Mealy FST: 5 states, 10 transitions
+- Pyformlang Moore FST: 6 states, 11 transitions (including initial-output epsilon edge)
 - Lean build exit code: 0
 - PyPantograph exit code: 0
 
@@ -26,11 +28,29 @@
 | `abbb` | reject | PASS |
 | `baa` | reject | PASS |
 
+## Pyformlang FST output traces
+
+The Mealy FST emits one `accept`/`reject` output per consumed symbol. The
+Moore FST emits the start-state output first, then one output after each symbol.
+
+| Input | Mealy output | Moore output |
+| --- | --- | --- |
+| `abb` | `reject, reject, accept` | `reject, reject, reject, accept` |
+| `aabb` | `reject, reject, reject, accept` | `reject, reject, reject, reject, accept` |
+| `babb` | `reject, reject, reject, accept` | `reject, reject, reject, reject, accept` |
+| `abababb` | `reject, reject, reject, reject, reject, reject, accept` | `reject, reject, reject, reject, reject, reject, reject, accept` |
+| `bbabb` | `reject, reject, reject, reject, accept` | `reject, reject, reject, reject, reject, accept` |
+| `ε` | `ε` | `reject` |
+| `ab` | `reject, reject` | `reject, reject, reject` |
+| `aba` | `reject, reject, reject` | `reject, reject, reject, reject` |
+| `abba` | `reject, reject, accept, reject` | `reject, reject, reject, accept, reject` |
+| `abbb` | `reject, reject, accept, reject` | `reject, reject, reject, accept, reject` |
+| `baa` | `reject, reject, reject` | `reject, reject, reject, reject` |
+
 ## Lean build
 
 ```text
-✔ [1786/1787] Built Poc (972ms)
-Build completed successfully (1787 jobs).
+Build completed successfully (1791 jobs).
 ```
 
 ## PyPantograph theorem lookup
@@ -38,12 +58,22 @@ Build completed successfully (1787 jobs).
 ```text
 PyPantograph resolved PyformlangCslibPoc.pyformlang_epsilon_nfa_to_cslib_dfa_preserves_language
 {'isUnsafe': False, 'module': 'Poc', 'sourceEnd': {'column': 39, 'line': 33}, 'sourceStart': {'column': 0, 'line': 27}, 'type': {'pp': 'Cslib.Automata.Acceptor.language PyformlangCslibPoc.subsetDFA =\n  Cslib.Automata.Acceptor.language PyformlangCslibPoc.source'}}
+PyPantograph resolved PyformlangTransducerPoc.mealyTransducer
+{'isUnsafe': False, 'module': 'TransducerPoc', 'sourceEnd': {'column': 20, 'line': 26}, 'sourceStart': {'column': 0, 'line': 21}, 'type': {'pp': 'Cslib.Automata.NA.εTransducer PyformlangTransducerPoc.State (Option PyformlangTransducerPoc.Symbol) (Option Bool)'}}
+PyPantograph resolved PyformlangTransducerPoc.mooreTransducer
+{'isUnsafe': False, 'module': 'TransducerPoc', 'sourceEnd': {'column': 20, 'line': 33}, 'sourceStart': {'column': 0, 'line': 28}, 'type': {'pp': 'Cslib.Automata.NA.εTransducer PyformlangTransducerPoc.MooreState (Option PyformlangTransducerPoc.Symbol) (Option Bool)'}}
+PyPantograph resolved PyformlangTransducerPoc.mealy_last_output_is_dfa_output
+{'isUnsafe': False, 'module': 'TransducerPoc', 'sourceEnd': {'column': 49, 'line': 81}, 'sourceStart': {'column': 0, 'line': 71}, 'type': {'pp': '∀ (state : PyformlangTransducerPoc.State) (input : List PyformlangTransducerPoc.Symbol),\n  input ≠ [] →\n    (PyformlangTransducerPoc.mealyTrace state input).getLast? =\n      some (PyformlangTransducerPoc.stateOutput (PyformlangTransducerPoc.runState state input))'}}
+PyPantograph resolved PyformlangTransducerPoc.moore_last_output_is_dfa_output
+{'isUnsafe': False, 'module': 'TransducerPoc', 'sourceEnd': {'column': 49, 'line': 92}, 'sourceStart': {'column': 0, 'line': 83}, 'type': {'pp': '∀ (state : PyformlangTransducerPoc.State) (input : List PyformlangTransducerPoc.Symbol),\n  (PyformlangTransducerPoc.mooreTrace state input).getLast? =\n    some (PyformlangTransducerPoc.stateOutput (PyformlangTransducerPoc.runState state input))'}}
 ```
 
-Pyformlang checks each listed word against the expected result. Lean proves
-language equality between the serialized source epsilon-NFA and the result of
-CSLib's epsilon-elimination and subset-construction pipeline; that theorem
-covers all input words for this encoded automaton. PyPantograph loads the Lean
-module and resolves the theorem declaration. This validates this example
-adapter path; it does not yet prove correctness for arbitrary Pyformlang inputs
-or implement FST/Mealy/Moore adapters.
+Pyformlang checks each listed word against the expected result and runs each
+Mealy/Moore machine as an actual `pyformlang.fst.FST`. Lean proves language
+equality for the acceptor conversion and proves that the final Mealy/Moore
+trace output equals the run result for arbitrary input lists. Generated Lean
+examples also check each listed output trace, and the Lean module contains the
+corresponding CSLib `NA.εTransducer` values. PyPantograph loads both Lean
+modules and resolves the transducer values and theorems. This does not yet
+prove a general theorem that CSLib's relational `Translates` semantics matches
+Pyformlang's `FST.translate` for arbitrary FST objects.

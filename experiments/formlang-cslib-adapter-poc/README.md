@@ -15,11 +15,25 @@ The concrete case and accepted/rejected sample words are in `test_case.json`.
 `lake build`, runs the PyPantograph theorem lookup, and writes the captured
 results to `RESULTS.md`.
 
+`build_mealy_moore.py` also turns that regex into a Pyformlang DFA, builds
+actual `pyformlang.fst.FST` objects for the Mealy and Moore output conventions,
+and checks their traces with `FST.translate`. See the [Pyformlang FST API
+example](https://pyformlang.readthedocs.io/en/latest/usage.html#finite-state-transducer).
+The generated Lean module includes corresponding CSLib `NA.εTransducer`
+values, checks the recorded output traces, and proves for arbitrary input lists
+that each machine's final output matches the DFA state after that input. Moore
+uses an epsilon-input edge to emit its initial state output.
+
 The Python direction is **Pyformlang → finite-ID serialization → CSLib Lean
 definitions**. PyPantograph is Python's control/inspection interface to the
 Lean environment; it loads the Lean module and resolves the theorem, while the
 Lean compiler/kernel checks the proof. There is no reverse Lean-to-Pyformlang
 export in this experiment.
+
+The transducer portion is still a proof of the deterministic output-trace
+model encoded from the Pyformlang-generated transition table. It does not yet
+prove a general theorem that CSLib's relational `Translates` semantics for
+every encoded FST matches Pyformlang's `FST.translate` results.
 
 From this directory, run `python run_test.py` in WSL after installing
 Pyformlang and a PyPantograph build compiled against the pinned Lean 4.35.0.

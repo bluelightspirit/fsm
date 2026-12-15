@@ -1,0 +1,180 @@
+{
+  "regex": "(a|b)*abb",
+  "state_count": 5,
+  "alphabet": [
+    "a",
+    "b"
+  ],
+  "transition_count": 10,
+  "mealy_fst_transition_count": 10,
+  "moore_fst_transition_count": 11,
+  "mealy_fst_states": 5,
+  "moore_fst_states_including_epsilon_start": 6,
+  "cases": [
+    {
+      "input": "abb",
+      "mealy_output": [
+        "reject",
+        "reject",
+        "accept"
+      ],
+      "moore_output": [
+        "reject",
+        "reject",
+        "reject",
+        "accept"
+      ]
+    },
+    {
+      "input": "aabb",
+      "mealy_output": [
+        "reject",
+        "reject",
+        "reject",
+        "accept"
+      ],
+      "moore_output": [
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "accept"
+      ]
+    },
+    {
+      "input": "babb",
+      "mealy_output": [
+        "reject",
+        "reject",
+        "reject",
+        "accept"
+      ],
+      "moore_output": [
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "accept"
+      ]
+    },
+    {
+      "input": "abababb",
+      "mealy_output": [
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "accept"
+      ],
+      "moore_output": [
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "accept"
+      ]
+    },
+    {
+      "input": "bbabb",
+      "mealy_output": [
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "accept"
+      ],
+      "moore_output": [
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "reject",
+        "accept"
+      ]
+    },
+    {
+      "input": "",
+      "mealy_output": [],
+      "moore_output": [
+        "reject"
+      ]
+    },
+    {
+      "input": "ab",
+      "mealy_output": [
+        "reject",
+        "reject"
+      ],
+      "moore_output": [
+        "reject",
+        "reject",
+        "reject"
+      ]
+    },
+    {
+      "input": "aba",
+      "mealy_output": [
+        "reject",
+        "reject",
+        "reject"
+      ],
+      "moore_output": [
+        "reject",
+        "reject",
+        "reject",
+        "reject"
+      ]
+    },
+    {
+      "input": "abba",
+      "mealy_output": [
+        "reject",
+        "reject",
+        "accept",
+        "reject"
+      ],
+      "moore_output": [
+        "reject",
+        "reject",
+        "reject",
+        "accept",
+        "reject"
+      ]
+    },
+    {
+      "input": "abbb",
+      "mealy_output": [
+        "reject",
+        "reject",
+        "accept",
+        "reject"
+      ],
+      "moore_output": [
+        "reject",
+        "reject",
+        "reject",
+        "accept",
+        "reject"
+      ]
+    },
+    {
+      "input": "baa",
+      "mealy_output": [
+        "reject",
+        "reject",
+        "reject"
+      ],
+      "moore_output": [
+        "reject",
+        "reject",
+        "reject",
+        "reject"
+      ]
+    }
+  ]
+}
