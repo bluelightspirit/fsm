@@ -4,6 +4,14 @@ This isolated experiment checks whether Pyformlang automata can be represented
 using CSLib's finite acceptor types and existing language-preservation results.
 It does not replace the bridge's current custom Lean exporter.
 
+## Note
+
+CFG/PDA/regex seem scuffed as cfg_grammars.md should not have 100+ productions off regex (a|b)*abb ever... Though transducer_test_results.json seem fine for that regex. IDK where DFA/NFA test results are. 
+
+GNFA at https://caleb531.github.io/automata/api/fa/class-gnfa/ or https://github.com/caleb531/automata is very tempting to use and integrate into this repository, but I am out of Codex tokens until Jan 13 2027 and Antigravity until Dec 21 2026. Claude could probably get by with experimenting here as this is a smaller scale of tests, maybe I'll try it - but I have not had great luck with the free version of Claude for massive amounts of code.
+
+## Continuing...
+
 `generate_poc.py` builds the Pyformlang epsilon-NFA for `(a|b)*abb`, assigns
 finite IDs to its states and alphabet, and writes `Poc.lean`. The Lean file
 constructs the corresponding CSLib epsilon-NFA, removes epsilon transitions,
