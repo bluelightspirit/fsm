@@ -1,6 +1,6 @@
 # whats the difference between pynini and pyformlang and pyfoma for fsts? also what in the world is fst archives i asked microsoft copilot
 
-## FYI: i would take this with a grain of salt. microsoft copilot seems to do barely any research into files pynini/pyformlang/etc have and makes up rankings just because, even if there's decent documentation available for both. As far as I'm aware, Pynini is WFST, PyFoma is possibly also the same at https://mhulden.github.io/pyfoma/get_started.html (wait https://verbs.colorado.edu/~mahu0110/fsmdesign/ is EVAN WALLACE BASED PYFOMA???????????? - XD. Well that might save a ton of time for FSTs.........)
+FYI: i would take this with a grain of salt. microsoft copilot seems to do barely any research into files pynini/pyformlang/etc have and makes up rankings just because, even if there's decent documentation available for both. As far as I'm aware, Pynini is WFST, PyFoma is possibly also the same at https://mhulden.github.io/pyfoma/get_started.html (wait https://verbs.colorado.edu/~mahu0110/fsmdesign/ is EVAN WALLACE BASED PYFOMA???????????? - XD. Well that might save a ton of time for FSTs......... probably will just use both pyformlang and pyfoma at some point since pyformlang seems to easy export to .dot files but pyfoma seems op for FSTs out of the box if it has an online editor on the same thing i fork on)
 
 # FST Libraries: pyformlang vs PyFoma vs Pynini/OpenFst
 
