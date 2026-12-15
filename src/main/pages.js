@@ -264,7 +264,7 @@ function constrainNodeToMargins(node) {
   var w = pageWidthPx();
   var textWidth = 0;
   if (canvas && typeof labelSegments === "function") {
-    textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || ""), styleStateFontSize);
+    textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || "", node.labelMode), styleStateFontSize);
   }
   var insetX = Math.max(nodeRadius, textWidth / 2) + 2;
   var insetY = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;

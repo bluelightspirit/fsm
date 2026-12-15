@@ -2,6 +2,7 @@ function Link(a, b) {
   this.nodeA = a;
   this.nodeB = b;
   this.text = "";
+  this.labelMode = typeof labelModeDefault === "string" ? labelModeDefault : "latex";
   this.lineAngleAdjust = 0; // value to add to textAngle when link is straight line
   this.labelDx = 0; // manual label offset (Alt+drag)
   this.labelDy = 0;
@@ -342,7 +343,7 @@ Link.prototype.draw = function (c) {
     var textX = (middle.startX + 3 * middle.control1X + 3 * middle.control2X + middle.endX) / 8;
     var textY = (middle.startY + 3 * middle.control1Y + 3 * middle.control2Y + middle.endY) / 8;
     var textAngle = Math.atan2(stuff.endY - stuff.startY, stuff.endX - stuff.startX);
-    drawText(c, this.text, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this);
+    drawText(c, this.text, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode);
   } else if (stuff.hasCircle) {
     var startAngle = stuff.startAngle;
     var endAngle = stuff.endAngle;
@@ -359,6 +360,7 @@ Link.prototype.draw = function (c) {
       textY + this.labelDy,
       textAngle,
       selectedObject == this,
+      this.labelMode,
     );
   } else {
     var textX = (stuff.startX + stuff.endX) / 2;
@@ -374,6 +376,7 @@ Link.prototype.draw = function (c) {
       textY + this.labelDy,
       textAngle + this.lineAngleAdjust,
       selectedObject == this,
+      this.labelMode,
     );
   }
   if (stuff.hasCurve && (c.canvas !== canvas ? includeCurveHandlesInExports : false)) this.drawCurveHandles(c);

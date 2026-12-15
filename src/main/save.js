@@ -10,7 +10,8 @@ function serializeState() {
     pageSize: pageSizeKey,
     margins: typeof pageBaseMarginsForSave === "function" ? pageBaseMarginsForSave() : pageMarginsForExport(),
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
-    constrainToMargins: constrainToMargins
+    constrainToMargins: constrainToMargins,
+    labelModeDefault: typeof labelModeDefault === "string" ? labelModeDefault : "latex",
   };
   for (var i = 0; i < nodes.length; i++) {
     var node = nodes[i];
@@ -19,6 +20,7 @@ function serializeState() {
       y: node.y,
       text: node.text,
       isAcceptState: node.isAcceptState,
+      labelMode: node.labelMode || "latex",
     });
   }
   for (var i = 0; i < links.length; i++) {
@@ -29,6 +31,7 @@ function serializeState() {
         type: "SelfLink",
         node: nodes.indexOf(link.node),
         text: link.text,
+        labelMode: link.labelMode || "latex",
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         anchorAngle: link.anchorAngle,
@@ -38,6 +41,7 @@ function serializeState() {
         type: "StartLink",
         node: nodes.indexOf(link.node),
         text: link.text,
+        labelMode: link.labelMode || "latex",
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         deltaX: link.deltaX,
@@ -49,6 +53,7 @@ function serializeState() {
         nodeA: nodes.indexOf(link.nodeA),
         nodeB: nodes.indexOf(link.nodeB),
         text: link.text,
+        labelMode: link.labelMode || "latex",
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         lineAngleAdjust: link.lineAngleAdjust,
@@ -66,6 +71,7 @@ function deserializeState(data) {
   nodes.length = 0;
   links.length = 0;
   selectedObject = null;
+  labelModeDefault = normalizeLabelMode(data && data.labelModeDefault);
   if (!data || !data.nodes) return;
   applyStyle(data.style, false);
   setPageSize(data.pageSize || "letter", false);
@@ -82,6 +88,7 @@ function deserializeState(data) {
     var node = new Node(bn.x, bn.y);
     node.isAcceptState = !!bn.isAcceptState;
     node.text = bn.text || "";
+    node.labelMode = normalizeLabelMode(bn.labelMode || labelModeDefault);
     nodes.push(node);
   }
   for (var i = 0; i < data.links.length; i++) {
@@ -91,6 +98,7 @@ function deserializeState(data) {
       link = new SelfLink(nodes[bl.node]);
       link.anchorAngle = bl.anchorAngle;
       link.text = bl.text;
+      link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
     } else if (bl.type === "StartLink") {
@@ -98,6 +106,7 @@ function deserializeState(data) {
       link.deltaX = bl.deltaX;
       link.deltaY = bl.deltaY;
       link.text = bl.text;
+      link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
     } else if (bl.type === "Link") {
@@ -106,6 +115,7 @@ function deserializeState(data) {
       link.perpendicularPart = bl.perpendicularPart;
       link.curvePoints = Array.isArray(bl.curvePoints) ? bl.curvePoints : null;
       link.text = bl.text;
+      link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
       // Older/imported/generated links may omit this optional angle offset.

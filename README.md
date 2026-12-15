@@ -121,6 +121,8 @@ python3 server.py            # then open http://localhost:8000
 
 Developed and tested on Python 3.11. Regex conversion and the Lean buttons talk to `server.py`, so they do not work if you only serve `www/` with `python3 -m http.server`.
 
+Typst-mode state and arrow labels can be converted to LaTeX with the optional Tylax WebAssembly module. GitHub Pages builds it automatically. For local use, install Rust with the `wasm32-unknown-unknown` target and `wasm-pack`, then follow the [Tylax setup instructions](tests/typst_latex_labels/README.md). The other export paths work without Tylax.
+
 ---
 
 ## Features
@@ -199,6 +201,10 @@ In the automaton properties panel, **Show regular CFG** displays the equivalent 
 
 ---
 
+## Optional dependencies
+
+Install the optional Python integrations together with `python3 -m pip install -r requirements-optional.txt`. This includes Lean checking. Tylax is included in the optional list as a browser-side Rust/WASM dependency, not a pip package: GitHub Pages builds it automatically, while local use requires Rust, the `wasm32-unknown-unknown` target, and `wasm-pack`; see the [Tylax setup instructions](tests/typst_latex_labels/README.md).
+
 ## Lean checking (optional)
 
 The app works without Lean. To enable the two buttons, install Lean 4 through [`elan`](https://github.com/leanprover/elan) and PyPantograph into the Python environment that runs `server.py` (needs `git`):
@@ -262,6 +268,7 @@ fsm/
 ├── measure_margins.py        # margin measurement for exported PDFs
 ├── requirements.txt          # Pyformlang for Python-style regex conversion
 ├── requirements-lean.txt     # optional: PyPantograph
+├── requirements-optional.txt # optional integrations and Tylax setup notes
 ├── NOTICE.md                 # third-party licenses and attributions
 ├── tests/                    # unittest suite
 ├── scripts/                  # clean_install_check.sh

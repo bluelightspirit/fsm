@@ -19,11 +19,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: scipenai/tylax
+          path: third_party/tylax
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: latest
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
       - name: Build fsm.js
         run: python3 build.py
+      - name: Build Tylax WebAssembly converter
+        working-directory: third_party/tylax
+        run: wasm-pack build --target web --out-dir ../../www/vendor/tylax --features wasm --no-default-features
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

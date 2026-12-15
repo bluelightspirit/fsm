@@ -1,5 +1,43 @@
 // Side list for renaming states and arrows by typing.
 var __namesRows = [];
+var labelModeDefault = "latex";
+
+function normalizeLabelMode(mode) {
+  return mode === "typst" ? "typst" : "latex";
+}
+
+function labelModeOf(obj) {
+  return normalizeLabelMode(obj && obj.labelMode);
+}
+
+function setObjectLabelMode(obj, mode) {
+  if (!obj) return;
+  obj.labelMode = normalizeLabelMode(mode);
+  draw();
+  commitHistory();
+}
+
+function setAllLabelModes(mode) {
+  labelModeDefault = normalizeLabelMode(mode);
+  nodes.concat(links).forEach(function (obj) { obj.labelMode = labelModeDefault; });
+  draw();
+  commitHistory();
+}
+
+function currentAllLabelMode() {
+  var objs = nodes.concat(links);
+  if (!objs.length) return labelModeDefault;
+  var mode = labelModeOf(objs[0]);
+  for (var i = 1; i < objs.length; i++) if (labelModeOf(objs[i]) !== mode) return "mixed";
+  return mode;
+}
+
+function updateLabelModeButton() {
+  var select = document.getElementById("select-all-label-mode");
+  if (!select) return;
+  var mode = currentAllLabelMode();
+  select.value = mode === "mixed" ? "" : mode;
+}
 
 function nameOfNode(n) {
   var i = nodes.indexOf(n);
@@ -33,6 +71,12 @@ function buildNamesRow(obj) {
     draw();
     commitHistoryDebounced();
   });
+  var modeButton = document.createElement("button");
+  modeButton.type = "button";
+  modeButton.style.cssText = "font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
+  modeButton.addEventListener("click", function () {
+    setObjectLabelMode(obj, labelModeOf(obj) === "latex" ? "typst" : "latex");
+  });
   var del = document.createElement("button");
   del.type = "button";
   del.textContent = "\u2715";
@@ -43,8 +87,9 @@ function buildNamesRow(obj) {
   });
   row.appendChild(desc);
   row.appendChild(input);
+  row.appendChild(modeButton);
   row.appendChild(del);
-  return { obj: obj, row: row, desc: desc, input: input };
+  return { obj: obj, row: row, desc: desc, input: input, modeButton: modeButton };
 }
 
 // Called from draw(). Rebuilds the rows only when the set of objects changes,
@@ -78,7 +123,10 @@ function refreshNamesPanel() {
       r.input.value = r.obj.text;
     }
     r.row.style.background = r.obj === selectedObject ? "rgba(99,102,241,0.18)" : "transparent";
+    r.modeButton.textContent = labelModeOf(r.obj) === "typst" ? "Typst" : "LaTeX";
+    r.modeButton.title = "This label uses " + (labelModeOf(r.obj) === "typst" ? "Typst" : "LaTeX") + " syntax in Typst export. Click to switch.";
   }
+  updateLabelModeButton();
 }
 
 function wireNamesUI() {
@@ -89,11 +137,25 @@ function wireNamesUI() {
     "margin:10px 0;font-size:1rem;width:100%;flex-basis:100%;box-sizing:border-box;";
   var title = document.createElement("div");
   title.textContent = "States & arrows (type to rename)";
-  title.style.cssText = "font-weight:600;font-size:1.1rem;margin-bottom:6px;";
+  title.style.cssText = "font-weight:600;font-size:1.1rem;";
+  var heading = document.createElement("div");
+  heading.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;";
+  var allModes = document.createElement("select");
+  allModes.id = "select-all-label-mode";
+  allModes.title = "Set every state and transition label's Typst export syntax";
+  allModes.setAttribute("aria-label", "Set syntax for all state and transition labels");
+  [["", "Set all labels…"], ["latex", "All labels: LaTeX"], ["typst", "All labels: Typst"]].forEach(function (option) {
+    var item = document.createElement("option");
+    item.value = option[0];
+    item.textContent = option[1];
+    allModes.appendChild(item);
+  });
   var list = document.createElement("div");
   list.id = "names-list";
   list.style.cssText = "max-height:220px;overflow:auto;";
-  panel.appendChild(title);
+  heading.appendChild(title);
+  heading.appendChild(allModes);
+  panel.appendChild(heading);
   panel.appendChild(list);
 
   // directly below the diagram

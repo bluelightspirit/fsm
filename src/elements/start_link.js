@@ -3,6 +3,7 @@ function StartLink(node, start) {
   this.deltaX = 0;
   this.deltaY = 0;
   this.text = "";
+  this.labelMode = typeof labelModeDefault === "string" ? labelModeDefault : "latex";
   this.labelDx = 0;
   this.labelDy = 0;
 
@@ -66,6 +67,7 @@ StartLink.prototype.draw = function (c) {
     stuff.startY + this.labelDy,
     textAngle,
     selectedObject == this,
+    this.labelMode,
   );
 
   // draw the head of the arrow

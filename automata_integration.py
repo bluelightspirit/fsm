@@ -127,6 +127,86 @@ def _build_python_nfa(expression: str) -> Any:
         raise ValueError(f"Could not parse that Python-style regex: {str(exc)[:400]}") from exc
 
 
+def _flatten_regex_alt(ast: Any) -> list[Any]:
+    if ast[0] == "alt":
+        return _flatten_regex_alt(ast[1]) + _flatten_regex_alt(ast[2])
+    return [ast]
+
+
+def _flatten_regex_cat(ast: Any) -> list[Any]:
+    if ast[0] == "cat":
+        return _flatten_regex_cat(ast[1]) + _flatten_regex_cat(ast[2])
+    return [ast]
+
+
+def _literal_regex_leaf(ast: Any) -> str | None:
+    if ast[0] != "leaf" or len(ast[1]) != 1:
+        return None
+    # Classes and wildcard labels are multi-character tokens; only literal
+    # one-character alphabet symbols participate in this optimization.
+    return ast[1]
+
+
+def _build_unique_final_symbol_nfa(expression: str) -> dict[str, Any] | None:
+    """Compact a union of (all-other-symbols)* final-symbol branches.
+
+    For example, (1|2|...|9)*0 | (0|2|...|9)*1 | ... is the language
+    where the final symbol has not appeared earlier. A branch-per-symbol
+    Thompson NFA duplicates every branch's final state. This equivalent NFA
+    uses one start, one branch state per possible final symbol, and one shared
+    accepting state.
+    """
+    try:
+        from glushkov_regex import parse_regex
+
+        ast = parse_regex(expression)
+    except Exception:
+        return None
+
+    branches = _flatten_regex_alt(ast)
+    if len(branches) < 2:
+        return None
+    branch_symbols: list[tuple[str, set[str]]] = []
+    finals: set[str] = set()
+    for branch in branches:
+        parts = _flatten_regex_cat(branch)
+        if len(parts) != 2 or parts[0][0] != "star":
+            return None
+        final = _literal_regex_leaf(parts[1])
+        if final is None or final in finals:
+            return None
+        repeated = {_literal_regex_leaf(item) for item in _flatten_regex_alt(parts[0][1])}
+        if None in repeated or len(repeated) != len(_flatten_regex_alt(parts[0][1])):
+            return None
+        finals.add(final)
+        branch_symbols.append((final, repeated))
+
+    if any(repeated != finals - {final} for final, repeated in branch_symbols):
+        return None
+
+    alphabet = sorted(finals)
+    branch_state = {symbol: i + 1 for i, symbol in enumerate(alphabet)}
+    accept_state = len(alphabet) + 1
+    edges = []
+    for current in alphabet:
+        edges.append({"from": 0, "to": accept_state, "symbol": current})
+        for excluded in alphabet:
+            if current != excluded:
+                state = branch_state[excluded]
+                edges.append({"from": 0, "to": state, "symbol": current})
+                edges.append({"from": state, "to": state, "symbol": current})
+    for final in alphabet:
+        edges.append({"from": branch_state[final], "to": accept_state, "symbol": final})
+
+    return {
+        "states": accept_state + 1,
+        "starts": [0],
+        "accepts": [accept_state],
+        "edges": edges,
+        "alphabet": alphabet,
+    }
+
+
 def _determinize_nfa(nfa: dict[str, Any]) -> dict[str, Any]:
     """Subset construction with epsilon-closure, made CANONICALLY
     deterministic: every step that produces an order (worklist processing,
@@ -209,8 +289,10 @@ def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
     if syntax == "theory":
         nfa = _build_theory_nfa(expression)
     else:
-        python_nfa = _build_python_nfa(expression)
-        nfa = _pyformlang_to_dict(python_nfa)
+        nfa = _build_unique_final_symbol_nfa(expression)
+        if nfa is None:
+            python_nfa = _build_python_nfa(expression)
+            nfa = _pyformlang_to_dict(python_nfa)
 
     deterministic_output = mode in ("dfa", "moore", "mealy")
     if deterministic_output:

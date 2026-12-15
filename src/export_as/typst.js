@@ -48,6 +48,34 @@ function labelToTypstMath(text) {
   return out;
 }
 
+// Keep ordinary labels on the native Typst path, but let MiTeX handle labels
+// containing LaTeX math commands or explicit LaTeX math delimiters.
+function hasLatexMathSyntax(text) {
+  return /\\(?:[A-Za-z]+|[{}#$%&_(),.;:!])/.test(String(text || "")) ||
+    /^\s*\$[\s\S]*\$\s*$/.test(String(text || ""));
+}
+
+function stripLatexMathDelimiters(text) {
+  var value = String(text || "").trim();
+  var match;
+  if ((match = /^\\\(([\s\S]*)\\\)$/.exec(value))) return match[1].trim();
+  if ((match = /^\\\[([\s\S]*)\\\]$/.exec(value))) return match[1].trim();
+  if ((match = /^\$([\s\S]*)\$$/.exec(value))) return match[1].trim();
+  return value;
+}
+
+function stripTypstMathDelimiters(text) {
+  var value = String(text || "").trim();
+  var match = /^\$([\s\S]*)\$$/.exec(value);
+  return match ? match[1].trim() : value;
+}
+
+function labelToMiTeX(text) {
+  return labelUnwrapMath(text)
+    .replace(/Σ/g, "\\Sigma ")
+    .replace(/∖/g, "\\setminus ");
+}
+
 function flowTextTypst(text) {
   return String(text || "").trim().split(/\n\s*\n/).filter(Boolean).map(function (paragraph) {
     var escaped = paragraph.replace(/\s*\n\s*/g, " ").replace(/[\\"]/g, "\\$&");
@@ -64,6 +92,7 @@ function ExportAsTypst() {
   this._nodeLayer = false;
   this._arrowData = "";
   this._arrowLayer = false;
+  this._usesMiTeX = false;
   this.lineWidth = 1; // set by drawUsing()
   this._scale = 2.54 / 96; // true size: 96 px = 1 inch (CeTZ units are cm)
   this._append = function (chunk) {
@@ -90,6 +119,7 @@ function ExportAsTypst() {
     var pageSize = PAGE_SIZES[pageSizeKey], pw = pageSize.w, ph = pageSize.h;
     var pwCm = pw * 2.54, phCm = ph * 2.54;
     var out = header + '#import "@preview/cetz:0.4.2"\n';
+    if (this._usesMiTeX) out += '#import "@preview/mitex:0.2.7": mi\n';
     // With no prose to flow around the FSM, "Fit to content" should still
     // preserve the editor's paper pages. The auto-height flow page below turns
     // a multi-page diagram into one unusually tall PDF page.
@@ -391,7 +421,7 @@ function ExportAsTypst() {
     return c.measureText(text);
   };
 
-  this.advancedFillText = function (text, originalText, x, y, angleOrNull) {
+  this.advancedFillText = function (text, originalText, x, y, angleOrNull, labelMode) {
     if (text.replace(/ /g, "").length == 0) return;
     var anchor = "center";
     // x and y start as the text center; move to one side when angleOrNull != null
@@ -419,16 +449,22 @@ function ExportAsTypst() {
     }
     x *= this._scale;
     y *= this._scale;
+    var textSize = fixed((angleOrNull == null ? styleStateFontSize : styleLinkFontSize) * 0.75, 2);
+    var labelContent;
+    if (labelMode !== "typst") {
+      this._usesMiTeX = true;
+      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+        "pt)[#mi(" + JSON.stringify(labelToMiTeX(originalText)) + ")]";
+    } else {
+      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+        "pt, $" + stripTypstMathDelimiters(originalText) + "$)";
+    }
     this._append(
       "  content(" +
       this._pt(x, y, 3) +
-      ", text(font: " +
-      JSON.stringify(styleFontName) +
-      ", size: " +
-      fixed((angleOrNull == null ? styleStateFontSize : styleLinkFontSize) * 0.75, 2) +
-      "pt, $" +
-      labelToTypstMath(originalText) +
-      '$), anchor: "' +
+      ", " +
+      labelContent +
+      ', anchor: "' +
       anchor +
       '")\n');
   };

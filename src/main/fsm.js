@@ -83,13 +83,13 @@ function canvasHasFocus() {
   return (document.activeElement || document.body) == document.body;
 }
 
-function drawText(c, originalText, x, y, angleOrNull, isSelected) {
+function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode) {
   // State and arrow labels can contain explicit line breaks via Shift+Enter.
   var fontSize = angleOrNull == null ? styleStateFontSize : styleLinkFontSize;
   var lines = String(originalText).split(/\r?\n/);
   var lineSegments = [], widths = [], width = 0;
   for (var li = 0; li < lines.length; li++) {
-    var segs = labelSegments(lines[li]);
+    var segs = labelSegments(lines[li], labelMode);
     lineSegments.push(segs);
     widths.push(richTextWidth(c, segs, fontSize));
     width = Math.max(width, widths[li]);
@@ -157,7 +157,7 @@ function drawText(c, originalText, x, y, angleOrNull, isSelected) {
       lineY = y + Math.cos(angleOrNull) * offset;
     }
     if ("advancedFillText" in c) {
-      c.advancedFillText(lines[line], lines[line], lineX, lineY, angleOrNull);
+      c.advancedFillText(lines[line], lines[line], lineX, lineY, angleOrNull, labelMode);
     } else {
       var startX = Math.round(lineX - widths[line] / 2);
       var baselineY = Math.round(lineY + fontSize * 0.3);
@@ -1101,9 +1101,19 @@ function saveAsSVG() {
   });
 }
 
-function saveAsLaTeX() {
+async function saveAsLaTeX() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
   if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
+  if (hasTypstLabelsForLatexExport()) {
+    showToast("Loading Typst-to-LaTeX converter…");
+    try {
+      await prepareTylaxForLatexExport();
+    } catch (error) {
+      console.error("Could not load Tylax WebAssembly converter", error);
+      showToast("Could not load Tylax; LaTeX export was cancelled", "error");
+      return;
+    }
+  }
   var exporter = new ExportAsLaTeX();
   var oldSelectedObject = selectedObject;
   selectedObject = null;

@@ -1,0 +1,18 @@
+\documentclass{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\pagestyle{empty}
+\begin{document}
+\begin{tikzpicture}[every node/.style={draw,circle,minimum size=1.4cm}]
+  \node (a) at (0,0) {$\epsilon$};
+  \node (b) at (4,0) {$\Sigma \setminus \{3\}$};
+  \node (c) at (0,-2) {$\alpha_0^2$};
+  \node (d) at (4,-2) {$\frac{a+b}{c}$};
+  \node (e) at (0,-4) {$\sqrt{x}$};
+  \node (f) at (4,-4) {$\sqrt[3]{x}$};
+  \draw[->] (a) -- node[above,draw=none] {$\epsilon$} (b);
+  \draw[->] (c) -- node[above,draw=none] {$\alpha_0^2$} (d);
+  \draw[->] (e) -- node[above,draw=none] {$\Sigma \setminus \{3\}$} (f);
+\end{tikzpicture}
+\end{document}

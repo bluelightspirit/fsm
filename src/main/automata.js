@@ -3,12 +3,55 @@ var automataPanelSignature = "";
 var automataPanelWorkspaceId = null;
 var automataStatusMessage = "";
 
-function automataEpsilon(symbol) {
-  return ["ε", "ϵ", "λ", "epsilon", "eps", "\\epsilon"].indexOf(String(symbol).trim().toLowerCase()) >= 0;
+function automataEpsilon(symbol, labelMode) {
+  var raw = String(symbol == null ? "" : symbol).trim();
+  var wrapped = /^\$([\s\S]*)\$$/.exec(raw) || /^\\\(([\s\S]*)\\\)$/.exec(raw) || /^\\\[([\s\S]*)\\\]$/.exec(raw);
+  if (labelMode === "latex" && wrapped && /^(?:epsilon|eps)$/i.test(wrapped[1].trim())) return false;
+  var value = typeof labelUnwrapMath === "function" ? labelUnwrapMath(raw, "typst") : raw;
+  value = String(value).trim().toLowerCase();
+  return ["ε", "ϵ", "λ", "epsilon", "eps", "\\epsilon", "\\varepsilon"].indexOf(value) >= 0;
 }
 
 function automataSplitLabel(label) {
-  return String(label || "").split(",").map(function (part) { return part.trim(); }).filter(Boolean);
+  var parts = [], current = "", braceDepth = 0;
+  String(label || "").split("").forEach(function (ch) {
+    if (ch === "{") braceDepth++;
+    else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+    if (ch === "," && braceDepth === 0) {
+      if (current.trim()) parts.push(current.trim());
+      current = "";
+    } else current += ch;
+  });
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+
+function automataExpandSymbolToken(token, alphabet) {
+  var value = String(token || "").trim();
+  var math = /^\$([\s\S]*)\$$/.exec(value) || /^\\\(([\s\S]*)\\\)$/.exec(value) || /^\\\[([\s\S]*)\\\]$/.exec(value);
+  if (math) value = math[1].trim();
+  value = value.replace(/\\Sigma\b|\bSigma\b/g, "Σ").replace(/\\setminus\b|\bwithout\b/g, "∖");
+  if (value === "Σ") return alphabet.slice();
+  var match = /^Σ\s*(?:-|−|∖|\\)\s*\{([\s\S]*)\}$/.exec(value);
+  if (!match) return [value];
+  var excluded = automataSplitLabel(match[1]);
+  return alphabet.filter(function (symbol) { return excluded.indexOf(symbol) < 0; });
+}
+
+function automataAlphabetInputSymbols() {
+  var input = document.getElementById("automata-alphabet");
+  return input ? input.value.split(",").map(function (symbol) { return symbol.trim(); }).filter(Boolean) : [];
+}
+
+function automataFormatSymbolSet(symbols, alphabet) {
+  var included = alphabet.filter(function (symbol, i) {
+    return symbols.indexOf(symbol) >= 0 && alphabet.indexOf(symbol) === i;
+  });
+  if (!included.length || included.length !== symbols.length || included.length <= alphabet.length / 2) {
+    return symbols.join(",");
+  }
+  var excluded = alphabet.filter(function (symbol) { return included.indexOf(symbol) < 0; });
+  return excluded.length ? "Σ ∖ {" + excluded.join(",") + "}" : "Σ";
 }
 
 function automataGrammarVariable(index) {
@@ -48,14 +91,21 @@ function automataBuildModel() {
     if (link instanceof SelfLink) from = to = nodeIds.get(link.node);
     else if (link instanceof Link) { from = nodeIds.get(link.nodeA); to = nodeIds.get(link.nodeB); }
     else return;
-    var symbols = automataSplitLabel(link.text);
-    if (!symbols.length) edges.push({ from: from, to: to, symbol: "", label: link.text || "" });
-    symbols.forEach(function (symbol) { edges.push({ from: from, to: to, symbol: symbol, label: link.text || "" }); });
+    var explicitAlphabet = automataAlphabetInputSymbols();
+    var symbols = automataSplitLabel(link.text).reduce(function (all, token) {
+      var parts = automataTransitionParts(token, type);
+      var expanded = automataExpandSymbolToken(parts.symbol, explicitAlphabet);
+      return all.concat(expanded.map(function (symbol) {
+        return type === "mealy" && parts.output ? symbol + "/" + parts.output : symbol;
+      }));
+    }, []);
+    if (!symbols.length) edges.push({ from: from, to: to, symbol: "", label: link.text || "", labelMode: link.labelMode || "latex" });
+    symbols.forEach(function (symbol) { edges.push({ from: from, to: to, symbol: symbol, label: link.text || "", labelMode: link.labelMode || "latex" }); });
   });
   var inferred = [];
   edges.forEach(function (edge) {
     var parts = automataTransitionParts(edge.symbol, type), symbol = parts.symbol;
-    if (symbol && !automataEpsilon(symbol) && inferred.indexOf(symbol) < 0) inferred.push(symbol);
+    if (symbol && !automataEpsilon(symbol, edge.labelMode) && inferred.indexOf(symbol) < 0) inferred.push(symbol);
   });
   inferred.sort();
   return {
@@ -90,7 +140,7 @@ function automataAnalyze(model, type, alphabet) {
     if (edge.from == null || edge.to == null || edge.from < 0 || edge.to < 0 || edge.from >= n || edge.to >= n) { invalidTargets++; return; }
     var parts = automataTransitionParts(edge.symbol, type);
     if (!parts.symbol || (type === "mealy" && !parts.output)) { emptyLabels++; return; }
-    if (automataEpsilon(parts.symbol)) epsilonCount++;
+    if (automataEpsilon(parts.symbol, edge.labelMode)) epsilonCount++;
     var key = edge.from + "\u0000" + parts.symbol;
     if (!targets.has(key)) targets.set(key, new Set());
     targets.get(key).add(type === "mealy" ? edge.to + "\u0001" + parts.output : edge.to);
@@ -103,7 +153,7 @@ function automataAnalyze(model, type, alphabet) {
   var alphabetSet = new Set(alphabet), outsideAlphabet = [];
   model.edges.forEach(function (edge) {
     var symbol = automataTransitionParts(edge.symbol, type).symbol;
-    if (symbol && !automataEpsilon(symbol) && !alphabetSet.has(symbol) && outsideAlphabet.indexOf(symbol) < 0) outsideAlphabet.push(symbol);
+    if (symbol && !automataEpsilon(symbol, edge.labelMode) && !alphabetSet.has(symbol) && outsideAlphabet.indexOf(symbol) < 0) outsideAlphabet.push(symbol);
   });
   if (outsideAlphabet.length) errors.push("Transition symbols outside the selected alphabet: " + outsideAlphabet.join(", ") + ".");
   var duplicateTransitions = [];
@@ -209,10 +259,10 @@ function refreshAutomataPanel(force) {
 function automataAcceptorFromModel(model, type, alphabet) {
   var transitions = model.edges.map(function (edge) {
     var parts = automataTransitionParts(edge.symbol, type);
-    return { from: edge.from, to: edge.to, symbol: parts.symbol, output: parts.output };
+    return { from: edge.from, to: edge.to, symbol: parts.symbol, output: parts.output, labelMode: edge.labelMode };
   });
   if (type === "nfa") {
-    var epsilonEdges = transitions.filter(function (edge) { return automataEpsilon(edge.symbol); });
+    var epsilonEdges = transitions.filter(function (edge) { return automataEpsilon(edge.symbol, edge.labelMode); });
     function closure(seed) {
       var set = new Set(seed), queue = seed.slice();
       while (queue.length) {
@@ -259,7 +309,7 @@ function automataAcceptorFromModel(model, type, alphabet) {
     while (cursor < states.length) {
       var current = states[cursor];
       transitions.forEach(function (edge) {
-        if (edge.from !== current.q || automataEpsilon(edge.symbol)) return;
+        if (edge.from !== current.q || automataEpsilon(edge.symbol, edge.labelMode)) return;
         var target = getState(edge.to, edge.output === "accept");
         edgesOut.push({ from: cursor, to: target, symbol: edge.symbol });
       });
@@ -294,7 +344,7 @@ function automataBuildType3Grammar(model, type) {
   model.edges.forEach(function (edge) {
     var parts = automataTransitionParts(edge.symbol, type), terminal = parts.symbol;
     if (type === "mealy") terminal += "/" + parts.output;
-    if (type === "nfa" && automataEpsilon(parts.symbol)) terminal = "";
+    if (type === "nfa" && automataEpsilon(parts.symbol, edge.labelMode)) terminal = "";
     addTerminal(edge.from, edge.to, terminal);
   });
   if (type === "mealy") {
@@ -416,6 +466,7 @@ function automataConvertMachine() {
 function automataCreateWorkspace(name, generated, alphabet) {
   var width = pageWidthPx(), height = pageHeightPx();
   var count = generated.nodes.length;
+  var generatedAlphabet = alphabet || [];
   var columns = 4, rows = Math.max(5, Math.min(7, Math.ceil(count / (4 * MAX_PAGES))));
   var perPage = columns * rows;
   var generatedPages = Math.max(1, Math.ceil(count / perPage));
@@ -565,14 +616,14 @@ function automataCreateWorkspace(name, generated, alphabet) {
   }
   var curveIndex = 0;
   grouped.forEach(function (edge) {
-    var label = edge.symbols.join(",");
+    var label = automataFormatSymbolSet(edge.symbols, generatedAlphabet);
     if (edge.from === edge.to) generatedLinks.push({ type: "SelfLink", node: edge.from, text: label, anchorAngle: -Math.PI / 2 });
     else generatedLinks.push({ type: "Link", nodeA: edge.from, nodeB: edge.to, text: label, parallelPart: 0.5,
       perpendicularPart: curveOffsetFor(edge.from, edge.to, curveIndex++), curvePoints: null });
   });
   flushHistory(); saveBackup();
   var newId = Workspace.create(name);
-  var generatedType = generated.type || "nfa", generatedAlphabet = alphabet || [];
+  var generatedType = generated.type || "nfa";
   try {
     localStorage.setItem("fsm-automata-type-" + newId, generatedType);
     localStorage.setItem("fsm-automata-alphabet-" + newId, generatedAlphabet.join(", "));
@@ -887,7 +938,7 @@ function automataShowRegex(syntax) {
     automataStatusMessage = "Add a symbol to every arrow before converting the grammar to a regex.";
     refreshAutomataPanel(true); return;
   }
-  if (model.edges.some(function (e) { return !automataEpsilon(e.symbol) && e.symbol.length !== 1; })) {
+  if (model.edges.some(function (e) { return !automataEpsilon(e.symbol, e.labelMode) && e.symbol.length !== 1; })) {
     automataStatusMessage = "Regex conversion currently requires each input symbol to be one character.";
     refreshAutomataPanel(true); return;
   }
@@ -895,7 +946,7 @@ function automataShowRegex(syntax) {
   R[start][model.starts[0]] = automataRegexEps();
   model.accepts.forEach(function (q) { R[q][accept] = automataRegexEps(); });
   model.edges.forEach(function (e) {
-    var label = automataEpsilon(e.symbol) ? automataRegexEps() : automataRegexLit(e.symbol);
+    var label = automataEpsilon(e.symbol, e.labelMode) ? automataRegexEps() : automataRegexLit(e.symbol);
     R[e.from][e.to] = automataRegexAlt(R[e.from][e.to], label);
   });
   var alive = Array.from({ length: n + 2 }, function (_, i) { return i; });

@@ -3,6 +3,8 @@
 .venv-py311
 .cache/
 .git
+/third_party/tylax/
+/www/vendor/tylax/
 # Python generated files
 __pycache__/
 *.py[cod]

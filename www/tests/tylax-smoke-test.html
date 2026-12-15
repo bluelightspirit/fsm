@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Tylax Typst-to-LaTeX smoke cases</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #aaa; padding: .5rem; text-align: left; vertical-align: top; }
+  code { white-space: pre-wrap; }
+  .pass { color: #08783e; } .fail { color: #b42318; }
+</style>
+<h1>Tylax Typst-to-LaTeX smoke cases</h1>
+<p>These use the same Tylax WASM module loaded by LaTeX export.</p>
+<table>
+  <thead><tr><th>Typst input</th><th>LaTeX output</th><th>Result</th></tr></thead>
+  <tbody id="cases"><tr><td colspan="3">Loading Tylax…</td></tr></tbody>
+</table>
+<script type="module">
+  const body = document.getElementById("cases");
+  try {
+    const moduleUrl = new URL("../vendor/tylax/tylax.js", import.meta.url);
+    const wasmUrl = new URL("../vendor/tylax/tylax_bg.wasm", import.meta.url);
+    const tylax = await import(moduleUrl.href);
+    await tylax.default({module_or_path: wasmUrl.href});
+    const samples = [
+      {input: "epsilon", expected: /\\(?:epsilon|varepsilon)/},
+      {input: "Sigma without {3}", expected: /\\Sigma.*\\setminus/},
+      {input: "alpha_0^2", expected: /alpha|\\alpha/},
+      {input: "frac(a + b, c)", expected: /frac|\\frac/},
+      {input: "sqrt(x)", expected: /sqrt|\\sqrt/},
+      {input: "root(3, x)", expected: /root|\\sqrt/},
+    ];
+    body.replaceChildren();
+    for (const sample of samples) {
+      const source = sample.input.replace(/\bwithout\b/g, "∖");
+      const output = tylax.typstToLatex(source).replace(/∖/g, "\\setminus ");
+      const passed = output.trim().length > 0 && sample.expected.test(output);
+      const row = document.createElement("tr");
+      for (const [index, value] of [sample.input, output, passed ? "PASS" : "CHECK"].entries()) {
+        const cell = document.createElement("td");
+        if (index === 2) cell.className = passed ? "pass" : "fail";
+        const code = document.createElement("code");
+        code.textContent = value;
+        cell.appendChild(code);
+        row.appendChild(cell);
+      }
+      body.appendChild(row);
+    }
+  } catch (error) {
+    body.textContent = "Could not load Tylax WebAssembly: " + error;
+  }
+</script>

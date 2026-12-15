@@ -1,0 +1,7 @@
+# Optional Python features (currently Lean checking).
+-r requirements-lean.txt
+
+# Optional Typst-label -> LaTeX conversion uses Tylax in the browser as WASM.
+# Tylax is a Rust project, not a pip package. GitHub Pages builds it automatically.
+# For local use, install Rust, add wasm32-unknown-unknown, install wasm-pack,
+# then follow the local build commands in tests/typst_latex_labels/README.md.

@@ -3,6 +3,7 @@ function SelfLink(node, mouse) {
   this.anchorAngle = 0;
   this.mouseOffsetAngle = 0;
   this.text = "";
+  this.labelMode = typeof labelModeDefault === "string" ? labelModeDefault : "latex";
   this.labelDx = 0;
   this.labelDy = 0;
 
@@ -74,6 +75,7 @@ SelfLink.prototype.draw = function (c) {
     textY + this.labelDy,
     this.anchorAngle,
     selectedObject == this,
+    this.labelMode,
   );
   // draw the head of the arrow
   drawArrow(c, stuff.endX, stuff.endY, stuff.endAngle + Math.PI * 0.4);

@@ -632,8 +632,10 @@
               <li><b>Greek letters:</b> <kbd>\alpha</kbd>, <kbd>\Sigma</kbd>, ... (also inside subscripts, e.g. <kbd>s_\alpha</kbd>)</li>
               <li><b>Cheat sheets:</b> <a href="https://wch.github.io/latexsheet/" target="_blank" rel="noopener">LaTeX</a> &middot; <a href="https://github.com/mewmew/typst-cheat-sheet" target="_blank" rel="noopener">Typst #1</a> &middot; <a href="https://github.com/christopherkenny/skills/tree/main/skills/latex-to-typst/references" target="_blank" rel="noopener">Typst #2</a></li>
               <li><b>Official docs:</b> <a href="https://www.latex-project.org/help/documentation/" target="_blank" rel="noopener">LaTeX</a> &middot; <a href="https://typst.app/docs/guides/for-latex-users/" target="_blank" rel="noopener">Typst for LaTeX users</a></li>
+              <li><b>LaTeX–Typst converting repositories:</b> <a href="https://github.com/mitex-rs/mitex" target="_blank" rel="noopener">MiTeX</a> &middot; <a href="https://github.com/scipenai/tylax" target="_blank" rel="noopener">Tylax</a></li>
+              <li><b>Label syntax:</b> Use the LaTeX/Typst button beside a state or arrow label to choose its source notation. The “Set all labels” menu changes every label’s mode without changing its text. Typst export sends LaTeX-mode labels through MiTeX and uses Typst-mode labels as native Typst math. LaTeX export sends Typst-mode labels through Tylax; supported math commands such as fractions, roots, and Greek symbols are converted to LaTeX.</li>
+              <li><b>Optional Tylax dependency:</b> GitHub Pages builds it automatically. To export Typst-mode labels as LaTeX on a local server, install the Rust WASM target and <kbd>wasm-pack</kbd>, then follow the local build steps in the label fixtures README. The other export paths work without Tylax.</li>
               <li><b>Python-style regex docs:</b> <a href="https://pyformlang.readthedocs.io/en/latest/usage.html" target="_blank" rel="noopener">Pyformlang usage guide</a></li>
-              <li><b>Label formatting:</b> LaTeX commands such as <kbd>\textbf{...}</kbd> and <kbd>\url{...}</kbd> are not supported in labels yet. Support and separate Typst/LaTeX label variants are still undecided.</li>
               <li>
                 <b>Undo / Redo:</b> <kbd>Cmd/Ctrl</kbd>+<kbd>Z</kbd> ·
                 <kbd>Shift</kbd>+<kbd>Cmd/Ctrl</kbd>+<kbd>Z</kbd>

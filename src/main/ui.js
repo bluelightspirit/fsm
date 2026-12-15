@@ -12,6 +12,7 @@ function wireUI() {
   var latexBtn = document.getElementById("btn-latex");
   var titleEl = document.getElementById("current-fsm-name");
   var themeBtn = document.getElementById("btn-theme");
+  var allLabelModes;
 
   function switchToFsm(id) {
     if (id === Workspace.getActiveId()) return;
@@ -162,12 +163,20 @@ function wireUI() {
   bindExport(latexBtn, saveAsLaTeX);
   if (typeof wireStyleUI === "function") wireStyleUI();
   if (typeof wireNamesUI === "function") wireNamesUI();
+  allLabelModes = document.getElementById("select-all-label-mode");
   if (typeof wireExportOptionsUI === "function") wireExportOptionsUI();
   if (typeof wireImportUI === "function") wireImportUI();
   if (typeof wirePagesUI === "function") wirePagesUI();
   if (typeof wireAutomataUI === "function") wireAutomataUI();
   if (typeof addCreditLine === "function") addCreditLine();
   bindExport(document.getElementById("btn-typst"), saveAsTypst);
+
+  if (allLabelModes) {
+    allLabelModes.onchange = function () {
+      if (this.value === "latex" || this.value === "typst") setAllLabelModes(this.value);
+    };
+    updateLabelModeButton();
+  }
 
   function updateThemeButton() {
     if (!themeBtn) return;

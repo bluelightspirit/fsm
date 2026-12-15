@@ -171,7 +171,7 @@ function ExportAsLaTeX() {
         }
         var pmFirst = marginFor(0);
         return data +
-          "% Requires \\usepackage{tikz,graphicx} in the host document.\n" +
+          "% Requires \\usepackage{tikz,graphicx,amsmath,amssymb} in the host document.\n" +
           "% Selected paper size: " + pageSize.w.toFixed(4) + "in x " + pageSize.h.toFixed(4) + "in; page 1 margins top=" + pmFirst.top + "in, bottom=" + pmFirst.bottom + "in, left=" + pmFirst.left + "in, right=" + pmFirst.right + "in.\n" +
           "\\providecommand{\\FSMPageBreak}{\\newpage}\n" +
           embeddedBody;
@@ -201,7 +201,7 @@ function ExportAsLaTeX() {
       return data +
         "\\documentclass{article}\n" +
         "\\usepackage[paperwidth=" + pageSize.w.toFixed(4) + "in,paperheight=" + pageSize.h.toFixed(4) + "in,top=" + pm0.top + "in,bottom=" + pm0.bottom + "in,left=" + pm0.left + "in,right=" + pm0.right + "in]{geometry}\n" +
-        "\\usepackage{tikz}\n\\usepackage{graphicx}\n" +
+      "\\usepackage{tikz}\n\\usepackage{graphicx}\n\\usepackage{amsmath,amssymb}\n" +
         "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
         "\\begin{document}\n" + flowBody + "\\end{document}\n";
     }
@@ -239,14 +239,14 @@ function ExportAsLaTeX() {
         "% - This snippet does NOT alter your host document's physical page geometry (\\geometry).\n" +
         "% - To match host page text margins with each diagram page, use \\newgeometry{top=...in,bottom=...in,left=...in,right=...in} before each page.\n";
       return data + headerComment +
-        "% needs \\usepackage{tikz}; set the host document to the selected paper size.\n" +
+        "% needs \\usepackage{tikz,amsmath,amssymb}; set the host document to the selected paper size.\n" +
         "% If the host uses the standalone class, add the tikz option to its documentclass in the preamble.\n" +
         "\\providecommand{\\FSMPageBreak}{\\newpage}\n" + paged;
     }
     return (
       data +
       "\\documentclass[tikz,border=0pt]{standalone}\n" +
-      "\\usepackage{tikz}\n" +
+      "\\usepackage{tikz}\n\\usepackage{amsmath,amssymb}\n" +
       "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
       "\n" +
       "\\begin{document}\n" +
@@ -374,7 +374,7 @@ function ExportAsLaTeX() {
     c.font = styleFontCSS(styleLinkFontSize);
     return c.measureText(text);
   };
-  this.advancedFillText = function (text, originalText, x, y, angleOrNull) {
+  this.advancedFillText = function (text, originalText, x, y, angleOrNull, labelMode) {
     if (text.replace(" ", "").length > 0) {
       var nodeParams = "";
       // x and y start off as the center of the text, but will be moved to one side of the box when angleOrNull != null
@@ -400,7 +400,7 @@ function ExportAsLaTeX() {
         ") node " +
         latexNodeParams(nodeParams, angleOrNull) +
         "{$" +
-        labelToLatexMath(originalText) +
+        labelToLatexMath(originalText, labelMode) +
         "$};\n";
     }
   };

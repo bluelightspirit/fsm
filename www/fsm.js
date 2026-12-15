@@ -199,7 +199,7 @@ function ExportAsLaTeX() {
         }
         var pmFirst = marginFor(0);
         return data +
-          "% Requires \\usepackage{tikz,graphicx} in the host document.\n" +
+          "% Requires \\usepackage{tikz,graphicx,amsmath,amssymb} in the host document.\n" +
           "% Selected paper size: " + pageSize.w.toFixed(4) + "in x " + pageSize.h.toFixed(4) + "in; page 1 margins top=" + pmFirst.top + "in, bottom=" + pmFirst.bottom + "in, left=" + pmFirst.left + "in, right=" + pmFirst.right + "in.\n" +
           "\\providecommand{\\FSMPageBreak}{\\newpage}\n" +
           embeddedBody;
@@ -229,7 +229,7 @@ function ExportAsLaTeX() {
       return data +
         "\\documentclass{article}\n" +
         "\\usepackage[paperwidth=" + pageSize.w.toFixed(4) + "in,paperheight=" + pageSize.h.toFixed(4) + "in,top=" + pm0.top + "in,bottom=" + pm0.bottom + "in,left=" + pm0.left + "in,right=" + pm0.right + "in]{geometry}\n" +
-        "\\usepackage{tikz}\n\\usepackage{graphicx}\n" +
+      "\\usepackage{tikz}\n\\usepackage{graphicx}\n\\usepackage{amsmath,amssymb}\n" +
         "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
         "\\begin{document}\n" + flowBody + "\\end{document}\n";
     }
@@ -267,14 +267,14 @@ function ExportAsLaTeX() {
         "% - This snippet does NOT alter your host document's physical page geometry (\\geometry).\n" +
         "% - To match host page text margins with each diagram page, use \\newgeometry{top=...in,bottom=...in,left=...in,right=...in} before each page.\n";
       return data + headerComment +
-        "% needs \\usepackage{tikz}; set the host document to the selected paper size.\n" +
+        "% needs \\usepackage{tikz,amsmath,amssymb}; set the host document to the selected paper size.\n" +
         "% If the host uses the standalone class, add the tikz option to its documentclass in the preamble.\n" +
         "\\providecommand{\\FSMPageBreak}{\\newpage}\n" + paged;
     }
     return (
       data +
       "\\documentclass[tikz,border=0pt]{standalone}\n" +
-      "\\usepackage{tikz}\n" +
+      "\\usepackage{tikz}\n\\usepackage{amsmath,amssymb}\n" +
       "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
       "\n" +
       "\\begin{document}\n" +
@@ -402,7 +402,7 @@ function ExportAsLaTeX() {
     c.font = styleFontCSS(styleLinkFontSize);
     return c.measureText(text);
   };
-  this.advancedFillText = function (text, originalText, x, y, angleOrNull) {
+  this.advancedFillText = function (text, originalText, x, y, angleOrNull, labelMode) {
     if (text.replace(" ", "").length > 0) {
       var nodeParams = "";
       // x and y start off as the center of the text, but will be moved to one side of the box when angleOrNull != null
@@ -428,7 +428,7 @@ function ExportAsLaTeX() {
         ") node " +
         latexNodeParams(nodeParams, angleOrNull) +
         "{$" +
-        labelToLatexMath(originalText) +
+        labelToLatexMath(originalText, labelMode) +
         "$};\n";
     }
   };
@@ -669,6 +669,34 @@ function labelToTypstMath(text) {
   return out;
 }
 
+// Keep ordinary labels on the native Typst path, but let MiTeX handle labels
+// containing LaTeX math commands or explicit LaTeX math delimiters.
+function hasLatexMathSyntax(text) {
+  return /\\(?:[A-Za-z]+|[{}#$%&_(),.;:!])/.test(String(text || "")) ||
+    /^\s*\$[\s\S]*\$\s*$/.test(String(text || ""));
+}
+
+function stripLatexMathDelimiters(text) {
+  var value = String(text || "").trim();
+  var match;
+  if ((match = /^\\\(([\s\S]*)\\\)$/.exec(value))) return match[1].trim();
+  if ((match = /^\\\[([\s\S]*)\\\]$/.exec(value))) return match[1].trim();
+  if ((match = /^\$([\s\S]*)\$$/.exec(value))) return match[1].trim();
+  return value;
+}
+
+function stripTypstMathDelimiters(text) {
+  var value = String(text || "").trim();
+  var match = /^\$([\s\S]*)\$$/.exec(value);
+  return match ? match[1].trim() : value;
+}
+
+function labelToMiTeX(text) {
+  return labelUnwrapMath(text)
+    .replace(/Σ/g, "\\Sigma ")
+    .replace(/∖/g, "\\setminus ");
+}
+
 function flowTextTypst(text) {
   return String(text || "").trim().split(/\n\s*\n/).filter(Boolean).map(function (paragraph) {
     var escaped = paragraph.replace(/\s*\n\s*/g, " ").replace(/[\\"]/g, "\\$&");
@@ -685,6 +713,7 @@ function ExportAsTypst() {
   this._nodeLayer = false;
   this._arrowData = "";
   this._arrowLayer = false;
+  this._usesMiTeX = false;
   this.lineWidth = 1; // set by drawUsing()
   this._scale = 2.54 / 96; // true size: 96 px = 1 inch (CeTZ units are cm)
   this._append = function (chunk) {
@@ -711,6 +740,7 @@ function ExportAsTypst() {
     var pageSize = PAGE_SIZES[pageSizeKey], pw = pageSize.w, ph = pageSize.h;
     var pwCm = pw * 2.54, phCm = ph * 2.54;
     var out = header + '#import "@preview/cetz:0.4.2"\n';
+    if (this._usesMiTeX) out += '#import "@preview/mitex:0.2.7": mi\n';
     // With no prose to flow around the FSM, "Fit to content" should still
     // preserve the editor's paper pages. The auto-height flow page below turns
     // a multi-page diagram into one unusually tall PDF page.
@@ -1012,7 +1042,7 @@ function ExportAsTypst() {
     return c.measureText(text);
   };
 
-  this.advancedFillText = function (text, originalText, x, y, angleOrNull) {
+  this.advancedFillText = function (text, originalText, x, y, angleOrNull, labelMode) {
     if (text.replace(/ /g, "").length == 0) return;
     var anchor = "center";
     // x and y start as the text center; move to one side when angleOrNull != null
@@ -1040,16 +1070,22 @@ function ExportAsTypst() {
     }
     x *= this._scale;
     y *= this._scale;
+    var textSize = fixed((angleOrNull == null ? styleStateFontSize : styleLinkFontSize) * 0.75, 2);
+    var labelContent;
+    if (labelMode !== "typst") {
+      this._usesMiTeX = true;
+      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+        "pt)[#mi(" + JSON.stringify(labelToMiTeX(originalText)) + ")]";
+    } else {
+      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+        "pt, $" + stripTypstMathDelimiters(originalText) + "$)";
+    }
     this._append(
       "  content(" +
       this._pt(x, y, 3) +
-      ", text(font: " +
-      JSON.stringify(styleFontName) +
-      ", size: " +
-      fixed((angleOrNull == null ? styleStateFontSize : styleLinkFontSize) * 0.75, 2) +
-      "pt, $" +
-      labelToTypstMath(originalText) +
-      '$), anchor: "' +
+      ", " +
+      labelContent +
+      ', anchor: "' +
       anchor +
       '")\n');
   };
@@ -1062,12 +1098,55 @@ var automataPanelSignature = "";
 var automataPanelWorkspaceId = null;
 var automataStatusMessage = "";
 
-function automataEpsilon(symbol) {
-  return ["ε", "ϵ", "λ", "epsilon", "eps", "\\epsilon"].indexOf(String(symbol).trim().toLowerCase()) >= 0;
+function automataEpsilon(symbol, labelMode) {
+  var raw = String(symbol == null ? "" : symbol).trim();
+  var wrapped = /^\$([\s\S]*)\$$/.exec(raw) || /^\\\(([\s\S]*)\\\)$/.exec(raw) || /^\\\[([\s\S]*)\\\]$/.exec(raw);
+  if (labelMode === "latex" && wrapped && /^(?:epsilon|eps)$/i.test(wrapped[1].trim())) return false;
+  var value = typeof labelUnwrapMath === "function" ? labelUnwrapMath(raw, "typst") : raw;
+  value = String(value).trim().toLowerCase();
+  return ["ε", "ϵ", "λ", "epsilon", "eps", "\\epsilon", "\\varepsilon"].indexOf(value) >= 0;
 }
 
 function automataSplitLabel(label) {
-  return String(label || "").split(",").map(function (part) { return part.trim(); }).filter(Boolean);
+  var parts = [], current = "", braceDepth = 0;
+  String(label || "").split("").forEach(function (ch) {
+    if (ch === "{") braceDepth++;
+    else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+    if (ch === "," && braceDepth === 0) {
+      if (current.trim()) parts.push(current.trim());
+      current = "";
+    } else current += ch;
+  });
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+
+function automataExpandSymbolToken(token, alphabet) {
+  var value = String(token || "").trim();
+  var math = /^\$([\s\S]*)\$$/.exec(value) || /^\\\(([\s\S]*)\\\)$/.exec(value) || /^\\\[([\s\S]*)\\\]$/.exec(value);
+  if (math) value = math[1].trim();
+  value = value.replace(/\\Sigma\b|\bSigma\b/g, "Σ").replace(/\\setminus\b|\bwithout\b/g, "∖");
+  if (value === "Σ") return alphabet.slice();
+  var match = /^Σ\s*(?:-|−|∖|\\)\s*\{([\s\S]*)\}$/.exec(value);
+  if (!match) return [value];
+  var excluded = automataSplitLabel(match[1]);
+  return alphabet.filter(function (symbol) { return excluded.indexOf(symbol) < 0; });
+}
+
+function automataAlphabetInputSymbols() {
+  var input = document.getElementById("automata-alphabet");
+  return input ? input.value.split(",").map(function (symbol) { return symbol.trim(); }).filter(Boolean) : [];
+}
+
+function automataFormatSymbolSet(symbols, alphabet) {
+  var included = alphabet.filter(function (symbol, i) {
+    return symbols.indexOf(symbol) >= 0 && alphabet.indexOf(symbol) === i;
+  });
+  if (!included.length || included.length !== symbols.length || included.length <= alphabet.length / 2) {
+    return symbols.join(",");
+  }
+  var excluded = alphabet.filter(function (symbol) { return included.indexOf(symbol) < 0; });
+  return excluded.length ? "Σ ∖ {" + excluded.join(",") + "}" : "Σ";
 }
 
 function automataGrammarVariable(index) {
@@ -1107,14 +1186,21 @@ function automataBuildModel() {
     if (link instanceof SelfLink) from = to = nodeIds.get(link.node);
     else if (link instanceof Link) { from = nodeIds.get(link.nodeA); to = nodeIds.get(link.nodeB); }
     else return;
-    var symbols = automataSplitLabel(link.text);
-    if (!symbols.length) edges.push({ from: from, to: to, symbol: "", label: link.text || "" });
-    symbols.forEach(function (symbol) { edges.push({ from: from, to: to, symbol: symbol, label: link.text || "" }); });
+    var explicitAlphabet = automataAlphabetInputSymbols();
+    var symbols = automataSplitLabel(link.text).reduce(function (all, token) {
+      var parts = automataTransitionParts(token, type);
+      var expanded = automataExpandSymbolToken(parts.symbol, explicitAlphabet);
+      return all.concat(expanded.map(function (symbol) {
+        return type === "mealy" && parts.output ? symbol + "/" + parts.output : symbol;
+      }));
+    }, []);
+    if (!symbols.length) edges.push({ from: from, to: to, symbol: "", label: link.text || "", labelMode: link.labelMode || "latex" });
+    symbols.forEach(function (symbol) { edges.push({ from: from, to: to, symbol: symbol, label: link.text || "", labelMode: link.labelMode || "latex" }); });
   });
   var inferred = [];
   edges.forEach(function (edge) {
     var parts = automataTransitionParts(edge.symbol, type), symbol = parts.symbol;
-    if (symbol && !automataEpsilon(symbol) && inferred.indexOf(symbol) < 0) inferred.push(symbol);
+    if (symbol && !automataEpsilon(symbol, edge.labelMode) && inferred.indexOf(symbol) < 0) inferred.push(symbol);
   });
   inferred.sort();
   return {
@@ -1149,7 +1235,7 @@ function automataAnalyze(model, type, alphabet) {
     if (edge.from == null || edge.to == null || edge.from < 0 || edge.to < 0 || edge.from >= n || edge.to >= n) { invalidTargets++; return; }
     var parts = automataTransitionParts(edge.symbol, type);
     if (!parts.symbol || (type === "mealy" && !parts.output)) { emptyLabels++; return; }
-    if (automataEpsilon(parts.symbol)) epsilonCount++;
+    if (automataEpsilon(parts.symbol, edge.labelMode)) epsilonCount++;
     var key = edge.from + "\u0000" + parts.symbol;
     if (!targets.has(key)) targets.set(key, new Set());
     targets.get(key).add(type === "mealy" ? edge.to + "\u0001" + parts.output : edge.to);
@@ -1162,7 +1248,7 @@ function automataAnalyze(model, type, alphabet) {
   var alphabetSet = new Set(alphabet), outsideAlphabet = [];
   model.edges.forEach(function (edge) {
     var symbol = automataTransitionParts(edge.symbol, type).symbol;
-    if (symbol && !automataEpsilon(symbol) && !alphabetSet.has(symbol) && outsideAlphabet.indexOf(symbol) < 0) outsideAlphabet.push(symbol);
+    if (symbol && !automataEpsilon(symbol, edge.labelMode) && !alphabetSet.has(symbol) && outsideAlphabet.indexOf(symbol) < 0) outsideAlphabet.push(symbol);
   });
   if (outsideAlphabet.length) errors.push("Transition symbols outside the selected alphabet: " + outsideAlphabet.join(", ") + ".");
   var duplicateTransitions = [];
@@ -1268,10 +1354,10 @@ function refreshAutomataPanel(force) {
 function automataAcceptorFromModel(model, type, alphabet) {
   var transitions = model.edges.map(function (edge) {
     var parts = automataTransitionParts(edge.symbol, type);
-    return { from: edge.from, to: edge.to, symbol: parts.symbol, output: parts.output };
+    return { from: edge.from, to: edge.to, symbol: parts.symbol, output: parts.output, labelMode: edge.labelMode };
   });
   if (type === "nfa") {
-    var epsilonEdges = transitions.filter(function (edge) { return automataEpsilon(edge.symbol); });
+    var epsilonEdges = transitions.filter(function (edge) { return automataEpsilon(edge.symbol, edge.labelMode); });
     function closure(seed) {
       var set = new Set(seed), queue = seed.slice();
       while (queue.length) {
@@ -1318,7 +1404,7 @@ function automataAcceptorFromModel(model, type, alphabet) {
     while (cursor < states.length) {
       var current = states[cursor];
       transitions.forEach(function (edge) {
-        if (edge.from !== current.q || automataEpsilon(edge.symbol)) return;
+        if (edge.from !== current.q || automataEpsilon(edge.symbol, edge.labelMode)) return;
         var target = getState(edge.to, edge.output === "accept");
         edgesOut.push({ from: cursor, to: target, symbol: edge.symbol });
       });
@@ -1353,7 +1439,7 @@ function automataBuildType3Grammar(model, type) {
   model.edges.forEach(function (edge) {
     var parts = automataTransitionParts(edge.symbol, type), terminal = parts.symbol;
     if (type === "mealy") terminal += "/" + parts.output;
-    if (type === "nfa" && automataEpsilon(parts.symbol)) terminal = "";
+    if (type === "nfa" && automataEpsilon(parts.symbol, edge.labelMode)) terminal = "";
     addTerminal(edge.from, edge.to, terminal);
   });
   if (type === "mealy") {
@@ -1475,6 +1561,7 @@ function automataConvertMachine() {
 function automataCreateWorkspace(name, generated, alphabet) {
   var width = pageWidthPx(), height = pageHeightPx();
   var count = generated.nodes.length;
+  var generatedAlphabet = alphabet || [];
   var columns = 4, rows = Math.max(5, Math.min(7, Math.ceil(count / (4 * MAX_PAGES))));
   var perPage = columns * rows;
   var generatedPages = Math.max(1, Math.ceil(count / perPage));
@@ -1624,14 +1711,14 @@ function automataCreateWorkspace(name, generated, alphabet) {
   }
   var curveIndex = 0;
   grouped.forEach(function (edge) {
-    var label = edge.symbols.join(",");
+    var label = automataFormatSymbolSet(edge.symbols, generatedAlphabet);
     if (edge.from === edge.to) generatedLinks.push({ type: "SelfLink", node: edge.from, text: label, anchorAngle: -Math.PI / 2 });
     else generatedLinks.push({ type: "Link", nodeA: edge.from, nodeB: edge.to, text: label, parallelPart: 0.5,
       perpendicularPart: curveOffsetFor(edge.from, edge.to, curveIndex++), curvePoints: null });
   });
   flushHistory(); saveBackup();
   var newId = Workspace.create(name);
-  var generatedType = generated.type || "nfa", generatedAlphabet = alphabet || [];
+  var generatedType = generated.type || "nfa";
   try {
     localStorage.setItem("fsm-automata-type-" + newId, generatedType);
     localStorage.setItem("fsm-automata-alphabet-" + newId, generatedAlphabet.join(", "));
@@ -1946,7 +2033,7 @@ function automataShowRegex(syntax) {
     automataStatusMessage = "Add a symbol to every arrow before converting the grammar to a regex.";
     refreshAutomataPanel(true); return;
   }
-  if (model.edges.some(function (e) { return !automataEpsilon(e.symbol) && e.symbol.length !== 1; })) {
+  if (model.edges.some(function (e) { return !automataEpsilon(e.symbol, e.labelMode) && e.symbol.length !== 1; })) {
     automataStatusMessage = "Regex conversion currently requires each input symbol to be one character.";
     refreshAutomataPanel(true); return;
   }
@@ -1954,7 +2041,7 @@ function automataShowRegex(syntax) {
   R[start][model.starts[0]] = automataRegexEps();
   model.accepts.forEach(function (q) { R[q][accept] = automataRegexEps(); });
   model.edges.forEach(function (e) {
-    var label = automataEpsilon(e.symbol) ? automataRegexEps() : automataRegexLit(e.symbol);
+    var label = automataEpsilon(e.symbol, e.labelMode) ? automataRegexEps() : automataRegexLit(e.symbol);
     R[e.from][e.to] = automataRegexAlt(R[e.from][e.to], label);
   });
   var alive = Array.from({ length: n + 2 }, function (_, i) { return i; });
@@ -2378,13 +2465,13 @@ function canvasHasFocus() {
   return (document.activeElement || document.body) == document.body;
 }
 
-function drawText(c, originalText, x, y, angleOrNull, isSelected) {
+function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode) {
   // State and arrow labels can contain explicit line breaks via Shift+Enter.
   var fontSize = angleOrNull == null ? styleStateFontSize : styleLinkFontSize;
   var lines = String(originalText).split(/\r?\n/);
   var lineSegments = [], widths = [], width = 0;
   for (var li = 0; li < lines.length; li++) {
-    var segs = labelSegments(lines[li]);
+    var segs = labelSegments(lines[li], labelMode);
     lineSegments.push(segs);
     widths.push(richTextWidth(c, segs, fontSize));
     width = Math.max(width, widths[li]);
@@ -2452,7 +2539,7 @@ function drawText(c, originalText, x, y, angleOrNull, isSelected) {
       lineY = y + Math.cos(angleOrNull) * offset;
     }
     if ("advancedFillText" in c) {
-      c.advancedFillText(lines[line], lines[line], lineX, lineY, angleOrNull);
+      c.advancedFillText(lines[line], lines[line], lineX, lineY, angleOrNull, labelMode);
     } else {
       var startX = Math.round(lineX - widths[line] / 2);
       var baselineY = Math.round(lineY + fontSize * 0.3);
@@ -3396,9 +3483,19 @@ function saveAsSVG() {
   });
 }
 
-function saveAsLaTeX() {
+async function saveAsLaTeX() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
   if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
+  if (hasTypstLabelsForLatexExport()) {
+    showToast("Loading Typst-to-LaTeX converter…");
+    try {
+      await prepareTylaxForLatexExport();
+    } catch (error) {
+      console.error("Could not load Tylax WebAssembly converter", error);
+      showToast("Could not load Tylax; LaTeX export was cancelled", "error");
+      return;
+    }
+  }
   var exporter = new ExportAsLaTeX();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
@@ -3777,7 +3874,30 @@ function greekAt(text, pos) {
   return null;
 }
 
+// Accept common math wrappers in the label editor. When a wrapped expression
+// spells a Greek name without a backslash (for example, $epsilon$), normalize
+// it to the same shortcut used by the canvas and LaTeX exporter.
+function labelUnwrapMath(text, mode) {
+  var value = String(text == null ? "" : text).trim();
+  var match = /^\$([\s\S]*)\$$/.exec(value) || /^\\\(([\s\S]*)\\\)$/.exec(value) || /^\\\[([\s\S]*)\\\]$/.exec(value);
+  if (!match) return String(text == null ? "" : text);
+  value = match[1];
+  if (mode === "typst") value = value.replace(/\bwithout\b/g, "∖");
+  if (mode === "typst" && typeof greekLetterNames !== "undefined") {
+    value = value.replace(/\b[A-Za-z]+\b/g, function (word, offset) {
+      if (value.charAt(offset - 1) === "\\") return word;
+      for (var i = 0; i < greekLetterNames.length; i++) {
+        var name = greekLetterNames[i];
+        if (word === name || word === name.toLowerCase()) return "\\" + word;
+      }
+      return word;
+    });
+  }
+  return value;
+}
+
 function unicodeSymbolToLatex(ch) {
+  if (ch === "∖") return "\\setminus ";
   if (ch === "ε") return "\\varepsilon ";
   if (ch === "ϵ") return "\\epsilon ";
   if (ch === "ς") return "\\varsigma ";
@@ -3803,6 +3923,7 @@ function unicodeSymbolToLatex(ch) {
 
 function labelAtomAt(text, pos) {
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "_") return { raw: "_", t: "_", latex: "\\_", len: 2, greek: false };
+  if (text.substr(pos, 9) === "\\setminus") return { raw: "\\setminus", t: "∖", latex: "\\setminus ", len: 9, greek: true };
   var g = greekAt(text, pos);
   if (g) return g;
   var ch = text.charAt(pos);
@@ -3814,7 +3935,8 @@ function labelAtomAt(text, pos) {
 
 // Returns [{sub: bool, raw, t, atoms}]: raw = source text, t = display text
 // (Greek converted to unicode), atoms = the individual characters.
-function labelSegments(text) {
+function labelSegments(text, mode) {
+  text = labelUnwrapMath(text, mode || "latex");
   var atoms = [];
   var i = 0;
   var a;
@@ -3902,8 +4024,12 @@ function latexOfAtoms(atoms) {
   return out;
 }
 
-function labelToLatexMath(text) {
-  var segs = labelSegments(text);
+function labelToLatexMath(text, mode) {
+  if (mode === "typst") {
+    if (typeof TylaxConverter === "undefined") throw new Error("Tylax is not available for Typst-to-LaTeX conversion.");
+    return TylaxConverter.typstToLatex(text);
+  }
+  var segs = labelSegments(text, mode || "latex");
   var out = "";
   for (var i = 0; i < segs.length; i++) {
     var body = latexOfAtoms(segs[i].atoms);
@@ -3977,6 +4103,44 @@ function fixed(number, digits) {
 
 // Side list for renaming states and arrows by typing.
 var __namesRows = [];
+var labelModeDefault = "latex";
+
+function normalizeLabelMode(mode) {
+  return mode === "typst" ? "typst" : "latex";
+}
+
+function labelModeOf(obj) {
+  return normalizeLabelMode(obj && obj.labelMode);
+}
+
+function setObjectLabelMode(obj, mode) {
+  if (!obj) return;
+  obj.labelMode = normalizeLabelMode(mode);
+  draw();
+  commitHistory();
+}
+
+function setAllLabelModes(mode) {
+  labelModeDefault = normalizeLabelMode(mode);
+  nodes.concat(links).forEach(function (obj) { obj.labelMode = labelModeDefault; });
+  draw();
+  commitHistory();
+}
+
+function currentAllLabelMode() {
+  var objs = nodes.concat(links);
+  if (!objs.length) return labelModeDefault;
+  var mode = labelModeOf(objs[0]);
+  for (var i = 1; i < objs.length; i++) if (labelModeOf(objs[i]) !== mode) return "mixed";
+  return mode;
+}
+
+function updateLabelModeButton() {
+  var select = document.getElementById("select-all-label-mode");
+  if (!select) return;
+  var mode = currentAllLabelMode();
+  select.value = mode === "mixed" ? "" : mode;
+}
 
 function nameOfNode(n) {
   var i = nodes.indexOf(n);
@@ -4010,6 +4174,12 @@ function buildNamesRow(obj) {
     draw();
     commitHistoryDebounced();
   });
+  var modeButton = document.createElement("button");
+  modeButton.type = "button";
+  modeButton.style.cssText = "font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
+  modeButton.addEventListener("click", function () {
+    setObjectLabelMode(obj, labelModeOf(obj) === "latex" ? "typst" : "latex");
+  });
   var del = document.createElement("button");
   del.type = "button";
   del.textContent = "\u2715";
@@ -4020,8 +4190,9 @@ function buildNamesRow(obj) {
   });
   row.appendChild(desc);
   row.appendChild(input);
+  row.appendChild(modeButton);
   row.appendChild(del);
-  return { obj: obj, row: row, desc: desc, input: input };
+  return { obj: obj, row: row, desc: desc, input: input, modeButton: modeButton };
 }
 
 // Called from draw(). Rebuilds the rows only when the set of objects changes,
@@ -4055,7 +4226,10 @@ function refreshNamesPanel() {
       r.input.value = r.obj.text;
     }
     r.row.style.background = r.obj === selectedObject ? "rgba(99,102,241,0.18)" : "transparent";
+    r.modeButton.textContent = labelModeOf(r.obj) === "typst" ? "Typst" : "LaTeX";
+    r.modeButton.title = "This label uses " + (labelModeOf(r.obj) === "typst" ? "Typst" : "LaTeX") + " syntax in Typst export. Click to switch.";
   }
+  updateLabelModeButton();
 }
 
 function wireNamesUI() {
@@ -4066,11 +4240,25 @@ function wireNamesUI() {
     "margin:10px 0;font-size:1rem;width:100%;flex-basis:100%;box-sizing:border-box;";
   var title = document.createElement("div");
   title.textContent = "States & arrows (type to rename)";
-  title.style.cssText = "font-weight:600;font-size:1.1rem;margin-bottom:6px;";
+  title.style.cssText = "font-weight:600;font-size:1.1rem;";
+  var heading = document.createElement("div");
+  heading.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;";
+  var allModes = document.createElement("select");
+  allModes.id = "select-all-label-mode";
+  allModes.title = "Set every state and transition label's Typst export syntax";
+  allModes.setAttribute("aria-label", "Set syntax for all state and transition labels");
+  [["", "Set all labels…"], ["latex", "All labels: LaTeX"], ["typst", "All labels: Typst"]].forEach(function (option) {
+    var item = document.createElement("option");
+    item.value = option[0];
+    item.textContent = option[1];
+    allModes.appendChild(item);
+  });
   var list = document.createElement("div");
   list.id = "names-list";
   list.style.cssText = "max-height:220px;overflow:auto;";
-  panel.appendChild(title);
+  heading.appendChild(title);
+  heading.appendChild(allModes);
+  panel.appendChild(heading);
   panel.appendChild(list);
 
   // directly below the diagram
@@ -4344,7 +4532,7 @@ function constrainNodeToMargins(node) {
   var w = pageWidthPx();
   var textWidth = 0;
   if (canvas && typeof labelSegments === "function") {
-    textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || ""), styleStateFontSize);
+    textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || "", node.labelMode), styleStateFontSize);
   }
   var insetX = Math.max(nodeRadius, textWidth / 2) + 2;
   var insetY = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
@@ -4735,7 +4923,8 @@ function serializeState() {
     pageSize: pageSizeKey,
     margins: typeof pageBaseMarginsForSave === "function" ? pageBaseMarginsForSave() : pageMarginsForExport(),
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
-    constrainToMargins: constrainToMargins
+    constrainToMargins: constrainToMargins,
+    labelModeDefault: typeof labelModeDefault === "string" ? labelModeDefault : "latex",
   };
   for (var i = 0; i < nodes.length; i++) {
     var node = nodes[i];
@@ -4744,6 +4933,7 @@ function serializeState() {
       y: node.y,
       text: node.text,
       isAcceptState: node.isAcceptState,
+      labelMode: node.labelMode || "latex",
     });
   }
   for (var i = 0; i < links.length; i++) {
@@ -4754,6 +4944,7 @@ function serializeState() {
         type: "SelfLink",
         node: nodes.indexOf(link.node),
         text: link.text,
+        labelMode: link.labelMode || "latex",
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         anchorAngle: link.anchorAngle,
@@ -4763,6 +4954,7 @@ function serializeState() {
         type: "StartLink",
         node: nodes.indexOf(link.node),
         text: link.text,
+        labelMode: link.labelMode || "latex",
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         deltaX: link.deltaX,
@@ -4774,6 +4966,7 @@ function serializeState() {
         nodeA: nodes.indexOf(link.nodeA),
         nodeB: nodes.indexOf(link.nodeB),
         text: link.text,
+        labelMode: link.labelMode || "latex",
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         lineAngleAdjust: link.lineAngleAdjust,
@@ -4791,6 +4984,7 @@ function deserializeState(data) {
   nodes.length = 0;
   links.length = 0;
   selectedObject = null;
+  labelModeDefault = normalizeLabelMode(data && data.labelModeDefault);
   if (!data || !data.nodes) return;
   applyStyle(data.style, false);
   setPageSize(data.pageSize || "letter", false);
@@ -4807,6 +5001,7 @@ function deserializeState(data) {
     var node = new Node(bn.x, bn.y);
     node.isAcceptState = !!bn.isAcceptState;
     node.text = bn.text || "";
+    node.labelMode = normalizeLabelMode(bn.labelMode || labelModeDefault);
     nodes.push(node);
   }
   for (var i = 0; i < data.links.length; i++) {
@@ -4816,6 +5011,7 @@ function deserializeState(data) {
       link = new SelfLink(nodes[bl.node]);
       link.anchorAngle = bl.anchorAngle;
       link.text = bl.text;
+      link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
     } else if (bl.type === "StartLink") {
@@ -4823,6 +5019,7 @@ function deserializeState(data) {
       link.deltaX = bl.deltaX;
       link.deltaY = bl.deltaY;
       link.text = bl.text;
+      link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
     } else if (bl.type === "Link") {
@@ -4831,6 +5028,7 @@ function deserializeState(data) {
       link.perpendicularPart = bl.perpendicularPart;
       link.curvePoints = Array.isArray(bl.curvePoints) ? bl.curvePoints : null;
       link.text = bl.text;
+      link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
       // Older/imported/generated links may omit this optional angle offset.
@@ -5178,6 +5376,64 @@ var Theme = (function () {
   };
 })();
 
+// Tylax is built to WebAssembly as part of the GitHub Pages workflow.
+// Load it only when a LaTeX export contains at least one Typst-mode label.
+var TylaxConverter = (function () {
+  var wasmModule = null;
+  var loadPromise = null;
+
+  function load() {
+    if (wasmModule) return Promise.resolve(wasmModule);
+    if (loadPromise) return loadPromise;
+
+    var jsUrl = new URL("vendor/tylax/tylax.js", document.baseURI);
+    var wasmUrl = new URL("vendor/tylax/tylax_bg.wasm", document.baseURI);
+    loadPromise = import(jsUrl.href)
+      .then(function (module) {
+        return Promise.resolve(module.default({ module_or_path: wasmUrl.href })).then(function () {
+          if (typeof module.typstToLatex !== "function") {
+            throw new Error("The Tylax WebAssembly module does not expose typstToLatex.");
+          }
+          wasmModule = module;
+          return module;
+        });
+      })
+      .catch(function (error) {
+        loadPromise = null;
+        throw error;
+      });
+    return loadPromise;
+  }
+
+  return {
+    load: load,
+    typstToLatex: function (math) {
+      if (!wasmModule) throw new Error("Tylax has not finished loading.");
+      return typstMathToLatex(math, wasmModule.typstToLatex);
+    },
+  };
+})();
+
+function typstMathToLatex(text, convert) {
+  var source = String(text == null ? "" : text).trim();
+  var wrapped = /^\$([\s\S]*)\$$/.exec(source);
+  if (wrapped) source = wrapped[1].trim();
+  // "without" is the editor's readable spelling for Typst set difference.
+  source = source.replace(/\bwithout\b/g, "∖");
+  // Tylax preserves this Unicode operator; use the portable LaTeX command.
+  return String(convert(source)).replace(/∖/g, "\\setminus ");
+}
+
+function hasTypstLabelsForLatexExport() {
+  return nodes.concat(links).some(function (obj) {
+    return obj.labelMode === "typst" && String(obj.text || "").trim().length > 0;
+  });
+}
+
+function prepareTylaxForLatexExport() {
+  return hasTypstLabelsForLatexExport() ? TylaxConverter.load() : Promise.resolve(null);
+}
+
 // UI wiring: sidebar (FSM list), toolbar buttons, keyboard shortcuts beyond editor.
 // Called from window.onload in fsm.js after Workspace.init() and History.reset().
 
@@ -5192,6 +5448,7 @@ function wireUI() {
   var latexBtn = document.getElementById("btn-latex");
   var titleEl = document.getElementById("current-fsm-name");
   var themeBtn = document.getElementById("btn-theme");
+  var allLabelModes;
 
   function switchToFsm(id) {
     if (id === Workspace.getActiveId()) return;
@@ -5342,12 +5599,20 @@ function wireUI() {
   bindExport(latexBtn, saveAsLaTeX);
   if (typeof wireStyleUI === "function") wireStyleUI();
   if (typeof wireNamesUI === "function") wireNamesUI();
+  allLabelModes = document.getElementById("select-all-label-mode");
   if (typeof wireExportOptionsUI === "function") wireExportOptionsUI();
   if (typeof wireImportUI === "function") wireImportUI();
   if (typeof wirePagesUI === "function") wirePagesUI();
   if (typeof wireAutomataUI === "function") wireAutomataUI();
   if (typeof addCreditLine === "function") addCreditLine();
   bindExport(document.getElementById("btn-typst"), saveAsTypst);
+
+  if (allLabelModes) {
+    allLabelModes.onchange = function () {
+      if (this.value === "latex" || this.value === "typst") setAllLabelModes(this.value);
+    };
+    updateLabelModeButton();
+  }
 
   function updateThemeButton() {
     if (!themeBtn) return;
@@ -5610,6 +5875,7 @@ function Link(a, b) {
   this.nodeA = a;
   this.nodeB = b;
   this.text = "";
+  this.labelMode = typeof labelModeDefault === "string" ? labelModeDefault : "latex";
   this.lineAngleAdjust = 0; // value to add to textAngle when link is straight line
   this.labelDx = 0; // manual label offset (Alt+drag)
   this.labelDy = 0;
@@ -5950,7 +6216,7 @@ Link.prototype.draw = function (c) {
     var textX = (middle.startX + 3 * middle.control1X + 3 * middle.control2X + middle.endX) / 8;
     var textY = (middle.startY + 3 * middle.control1Y + 3 * middle.control2Y + middle.endY) / 8;
     var textAngle = Math.atan2(stuff.endY - stuff.startY, stuff.endX - stuff.startX);
-    drawText(c, this.text, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this);
+    drawText(c, this.text, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode);
   } else if (stuff.hasCircle) {
     var startAngle = stuff.startAngle;
     var endAngle = stuff.endAngle;
@@ -5967,6 +6233,7 @@ Link.prototype.draw = function (c) {
       textY + this.labelDy,
       textAngle,
       selectedObject == this,
+      this.labelMode,
     );
   } else {
     var textX = (stuff.startX + stuff.endX) / 2;
@@ -5982,6 +6249,7 @@ Link.prototype.draw = function (c) {
       textY + this.labelDy,
       textAngle + this.lineAngleAdjust,
       selectedObject == this,
+      this.labelMode,
     );
   }
   if (stuff.hasCurve && (c.canvas !== canvas ? includeCurveHandlesInExports : false)) this.drawCurveHandles(c);
@@ -6069,6 +6337,7 @@ function Node(x, y) {
   this.mouseOffsetY = 0;
   this.isAcceptState = false;
   this.text = "";
+  this.labelMode = typeof labelModeDefault === "string" ? labelModeDefault : "latex";
 }
 
 Node.prototype.setMouseStart = function (x, y) {
@@ -6088,7 +6357,7 @@ Node.prototype.draw = function (c) {
   c.stroke();
 
   // draw the text
-  drawText(c, this.text, this.x, this.y, null, selectedObject == this);
+  drawText(c, this.text, this.x, this.y, null, selectedObject == this, this.labelMode);
 
   // draw a double circle for an accept state
   if (this.isAcceptState) {
@@ -6120,6 +6389,7 @@ function SelfLink(node, mouse) {
   this.anchorAngle = 0;
   this.mouseOffsetAngle = 0;
   this.text = "";
+  this.labelMode = typeof labelModeDefault === "string" ? labelModeDefault : "latex";
   this.labelDx = 0;
   this.labelDy = 0;
 
@@ -6191,6 +6461,7 @@ SelfLink.prototype.draw = function (c) {
     textY + this.labelDy,
     this.anchorAngle,
     selectedObject == this,
+    this.labelMode,
   );
   // draw the head of the arrow
   drawArrow(c, stuff.endX, stuff.endY, stuff.endAngle + Math.PI * 0.4);
@@ -6209,6 +6480,7 @@ function StartLink(node, start) {
   this.deltaX = 0;
   this.deltaY = 0;
   this.text = "";
+  this.labelMode = typeof labelModeDefault === "string" ? labelModeDefault : "latex";
   this.labelDx = 0;
   this.labelDy = 0;
 
@@ -6272,6 +6544,7 @@ StartLink.prototype.draw = function (c) {
     stuff.startY + this.labelDy,
     textAngle,
     selectedObject == this,
+    this.labelMode,
   );
 
   // draw the head of the arrow

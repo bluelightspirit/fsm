@@ -36,7 +36,30 @@ function greekAt(text, pos) {
   return null;
 }
 
+// Accept common math wrappers in the label editor. When a wrapped expression
+// spells a Greek name without a backslash (for example, $epsilon$), normalize
+// it to the same shortcut used by the canvas and LaTeX exporter.
+function labelUnwrapMath(text, mode) {
+  var value = String(text == null ? "" : text).trim();
+  var match = /^\$([\s\S]*)\$$/.exec(value) || /^\\\(([\s\S]*)\\\)$/.exec(value) || /^\\\[([\s\S]*)\\\]$/.exec(value);
+  if (!match) return String(text == null ? "" : text);
+  value = match[1];
+  if (mode === "typst") value = value.replace(/\bwithout\b/g, "∖");
+  if (mode === "typst" && typeof greekLetterNames !== "undefined") {
+    value = value.replace(/\b[A-Za-z]+\b/g, function (word, offset) {
+      if (value.charAt(offset - 1) === "\\") return word;
+      for (var i = 0; i < greekLetterNames.length; i++) {
+        var name = greekLetterNames[i];
+        if (word === name || word === name.toLowerCase()) return "\\" + word;
+      }
+      return word;
+    });
+  }
+  return value;
+}
+
 function unicodeSymbolToLatex(ch) {
+  if (ch === "∖") return "\\setminus ";
   if (ch === "ε") return "\\varepsilon ";
   if (ch === "ϵ") return "\\epsilon ";
   if (ch === "ς") return "\\varsigma ";
@@ -62,6 +85,7 @@ function unicodeSymbolToLatex(ch) {
 
 function labelAtomAt(text, pos) {
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "_") return { raw: "_", t: "_", latex: "\\_", len: 2, greek: false };
+  if (text.substr(pos, 9) === "\\setminus") return { raw: "\\setminus", t: "∖", latex: "\\setminus ", len: 9, greek: true };
   var g = greekAt(text, pos);
   if (g) return g;
   var ch = text.charAt(pos);
@@ -73,7 +97,8 @@ function labelAtomAt(text, pos) {
 
 // Returns [{sub: bool, raw, t, atoms}]: raw = source text, t = display text
 // (Greek converted to unicode), atoms = the individual characters.
-function labelSegments(text) {
+function labelSegments(text, mode) {
+  text = labelUnwrapMath(text, mode || "latex");
   var atoms = [];
   var i = 0;
   var a;
@@ -161,8 +186,12 @@ function latexOfAtoms(atoms) {
   return out;
 }
 
-function labelToLatexMath(text) {
-  var segs = labelSegments(text);
+function labelToLatexMath(text, mode) {
+  if (mode === "typst") {
+    if (typeof TylaxConverter === "undefined") throw new Error("Tylax is not available for Typst-to-LaTeX conversion.");
+    return TylaxConverter.typstToLatex(text);
+  }
+  var segs = labelSegments(text, mode || "latex");
   var out = "";
   for (var i = 0; i < segs.length; i++) {
     var body = latexOfAtoms(segs[i].atoms);
