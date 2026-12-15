@@ -1,7 +1,7 @@
 # CSLib adapter proof-of-concept results
 
 - Overall: **PASS**
-- Ran at: 2026-12-15T17:15:42+00:00
+- Ran at: 2026-12-15T17:22:32+00:00
 - Regex: `(a|b)*abb`
 - Python: `3.11.18`
 - Pyformlang: `1.0.13`
@@ -12,6 +12,7 @@
 - Lean build exit code: 0
 - PyPantograph exit code: 0
 - Automaton-to-regex conversion exit code: 0
+- CFG/PDA round-trip exit code: 0
 
 ## Word acceptance cases
 
@@ -58,7 +59,7 @@ language equivalence with the original Pyformlang epsilon-NFA.
 Equivalent to source: **yes**
 
 ```regex
-($.(((((((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.$).((a.$).b)))|((((((($.$).a).((($.($.$)).a))*).($.($.$)))|($.$)).b).((((($.($.$))|(((($.($.$)).a).((($.($.$)).a))*).($.($.$)))).b))*.((($.($.$)).((a.$).b))|(((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b))))))).$).b))
+($.(((((((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.$).((a.$).b)))|(((($.$)|(((($.$).a).((($.($.$)).a))*).($.($.$)))).b).(((((((($.($.$)).a).((($.($.$)).a))*).($.($.$)))|($.($.$))).b))*.((($.($.$)).((a.$).b))|(((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b))))))).$).b))
 ```
 
 ### NFA (epsilon removed) → regex
@@ -66,7 +67,7 @@ Equivalent to source: **yes**
 Equivalent to source: **yes**
 
 ```regex
-($.((((((($.a).((a)*.b))|($.b))|($.b)).((((a.((a)*.b))|b))*.(((a.(a)*).(a.b))|(a.b))))|(((($.a).(a)*).(a.b))|(($.(a.b))|(($.(a.b))|(($.a).b))))).b))
+($.(((((($.a).(a)*).(a.b))|(((($.a).b)|($.(a.b)))|($.(a.b))))|((($.b)|(($.b)|(($.a).((a)*.b)))).(((b|(a.((a)*.b))))*.((a.b)|((a.(a)*).(a.b)))))).b))
 ```
 
 ### DFA → regex
@@ -74,7 +75,7 @@ Equivalent to source: **yes**
 Equivalent to source: **yes**
 
 ```regex
-($.(((((b.((b)*.a))|a).((a|(b.a)))*).(b.b)).(((((b.((b)*.a))|a).((a|(b.a)))*).(b.b)))*))
+($.((((b.(b)*).((a.((a)*.b)).(((a.((a)*.b)))*.b)))|((a.((a)*.b)).(((a.((a)*.b)))*.b))).((((b.(b)*).((a.((a)*.b)).(((a.((a)*.b)))*.b)))|((a.((a)*.b)).(((a.((a)*.b)))*.b))))*))
 ```
 
 ### Mealy FST input language → regex
@@ -92,6 +93,24 @@ Equivalent to source: **yes**
 ```regex
 ($.((((($.a)|(($.b).((b)*.a))).((a|(b.a)))*).(b.b)).(((((b.((b)*.a))|a).((a|(b.a)))*).(b.b)))*))
 ```
+
+## CFG and PDA round trips
+
+Each acceptor's input language was converted with Pyformlang's automaton-to-
+regex and regex-to-CFG paths. Mealy and Moore first use their output-derived
+input acceptors. The CFG was converted to a PDA and back to CFG, both directly
+and through final-state-to-empty-stack conversion. All sample memberships
+matched the source language.
+
+The generated productions are saved in `cfg_grammars.md`.
+
+| Machine | CFG productions | PDA states | Direct PDA → CFG productions | Final-state route productions | Sample checks |
+| --- | ---: | ---: | ---: | ---: | --- |
+| epsilon-NFA | 157 | 1 | 160 | 1580 | PASS (11 words) |
+| NFA (epsilon removed) | 90 | 1 | 93 | 893 | PASS (11 words) |
+| DFA | 56 | 1 | 59 | 581 | PASS (11 words) |
+| Mealy FST input language | 70 | 1 | 73 | 731 | PASS (11 words) |
+| Moore FST input language | 74 | 1 | 77 | 771 | PASS (11 words) |
 
 ## Lean build
 
@@ -112,6 +131,18 @@ PyPantograph resolved PyformlangTransducerPoc.mealy_last_output_is_dfa_output
 {'isUnsafe': False, 'module': 'TransducerPoc', 'sourceEnd': {'column': 49, 'line': 81}, 'sourceStart': {'column': 0, 'line': 71}, 'type': {'pp': '∀ (state : PyformlangTransducerPoc.State) (input : List PyformlangTransducerPoc.Symbol),\n  input ≠ [] →\n    (PyformlangTransducerPoc.mealyTrace state input).getLast? =\n      some (PyformlangTransducerPoc.stateOutput (PyformlangTransducerPoc.runState state input))'}}
 PyPantograph resolved PyformlangTransducerPoc.moore_last_output_is_dfa_output
 {'isUnsafe': False, 'module': 'TransducerPoc', 'sourceEnd': {'column': 49, 'line': 92}, 'sourceStart': {'column': 0, 'line': 83}, 'type': {'pp': '∀ (state : PyformlangTransducerPoc.State) (input : List PyformlangTransducerPoc.Symbol),\n  (PyformlangTransducerPoc.mooreTrace state input).getLast? =\n    some (PyformlangTransducerPoc.stateOutput (PyformlangTransducerPoc.runState state input))'}}
+```
+
+## CFG/PDA conversion runner
+
+```text
+Built Pyformlang Mealy/Moore FSTs for (a|b)*abb: 5 DFA states, 10 input transitions, 11 trace cases; wrote TransducerPoc.lean
+Built and round-tripped 5 CFGs through Pyformlang PDAs
+epsilon-NFA: 157 productions; 1 PDA states; all 11 cases passed
+NFA (epsilon removed): 90 productions; 1 PDA states; all 11 cases passed
+DFA: 56 productions; 1 PDA states; all 11 cases passed
+Mealy FST input language: 70 productions; 1 PDA states; all 11 cases passed
+Moore FST input language: 74 productions; 1 PDA states; all 11 cases passed
 ```
 
 Pyformlang checks each listed word against the expected result and runs each

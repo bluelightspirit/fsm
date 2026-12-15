@@ -12,8 +12,9 @@ language-equivalence theorems for those two transformations.
 
 The concrete case and accepted/rejected sample words are in `test_case.json`.
 `run_test.py` checks those words with Pyformlang, regenerates both Lean modules,
-runs the reverse-regex conversion checks, runs `lake build` and the PyPantograph
-lookups, and writes the captured results to `RESULTS.md`.
+runs the reverse-regex and CFG/PDA round-trip checks, runs `lake build` and the
+PyPantograph lookups, and writes the captured results to `RESULTS.md`. The
+generated CFG productions are saved in `cfg_grammars.md`.
 
 `build_mealy_moore.py` also turns that regex into a Pyformlang DFA, builds
 actual `pyformlang.fst.FST` objects for the Mealy and Moore output conventions,

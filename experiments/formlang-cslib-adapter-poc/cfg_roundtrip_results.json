@@ -1,0 +1,448 @@
+{
+  "source_regex": "(a|b)*abb",
+  "sample_count_per_grammar": 11,
+  "conversions": [
+    {
+      "machine": "epsilon-NFA",
+      "regex": "($.(((((((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.$).((a.$).b)))|(((($.$)|(((($.$).a).((($.($.$)).a))*).($.($.$)))).b).((((($.($.$))|(((($.($.$)).a).((($.($.$)).a))*).($.($.$)))).b))*.((($.($.$)).((a.$).b))|(((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b))))))).$).b))",
+      "cfg_productions": 157,
+      "pda_states": 1,
+      "pda_final_states": 1,
+      "direct_roundtrip_productions": 160,
+      "final_to_empty_roundtrip_productions": 1580,
+      "sample_results": [
+        {
+          "word": "abb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "aabb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "babb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "abababb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "bbabb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "ab",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "aba",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "abba",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "abbb",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "baa",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        }
+      ]
+    },
+    {
+      "machine": "NFA (epsilon removed)",
+      "regex": "($.(((((($.a).(a)*).(a.b))|(((($.a).b)|($.(a.b)))|($.(a.b))))|((((($.a).((a)*.b))|($.b))|($.b)).((((a.((a)*.b))|b))*.(((a.(a)*).(a.b))|(a.b))))).b))",
+      "cfg_productions": 90,
+      "pda_states": 1,
+      "pda_final_states": 1,
+      "direct_roundtrip_productions": 93,
+      "final_to_empty_roundtrip_productions": 893,
+      "sample_results": [
+        {
+          "word": "abb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "aabb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "babb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "abababb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "bbabb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "ab",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "aba",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "abba",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "abbb",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "baa",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        }
+      ]
+    },
+    {
+      "machine": "DFA",
+      "regex": "($.(((((b.((b)*.a))|a).(((b.a)|a))*).(b.b)).(((((b.((b)*.a))|a).(((b.a)|a))*).(b.b)))*))",
+      "cfg_productions": 56,
+      "pda_states": 1,
+      "pda_final_states": 1,
+      "direct_roundtrip_productions": 59,
+      "final_to_empty_roundtrip_productions": 581,
+      "sample_results": [
+        {
+          "word": "abb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "aabb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "babb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "abababb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "bbabb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "ab",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "aba",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "abba",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "abbb",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "baa",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        }
+      ]
+    },
+    {
+      "machine": "Mealy FST input language",
+      "regex": "($.(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)).(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)))*))",
+      "cfg_productions": 70,
+      "pda_states": 1,
+      "pda_final_states": 1,
+      "direct_roundtrip_productions": 73,
+      "final_to_empty_roundtrip_productions": 731,
+      "sample_results": [
+        {
+          "word": "abb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "aabb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "babb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "abababb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "bbabb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "ab",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "aba",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "abba",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "abbb",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "baa",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        }
+      ]
+    },
+    {
+      "machine": "Moore FST input language",
+      "regex": "($.(((((($.b).((b)*.a))|($.a)).((a)*.b)).(((a.((a)*.b)))*.b)).(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)))*))",
+      "cfg_productions": 74,
+      "pda_states": 1,
+      "pda_final_states": 1,
+      "direct_roundtrip_productions": 77,
+      "final_to_empty_roundtrip_productions": 771,
+      "sample_results": [
+        {
+          "word": "abb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "aabb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "babb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "abababb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "bbabb",
+          "expected": true,
+          "cfg": true,
+          "pda_to_cfg": true,
+          "final_to_empty_to_cfg": true
+        },
+        {
+          "word": "",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "ab",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "aba",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "abba",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "abbb",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        },
+        {
+          "word": "baa",
+          "expected": false,
+          "cfg": false,
+          "pda_to_cfg": false,
+          "final_to_empty_to_cfg": false
+        }
+      ]
+    }
+  ],
+  "method": "machine -> Pyformlang Regex -> CFG -> PDA -> CFG",
+  "scope_note": "For Mealy/Moore, the tested language is the input language under the test's accept/reject output convention. CFG equivalence is checked on the listed words, not decided for all CFGs."
+}

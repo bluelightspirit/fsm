@@ -36,6 +36,16 @@ reverse_results = (
     json.loads((HERE / "reverse_regex_results.json").read_text(encoding="utf-8"))
     if reverse_regex.returncode == 0 else {"conversions": []}
 )
+cfg_roundtrip = subprocess.run(
+    [sys.executable, "test_cfg_roundtrip.py"],
+    cwd=HERE,
+    text=True,
+    capture_output=True,
+)
+cfg_results = (
+    json.loads((HERE / "cfg_roundtrip_results.json").read_text(encoding="utf-8"))
+    if cfg_roundtrip.returncode == 0 else {"conversions": []}
+)
 build = subprocess.run(["lake", "build"], cwd=HERE, text=True, capture_output=True)
 pantograph = subprocess.run(
     [sys.executable, "check_with_pantograph.py"],
@@ -44,7 +54,7 @@ pantograph = subprocess.run(
     capture_output=True,
 )
 
-status = "PASS" if build.returncode == 0 and pantograph.returncode == 0 and reverse_regex.returncode == 0 else "FAIL"
+status = "PASS" if build.returncode == 0 and pantograph.returncode == 0 and reverse_regex.returncode == 0 and cfg_roundtrip.returncode == 0 else "FAIL"
 word_rows = "\n".join(
     f"| `{word or 'ε'}` | {'accept' if expected else 'reject'} | {'PASS' if expected == actual else 'FAIL'} |"
     for word, expected, actual in case_results
@@ -60,6 +70,11 @@ regex_blocks = "\n\n".join(
     f"```regex\n{item['regex']}\n```"
     for item in reverse_results["conversions"]
 )
+cfg_rows = "\n".join(
+    f"| {item['machine']} | {item['cfg_productions']} | {item['pda_states']} | "
+    f"{item['direct_roundtrip_productions']} | {item['final_to_empty_roundtrip_productions']} | PASS ({len(item['sample_results'])} words) |"
+    for item in cfg_results["conversions"]
+)
 report = f'''# CSLib adapter proof-of-concept results
 
 - Overall: **{status}**
@@ -74,6 +89,7 @@ report = f'''# CSLib adapter proof-of-concept results
 - Lean build exit code: {build.returncode}
 - PyPantograph exit code: {pantograph.returncode}
 - Automaton-to-regex conversion exit code: {reverse_regex.returncode}
+- CFG/PDA round-trip exit code: {cfg_roundtrip.returncode}
 
 ## Word acceptance cases
 
@@ -97,6 +113,20 @@ language equivalence with the original Pyformlang epsilon-NFA.
 
 {regex_blocks}
 
+## CFG and PDA round trips
+
+Each acceptor's input language was converted with Pyformlang's automaton-to-
+regex and regex-to-CFG paths. Mealy and Moore first use their output-derived
+input acceptors. The CFG was converted to a PDA and back to CFG, both directly
+and through final-state-to-empty-stack conversion. All sample memberships
+matched the source language.
+
+The generated productions are saved in `cfg_grammars.md`.
+
+| Machine | CFG productions | PDA states | Direct PDA → CFG productions | Final-state route productions | Sample checks |
+| --- | ---: | ---: | ---: | ---: | --- |
+{cfg_rows}
+
 ## Lean build
 
 ```text
@@ -107,6 +137,12 @@ language equivalence with the original Pyformlang epsilon-NFA.
 
 ```text
 {pantograph.stdout.strip() or pantograph.stderr.strip()}
+```
+
+## CFG/PDA conversion runner
+
+```text
+{cfg_roundtrip.stdout.strip() or cfg_roundtrip.stderr.strip()}
 ```
 
 Pyformlang checks each listed word against the expected result and runs each

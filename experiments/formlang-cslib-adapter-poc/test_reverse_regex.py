@@ -76,34 +76,43 @@ machines = {
     "Moore FST input language": moore_input_acceptor(),
 }
 
-results = []
-for name, machine in machines.items():
-    converted_regex = machine.to_regex()
-    converted_automaton = converted_regex.to_epsilon_nfa()
-    equivalent = converted_automaton.is_equivalent_to(epsilon_nfa)
-    if not equivalent:
-        raise AssertionError(f"Regex from {name} is not equivalent to {CASE['regex']}")
-    sample_checks = []
-    for word in CASE["accepted"] + CASE["rejected"]:
-        expected = word in CASE["accepted"]
-        accepted = converted_automaton.accepts(list(word))
-        sample_checks.append({"word": word, "expected": expected, "actual": accepted})
-        if accepted != expected:
-            raise AssertionError(f"Regex from {name} disagrees for {word!r}")
-    results.append({
-        "machine": name,
-        "regex": str(converted_regex),
-        "equivalent_to_original": equivalent,
-        "sample_checks": sample_checks,
-    })
+def run_conversions() -> dict:
+    results = []
+    for name, machine in machines.items():
+        try:
+            converted_regex = machine.to_regex()
+        except Exception as error:
+            raise RuntimeError(f"Pyformlang to_regex failed for {name}") from error
+        converted_automaton = converted_regex.to_epsilon_nfa()
+        equivalent = converted_automaton.is_equivalent_to(epsilon_nfa)
+        if not equivalent:
+            raise AssertionError(f"Regex from {name} is not equivalent to {CASE['regex']}")
+        sample_checks = []
+        for word in CASE["accepted"] + CASE["rejected"]:
+            expected = word in CASE["accepted"]
+            accepted = converted_automaton.accepts(list(word))
+            sample_checks.append({"word": word, "expected": expected, "actual": accepted})
+            if accepted != expected:
+                raise AssertionError(f"Regex from {name} disagrees for {word!r}")
+        results.append({
+            "machine": name,
+            "regex": str(converted_regex),
+            "equivalent_to_original": equivalent,
+            "sample_checks": sample_checks,
+        })
 
-report = {
-    "source_regex": CASE["regex"],
-    "conversions": results,
-    "mealy_acceptor_construction": "State is (original DFA state, last output is accept); empty word starts in reject.",
-    "moore_acceptor_construction": "An epsilon-input edge emits the initial Moore output; accepting target states output accept.",
-}
-(HERE / "reverse_regex_results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-print(f"Converted {len(machines)} machine forms back to equivalent regexes")
-for item in results:
-    print(f"{item['machine']}: {item['regex']}")
+    report = {
+        "source_regex": CASE["regex"],
+        "conversions": results,
+        "mealy_acceptor_construction": "State is (original DFA state, last output is accept); empty word starts in reject.",
+        "moore_acceptor_construction": "An epsilon-input edge emits the initial Moore output; accepting target states output accept.",
+    }
+    (HERE / "reverse_regex_results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"Converted {len(machines)} machine forms back to equivalent regexes")
+    for item in results:
+        print(f"{item['machine']}: {item['regex']}")
+    return report
+
+
+if __name__ == "__main__":
+    run_conversions()
