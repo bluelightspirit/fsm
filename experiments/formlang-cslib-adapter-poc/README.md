@@ -20,9 +20,12 @@ language-equivalence theorems for those two transformations.
 
 The concrete case and accepted/rejected sample words are in `test_case.json`.
 `run_test.py` checks those words with Pyformlang, regenerates both Lean modules,
-runs the reverse-regex and CFG/PDA round-trip checks, runs `lake build` and the
-PyPantograph lookups, and writes the captured results to `RESULTS.md`. The
-generated CFG productions are saved in `cfg_grammars.md`.
+runs the reverse-regex tests, CFG/PDA round trips, and right-linear CFG-to-
+machine conversions, runs `lake build` and the PyPantograph lookups, and writes
+the captured results to `RESULTS.md`. The generated CFG productions are saved
+in `cfg_grammars.md`.
+The right-linear grammars that are converted back to machines are in
+`cfg_right_linear_grammars.md`.
 
 `build_mealy_moore.py` also turns that regex into a Pyformlang DFA, builds
 actual `pyformlang.fst.FST` objects for the Mealy and Moore output conventions,
@@ -41,6 +44,13 @@ state for the empty word). Each resulting Pyformlang regex is converted back
 to an epsilon-NFA and checked for language equivalence with the source. The
 FSTs do not have a direct Pyformlang `to_regex()` operation, so their accepted
 input languages are converted to acceptors first.
+
+For CFG → machine, `test_cfg_back_to_machines.py` constructs a right-linear CFG
+directly from each automaton's transition table, then converts that grammar
+back into an epsilon-NFA, a DFA, and acceptor-style Mealy/Moore FSTs. It checks
+equivalence against the original language and checks the FST traces. This is
+specific to regular/right-linear CFGs; Pyformlang's general CFG path uses a
+PDA, and arbitrary CFGs cannot always be represented by finite automata.
 
 The Python direction is **Pyformlang → finite-ID serialization → CSLib Lean
 definitions**. PyPantograph is Python's control/inspection interface to the

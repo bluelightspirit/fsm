@@ -46,6 +46,16 @@ cfg_results = (
     json.loads((HERE / "cfg_roundtrip_results.json").read_text(encoding="utf-8"))
     if cfg_roundtrip.returncode == 0 else {"conversions": []}
 )
+cfg_back = subprocess.run(
+    [sys.executable, "test_cfg_back_to_machines.py"],
+    cwd=HERE,
+    text=True,
+    capture_output=True,
+)
+cfg_back_results = (
+    json.loads((HERE / "cfg_back_to_machines_results.json").read_text(encoding="utf-8"))
+    if cfg_back.returncode == 0 else {"conversions": []}
+)
 build = subprocess.run(["lake", "build"], cwd=HERE, text=True, capture_output=True)
 pantograph = subprocess.run(
     [sys.executable, "check_with_pantograph.py"],
@@ -54,7 +64,7 @@ pantograph = subprocess.run(
     capture_output=True,
 )
 
-status = "PASS" if build.returncode == 0 and pantograph.returncode == 0 and reverse_regex.returncode == 0 and cfg_roundtrip.returncode == 0 else "FAIL"
+status = "PASS" if build.returncode == 0 and pantograph.returncode == 0 and reverse_regex.returncode == 0 and cfg_roundtrip.returncode == 0 and cfg_back.returncode == 0 else "FAIL"
 word_rows = "\n".join(
     f"| `{word or 'ε'}` | {'accept' if expected else 'reject'} | {'PASS' if expected == actual else 'FAIL'} |"
     for word, expected, actual in case_results
@@ -75,6 +85,12 @@ cfg_rows = "\n".join(
     f"{item['direct_roundtrip_productions']} | {item['final_to_empty_roundtrip_productions']} | PASS ({len(item['sample_results'])} words) |"
     for item in cfg_results["conversions"]
 )
+cfg_back_rows = "\n".join(
+    f"| {item['source_machine']} | {item['right_linear_cfg_productions']} | "
+    f"{item['reconstructed_enfa_states']} | {item['reconstructed_dfa_states']} | "
+    f"{item['reconstructed_mealy_fst_transitions']} | {item['reconstructed_moore_fst_transitions']} | PASS ({len(item['sample_results'])} words) |"
+    for item in cfg_back_results["conversions"]
+)
 report = f'''# CSLib adapter proof-of-concept results
 
 - Overall: **{status}**
@@ -90,6 +106,7 @@ report = f'''# CSLib adapter proof-of-concept results
 - PyPantograph exit code: {pantograph.returncode}
 - Automaton-to-regex conversion exit code: {reverse_regex.returncode}
 - CFG/PDA round-trip exit code: {cfg_roundtrip.returncode}
+- Right-linear CFG to machine conversion exit code: {cfg_back.returncode}
 
 ## Word acceptance cases
 
@@ -127,6 +144,21 @@ The generated productions are saved in `cfg_grammars.md`.
 | --- | ---: | ---: | ---: | ---: | --- |
 {cfg_rows}
 
+## Right-linear CFG back to finite machines
+
+The CFGs generated directly from these machines are right-linear. The test
+parses them into epsilon-NFAs, determinizes those NFAs, and builds Mealy/Moore
+FSTs from the resulting DFA. NFA and DFA language-equivalence checks pass for
+each source. The output traces of the reconstructed FSTs match the original
+Pyformlang FST traces on the sample words.
+
+This conversion applies to these right-linear grammars only; it is not a
+general CFG-to-finite-automaton algorithm.
+
+| Source machine | Right-linear CFG productions | Rebuilt NFA states | Rebuilt DFA states | Mealy FST edges | Moore FST edges | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+{cfg_back_rows}
+
 ## Lean build
 
 ```text
@@ -143,6 +175,12 @@ The generated productions are saved in `cfg_grammars.md`.
 
 ```text
 {cfg_roundtrip.stdout.strip() or cfg_roundtrip.stderr.strip()}
+```
+
+## Right-linear CFG-to-machine runner
+
+```text
+{cfg_back.stdout.strip() or cfg_back.stderr.strip()}
 ```
 
 Pyformlang checks each listed word against the expected result and runs each

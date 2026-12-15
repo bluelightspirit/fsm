@@ -1,0 +1,1118 @@
+{
+  "source_regex": "(a|b)*abb",
+  "sample_count_per_case": 11,
+  "conversions": [
+    {
+      "source_machine": "epsilon-NFA",
+      "right_linear_cfg_productions": 18,
+      "reconstructed_enfa_states": 16,
+      "reconstructed_dfa_states": 5,
+      "reconstructed_mealy_fst_transitions": 10,
+      "reconstructed_moore_fst_transitions": 11,
+      "equivalent_nfa": true,
+      "equivalent_dfa": true,
+      "bounded_exhaustive_words_checked": 127,
+      "sample_results": [
+        {
+          "word": "abb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "aabb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "babb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "abababb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "bbabb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [],
+          "moore_trace": [
+            "reject"
+          ]
+        },
+        {
+          "word": "ab",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "word": "aba",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "word": "abba",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ]
+        },
+        {
+          "word": "abbb",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ]
+        },
+        {
+          "word": "baa",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject"
+          ]
+        }
+      ]
+    },
+    {
+      "source_machine": "NFA (epsilon removed)",
+      "right_linear_cfg_productions": 29,
+      "reconstructed_enfa_states": 16,
+      "reconstructed_dfa_states": 5,
+      "reconstructed_mealy_fst_transitions": 10,
+      "reconstructed_moore_fst_transitions": 11,
+      "equivalent_nfa": true,
+      "equivalent_dfa": true,
+      "bounded_exhaustive_words_checked": 127,
+      "sample_results": [
+        {
+          "word": "abb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "aabb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "babb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "abababb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "bbabb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [],
+          "moore_trace": [
+            "reject"
+          ]
+        },
+        {
+          "word": "ab",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "word": "aba",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "word": "abba",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ]
+        },
+        {
+          "word": "abbb",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ]
+        },
+        {
+          "word": "baa",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject"
+          ]
+        }
+      ]
+    },
+    {
+      "source_machine": "DFA",
+      "right_linear_cfg_productions": 12,
+      "reconstructed_enfa_states": 7,
+      "reconstructed_dfa_states": 5,
+      "reconstructed_mealy_fst_transitions": 10,
+      "reconstructed_moore_fst_transitions": 11,
+      "equivalent_nfa": true,
+      "equivalent_dfa": true,
+      "bounded_exhaustive_words_checked": 127,
+      "sample_results": [
+        {
+          "word": "abb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "aabb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "babb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "abababb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "bbabb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [],
+          "moore_trace": [
+            "reject"
+          ]
+        },
+        {
+          "word": "ab",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "word": "aba",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "word": "abba",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ]
+        },
+        {
+          "word": "abbb",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ]
+        },
+        {
+          "word": "baa",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject"
+          ]
+        }
+      ]
+    },
+    {
+      "source_machine": "Mealy FST input language",
+      "right_linear_cfg_productions": 22,
+      "reconstructed_enfa_states": 12,
+      "reconstructed_dfa_states": 5,
+      "reconstructed_mealy_fst_transitions": 10,
+      "reconstructed_moore_fst_transitions": 11,
+      "equivalent_nfa": true,
+      "equivalent_dfa": true,
+      "bounded_exhaustive_words_checked": 127,
+      "sample_results": [
+        {
+          "word": "abb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "aabb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "babb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "abababb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "bbabb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [],
+          "moore_trace": [
+            "reject"
+          ]
+        },
+        {
+          "word": "ab",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "word": "aba",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "word": "abba",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ]
+        },
+        {
+          "word": "abbb",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ]
+        },
+        {
+          "word": "baa",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject"
+          ]
+        }
+      ]
+    },
+    {
+      "source_machine": "Moore FST input language",
+      "right_linear_cfg_productions": 13,
+      "reconstructed_enfa_states": 8,
+      "reconstructed_dfa_states": 5,
+      "reconstructed_mealy_fst_transitions": 10,
+      "reconstructed_moore_fst_transitions": 11,
+      "equivalent_nfa": true,
+      "equivalent_dfa": true,
+      "bounded_exhaustive_words_checked": 127,
+      "sample_results": [
+        {
+          "word": "abb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "aabb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "babb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "abababb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "bbabb",
+          "expected_acceptance": true,
+          "cfg": true,
+          "nfa": true,
+          "dfa": true,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "reject",
+            "accept"
+          ]
+        },
+        {
+          "word": "",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [],
+          "moore_trace": [
+            "reject"
+          ]
+        },
+        {
+          "word": "ab",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "word": "aba",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject"
+          ]
+        },
+        {
+          "word": "abba",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ]
+        },
+        {
+          "word": "abbb",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "accept",
+            "reject"
+          ]
+        },
+        {
+          "word": "baa",
+          "expected_acceptance": false,
+          "cfg": false,
+          "nfa": false,
+          "dfa": false,
+          "mealy_trace": [
+            "reject",
+            "reject",
+            "reject"
+          ],
+          "moore_trace": [
+            "reject",
+            "reject",
+            "reject",
+            "reject"
+          ]
+        }
+      ]
+    }
+  ],
+  "method": "machine -> right-linear CFG -> epsilon-NFA -> DFA -> acceptor-style Mealy/Moore FST",
+  "scope_note": "This CFG -> finite-machine conversion is for right-linear grammars built from these regular-language machines. It is not an algorithm for converting arbitrary CFGs to finite automata."
+}

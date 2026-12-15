@@ -20,3 +20,4 @@ __pycache__/
 
 # Windows Zone.Identifier metadata
 *:Zone.Identifier
+/experiments/formlang-cslib-adapter-poc.tar

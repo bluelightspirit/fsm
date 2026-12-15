@@ -4,7 +4,7 @@
   "conversions": [
     {
       "machine": "epsilon-NFA",
-      "regex": "($.(((((((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.$).((a.$).b)))|(((($.$)|(((($.$).a).((($.($.$)).a))*).($.($.$)))).b).((((($.($.$))|(((($.($.$)).a).((($.($.$)).a))*).($.($.$)))).b))*.((($.($.$)).((a.$).b))|(((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b))))))).$).b))",
+      "regex": "($.(((((((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.$).((a.$).b)))|((((((($.$).a).((($.($.$)).a))*).($.($.$)))|($.$)).b).(((((((($.($.$)).a).((($.($.$)).a))*).($.($.$)))|($.($.$))).b))*.((($.($.$)).((a.$).b))|(((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b))))))).$).b))",
       "cfg_productions": 157,
       "pda_states": 1,
       "pda_final_states": 1,
@@ -92,7 +92,7 @@
     },
     {
       "machine": "NFA (epsilon removed)",
-      "regex": "($.(((((($.a).(a)*).(a.b))|(((($.a).b)|($.(a.b)))|($.(a.b))))|((((($.a).((a)*.b))|($.b))|($.b)).((((a.((a)*.b))|b))*.(((a.(a)*).(a.b))|(a.b))))).b))",
+      "regex": "($.((((($.(a.b))|(($.(a.b))|(($.a).b)))|((($.a).(a)*).(a.b)))|((($.b)|((($.a).((a)*.b))|($.b))).(((b|(a.((a)*.b))))*.((a.b)|((a.(a)*).(a.b)))))).b))",
       "cfg_productions": 90,
       "pda_states": 1,
       "pda_final_states": 1,
@@ -180,12 +180,12 @@
     },
     {
       "machine": "DFA",
-      "regex": "($.(((((b.((b)*.a))|a).(((b.a)|a))*).(b.b)).(((((b.((b)*.a))|a).(((b.a)|a))*).(b.b)))*))",
-      "cfg_productions": 56,
+      "regex": "($.((((b.(b)*).((a.((a)*.b)).(((a.((a)*.b)))*.b)))|((a.((a)*.b)).(((a.((a)*.b)))*.b))).((((b.(b)*).((a.((a)*.b)).(((a.((a)*.b)))*.b)))|((a.((a)*.b)).(((a.((a)*.b)))*.b))))*))",
+      "cfg_productions": 112,
       "pda_states": 1,
       "pda_final_states": 1,
-      "direct_roundtrip_productions": 59,
-      "final_to_empty_roundtrip_productions": 581,
+      "direct_roundtrip_productions": 115,
+      "final_to_empty_roundtrip_productions": 1157,
       "sample_results": [
         {
           "word": "abb",
@@ -268,7 +268,7 @@
     },
     {
       "machine": "Mealy FST input language",
-      "regex": "($.(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)).(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)))*))",
+      "regex": "($.((((a|(b.((b)*.a))).((a)*.b)).(((a.((a)*.b)))*.b)).((((a|(b.((b)*.a))).((a)*.b)).(((a.((a)*.b)))*.b)))*))",
       "cfg_productions": 70,
       "pda_states": 1,
       "pda_final_states": 1,
@@ -356,12 +356,12 @@
     },
     {
       "machine": "Moore FST input language",
-      "regex": "($.(((((($.b).((b)*.a))|($.a)).((a)*.b)).(((a.((a)*.b)))*.b)).(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)))*))",
-      "cfg_productions": 74,
+      "regex": "($.(((((($.b).((b)*.a))|($.a)).((a|(b.a)))*).(b.b)).((((a|(b.((b)*.a))).((a|(b.a)))*).(b.b)))*))",
+      "cfg_productions": 60,
       "pda_states": 1,
       "pda_final_states": 1,
-      "direct_roundtrip_productions": 77,
-      "final_to_empty_roundtrip_productions": 771,
+      "direct_roundtrip_productions": 63,
+      "final_to_empty_roundtrip_productions": 621,
       "sample_results": [
         {
           "word": "abb",
