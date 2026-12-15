@@ -82,6 +82,10 @@ PDF is another export option commonly used in the web - for this one, I'd want a
 
 These are deterministic FSTs per page 75 at https://www.cs.utexas.edu/~ear/cs341/automatabook/AutomataTheoryBook.pdf (go to page 89 in PDF viewer). Efforts were made to convert between determinstic FSTs (mealy machine/moore machine) and FSMs (DFA/NFA), however, they simply are different as they are 2-tape based, so the converting probably will break in many cases... if you can find out how to fix it, feel free to make a PR! 
 
+## more proposed features
+
+touying (typst presentations) and beamer (latex presentations) alongside following IEEE presentation rules of 28+ point text fonts with custom margins combined with making this designer left-to-right for presentations is on the table. there would be 4 main sizes. 4:3 and 16:9 for pixel-based, and A4 and US Letter horizontally for paper based.
+
 ## Wheres NFSTs?
 
 https://cseweb.ucsd.edu/classes/sp13/cse105-b/LecFST.pdf says NFSTs exist! You don't have an option to make one or convert to one! They are type 3 because they're FSTs!
