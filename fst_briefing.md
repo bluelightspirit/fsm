@@ -346,4 +346,30 @@ Reasons:
 2. Pynini/OpenFst
 3. PyFoma
 
-# Personal
+# Personal Ranking for Morphology
+
+1. PyFoma
+2. Pynini/OpenFst
+3. pyformlang
+
+---
+
+# Ideal Long-Term Stack
+
+A compelling future ecosystem would combine:
+
+```text
+pyformlang
+    +
+OpenFst backend
+    +
+Lean export
+    +
+Verified transformations
+```
+
+This would provide:
+
+- Rich automata theory support
+- Industrial-strength FST algorithms
+- Machine-checked correctness guarantees
