@@ -1,0 +1,11 @@
+name = "formlangCslibAdapterPoc"
+version = "0.1.0"
+defaultTargets = ["Poc"]
+
+[[require]]
+name = "cslib"
+scope = "leanprover"
+rev = "v4.35.0"
+
+[[lean_lib]]
+name = "Poc"
