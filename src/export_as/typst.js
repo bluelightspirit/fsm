@@ -119,7 +119,7 @@ function ExportAsTypst() {
     var pageSize = PAGE_SIZES[pageSizeKey], pw = pageSize.w, ph = pageSize.h;
     var pwCm = pw * 2.54, phCm = ph * 2.54;
     var out = header + '#import "@preview/cetz:0.4.2"\n';
-    if (this._usesMiTeX) out += '#import "@preview/mitex:0.2.7": mi\n';
+    if (this._usesMiTeX) out += '#import "@preview/mitex:0.2.8": mi\n';
     // With no prose to flow around the FSM, "Fit to content" should still
     // preserve the editor's paper pages. The auto-height flow page below turns
     // a multi-page diagram into one unusually tall PDF page.

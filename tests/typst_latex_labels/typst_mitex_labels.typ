@@ -1,5 +1,5 @@
 #import "@preview/cetz:0.4.2"
-#import "@preview/mitex:0.2.7": mi
+#import "@preview/mitex:0.2.8": mi
 
 #set page(width: 8.5in, height: 11in, margin: 0.5in)
 #set text(size: 12pt)

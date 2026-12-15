@@ -19,16 +19,19 @@ network access the first time to fetch the CeTZ and MiTeX packages.
 
 ## Local Tylax setup
 
-Install Rust, the `wasm32-unknown-unknown` target, and `wasm-pack`, then run
-these commands from the repository root:
+Install Rust, the `wasm32-unknown-unknown` target, and `wasm-pack` (for example,
+`cargo install wasm-pack`). From the FSM repository root, clone the upstream
+Tylax source into a temporary directory and build only its browser package into
+the app's ignored `www/vendor/tylax` output directory:
 
-```powershell
-git clone https://github.com/scipenai/tylax third_party/tylax
-Push-Location third_party/tylax
-wasm-pack build --target web --out-dir ../../www/vendor/tylax --features wasm --no-default-features
-Pop-Location
+```bash
+TYLAX_TMP="$(mktemp -d)"
+git clone https://github.com/scipenai/tylax "$TYLAX_TMP/tylax"
+wasm-pack build --manifest-path "$TYLAX_TMP/tylax/Cargo.toml" --target web --out-dir "$PWD/www/vendor/tylax" --features wasm --no-default-features
 ```
 
+The Tylax source stays in the temporary directory; only the generated WASM
+files are placed in this app, and that output directory is ignored by Git.
 Then start `python server.py` and open
 `http://localhost:8000/tests/tylax-smoke-test.html`.
 Run `node tests/typst_latex_labels/tylax_node_smoke.mjs` from the repository
