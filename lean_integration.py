@@ -38,18 +38,45 @@ def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> s
     symbol_ids = {symbol: i for i, symbol in enumerate(symbols)}
     epsilon_names = {"ε", "ϵ", "λ", "epsilon", "eps", r"\epsilon"}
     epsilon_id = len(symbols)
-    rows: list[tuple[int, int, int]] = []
+    rows: list[tuple[int, ...]] = []
+    output_labels: list[str] = []
+
+    def output_id(value: Any) -> int:
+        label = str(value or "").strip()
+        if not label:
+            return 1_000_000
+        if label not in output_labels:
+            output_labels.append(label)
+        return output_labels.index(label)
+
+    state_output_ids: list[int] = []
+    if kind == "moore":
+        state_output_ids = [output_id(node.get("output", "")) if isinstance(node, dict) else 1_000_000 for node in nodes]
+
     for edge in edges:
-        if not isinstance(edge, dict) or not edge.get("symbol"):
+        if not isinstance(edge, dict):
             continue
         source, target = int(edge["from"]), int(edge["to"])
         symbol = str(edge["symbol"]).strip()
+        output = str(edge.get("output", "")).strip()
+        if kind == "mealy" and not output and "/" in symbol:
+            symbol, output = (part.strip() for part in symbol.split("/", 1))
         if not (0 <= source < count and 0 <= target < count):
             raise ValueError("A transition points outside the state list.")
-        symbol_id = epsilon_id if symbol.lower() in epsilon_names else symbol_ids.get(symbol)
+        # Preserve unlabeled edges as out-of-alphabet entries for deterministic
+        # machines, so Lean rejects them instead of silently dropping them.
+        if not symbol:
+            symbol_id = len(symbols) + 1 if kind in {"dfa", "moore", "mealy"} else epsilon_id
+        elif symbol.lower() in epsilon_names:
+            symbol_id = epsilon_id
+        else:
+            symbol_id = symbol_ids.get(symbol)
         if symbol_id is None:
             raise ValueError(f"Transition symbol {symbol!r} is missing from the alphabet.")
-        rows.append((source, symbol_id, target))
+        if kind == "mealy":
+            rows.append((source, symbol_id, target, output_id(output)))
+        else:
+            rows.append((source, symbol_id, target))
 
     # A canonical order makes the DFA property check a linear list equality,
     # instead of a quadratic pairwise comparison over every transition.
@@ -60,21 +87,31 @@ def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> s
     def lean_list(values: list[int]) -> str:
         return "[" + ", ".join(str(value) for value in values) + "]"
 
+    transition_rows = [(row[0], row[1], row[2]) for row in rows]
     source = f"def states : List Nat := {lean_list(list(range(count)))}\n"
     source += f"def alphabet : List Nat := {lean_list(list(range(len(symbols))))}\n"
     source += f"def accepting : List Nat := {lean_list(accepting)}\n"
     source += f"def startState : Nat := {start}\n"
-    source += "def transitions : List (Nat × Nat × Nat) := [" + ", ".join(f"({s}, {a}, {t})" for s, a, t in rows) + "]\n"
+    source += "def transitions : List (Nat × Nat × Nat) := [" + ", ".join(f"({s}, {a}, {t})" for s, a, t in transition_rows) + "]\n"
     source += "theorem start_is_state : startState ∈ states := by decide\n"
     source += "theorem accepting_states_are_states : ∀ (s : Nat), s ∈ accepting → s ∈ states := by decide\n"
     source += "set_option maxRecDepth 100000 in\ntheorem transition_endpoints_are_states : ∀ t ∈ transitions, t.1 ∈ states ∧ t.2.2 ∈ states := by decide\n"
-    if kind == "dfa":
+    if kind in {"dfa", "moore", "mealy"}:
         expected_keys = [(s, a) for s in range(count) for a in range(len(symbols))]
         source += "def expectedTransitionKeys : List (Nat × Nat) := [" + ", ".join(f"({s}, {a})" for s, a in expected_keys) + "]\n"
         source += "def transitionKeys : List (Nat × Nat) := transitions.map (fun t => (t.1, t.2.1))\n"
-        # Since both lists are canonical, equality proves each state/symbol
+        # Since both lists are canonical, equality proves each state/input
         # pair has exactly one target: completeness and determinism together.
-        source += "set_option maxRecDepth 100000 in\ntheorem dfa_transition_table_is_complete_and_deterministic : transitionKeys = expectedTransitionKeys := by decide +kernel\n"
+        source += "set_option maxRecDepth 100000 in\ntheorem transition_table_is_complete_and_deterministic : transitionKeys = expectedTransitionKeys := by decide +kernel\n"
+    if kind in {"moore", "mealy"}:
+        source += f"def outputLabels : List Nat := {lean_list(list(range(len(output_labels))))}\n"
+        if kind == "moore":
+            source += f"def stateOutputs : List Nat := {lean_list(state_output_ids)}\n"
+            source += "theorem every_moore_state_has_an_output : ∀ outputId ∈ stateOutputs, outputId < outputLabels.length := by decide\n"
+        else:
+            output_ids = [row[3] for row in rows]
+            source += f"def transitionOutputs : List Nat := {lean_list(output_ids)}\n"
+            source += "theorem every_mealy_transition_has_an_output : ∀ outputId ∈ transitionOutputs, outputId < outputLabels.length := by decide\n"
     return source
 
 

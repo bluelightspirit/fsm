@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <title>Finite State Machine and Finite State Transducer Designer</title>
+    <title>Finite State Automata and Finite State Transducer Designer</title>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <script>
@@ -472,6 +472,25 @@
           monospace;
         color: var(--kbd-text);
       }
+      .automata-type-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        margin: 0 0 12px;
+      }
+      .automata-type-card {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 9px 10px;
+        font-size: 13px;
+        color: var(--text-subtle);
+      }
+      .automata-type-card b { color: var(--text-strong); }
+      .automata-type-card p { margin: 4px 0 0; }
+      .automata-overview { margin: 0 0 10px; font-size: 13px; }
+      @media (max-width: 800px) {
+        .automata-type-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
 
       footer {
         text-align: center;
@@ -559,8 +578,8 @@
   </head>
   <body>
     <header>
-      <h1>Finite State Machine and Finite State Transducer Designer</h1>
-      <div class="subtitle">Design FSMs in your browser · saved locally</div>
+      <h1>Finite State Automata and Finite State Transducer Designer</h1>
+      <div class="subtitle">Design FSMs (FSAs/FSTs) in your browser · saved locally</div>
     </header>
 
     <main>
@@ -608,8 +627,6 @@
           <h3>How to use</h3>
           <div class="help-grid">
             <ul>
-              <li><b>Create a new FSM from a regex:</b> in <i>Automaton properties</i>, enter a Python-style regex under <i>Regex → automaton</i>, choose ε-NFA or DFA, then select <i>Create as new FSM</i>. See <a href="https://cs.lmu.edu/~ray/notes/regex/" target="_blank" rel="noopener">regular expression notes</a> for syntax.</li>
-              <li><b>Alternative regex converter:</b> <a href="https://cyberzhg.github.io/toolbox/nfa2dfa" target="_blank" rel="noopener">CyberZHG's nfa2dfa</a> is a useful alternative if you run into issues with the regex converter here</li>
               <li><b>Add a state:</b> double-click on the canvas</li>
               <li><b>Add an arrow:</b> Shift-drag from one state to another, or Shift-click the source and click the destination</li>
               <li><b>Select something:</b> click it once</li>
@@ -618,6 +635,11 @@
               <li><b>Adjust a curve:</b> select its arrow to show three curve handles; move the last handle to the page fragment where the arrowhead should land</li>
               <li><b>Move an arrow's label:</b> select the arrow, then alt-drag (alt-double-click resets it)</li>
               <li><b>Clear selection:</b> press Escape</li>
+            </ul>
+            <ul>
+              <li><b>Create a new FSM from a regex:</b> in <i>Automaton properties</i>, enter a Python-style regex under <i>Regex → automaton</i>, choose ε-NFA or DFA, then select <i>Create as new FSM</i>. See <a href="https://cs.lmu.edu/~ray/notes/regex/" target="_blank" rel="noopener">regular expression notes</a> for syntax.</li>
+              <li><b>Alternative regex converter:</b> <a href="https://cyberzhg.github.io/toolbox/nfa2dfa" target="_blank" rel="noopener">CyberZHG's nfa2dfa</a> is a useful alternative if you run into issues with the regex converter here</li>
+              <li><b>Make accept state:</b> double-click an existing state</li>
               <li><b>Rename:</b> click a state or arrow and type, or use the list below the canvas</li>
               <li><b>Finish typing:</b> press Enter, then drag the selected state to move it; press Enter again to resume label typing</li>
               <li><b>Continue on a new line:</b> press Shift+Enter while typing</li>
@@ -625,16 +647,6 @@
                 <b>Delete something:</b> select it, press <kbd>Delete</kbd> or
                 <kbd>Cmd/Ctrl</kbd>+<kbd>⌫</kbd>
               </li>
-            </ul>
-            <ul>
-              <li><b>Make accept state:</b> double-click an existing state</li>
-              <li><b>Subscript:</b> <kbd>s_1</kbd> subscripts one character, <kbd>s_1_2</kbd> chains into one subscript, and <kbd>s_{12}</kbd> keeps grouped subscripts intact. Use <kbd>\_</kbd> for a literal underscore.</li>
-              <li><b>Greek letters:</b> <kbd>\alpha</kbd>, <kbd>\Sigma</kbd>, ... (also inside subscripts, e.g. <kbd>s_\alpha</kbd>)</li>
-              <li><b>Cheat sheets:</b> <a href="https://wch.github.io/latexsheet/" target="_blank" rel="noopener">LaTeX</a> &middot; <a href="https://github.com/mewmew/typst-cheat-sheet" target="_blank" rel="noopener">Typst #1</a> &middot; <a href="https://github.com/christopherkenny/skills/tree/main/skills/latex-to-typst/references" target="_blank" rel="noopener">Typst #2</a></li>
-              <li><b>Official docs:</b> <a href="https://www.latex-project.org/help/documentation/" target="_blank" rel="noopener">LaTeX</a> &middot; <a href="https://typst.app/docs/guides/for-latex-users/" target="_blank" rel="noopener">Typst for LaTeX users</a></li>
-              <li><b>LaTeX–Typst converting repositories:</b> <a href="https://github.com/mitex-rs/mitex" target="_blank" rel="noopener">MiTeX</a> &middot; <a href="https://github.com/scipenai/tylax" target="_blank" rel="noopener">Tylax</a></li>
-              <li><b>Label syntax:</b> Use the LaTeX/Typst button beside a state or arrow label to choose its source notation. The “Set all labels” menu changes every label’s mode without changing its text. Typst export sends LaTeX-mode labels through MiTeX and uses Typst-mode labels as native Typst math. LaTeX export sends Typst-mode labels through Tylax; supported math commands such as fractions, roots, and Greek symbols are converted to LaTeX.</li>
-              <li><b>Optional Tylax dependency:</b> GitHub Pages builds it automatically. To export Typst-mode labels as LaTeX on a local server, install the Rust WASM target and <kbd>wasm-pack</kbd>, then follow the local build steps in the label fixtures README. The other export paths work without Tylax.</li>
               <li><b>Python-style regex docs:</b> <a href="https://pyformlang.readthedocs.io/en/latest/usage.html" target="_blank" rel="noopener">Pyformlang usage guide</a></li>
               <li>
                 <b>Undo / Redo:</b> <kbd>Cmd/Ctrl</kbd>+<kbd>Z</kbd> ·
@@ -642,6 +654,38 @@
               </li>
             </ul>
           </div>
+        </div>
+
+        <div class="help">
+          <h3>Label syntax and export</h3>
+          <div class="help-grid">
+            <ul>
+              <li><b>Choose label syntax:</b> The button beside each state or arrow selects whether its text is interpreted as LaTeX or Typst. <i>Set all labels</i> changes every label's mode without changing its text.</li>
+              <li><b>Transition labels:</b> DFA/NFA arrows use input symbols such as <code>a</code> or <code>0</code>. For an NFA ε transition, use <code>\epsilon</code> in LaTeX mode or <code>$epsilon$</code> in Typst mode.</li>
+              <li><b>LaTeX labels:</b> Examples include <code>q_0</code>, <code>\epsilon</code>, <code>\alpha</code>, and <code>\Sigma</code>. Subscripts can be chained as <code>s_1_2</code> or grouped as <code>s_{12}</code>; use <code>\_</code> for a literal underscore.</li>
+              <li><b>Typst labels:</b> Put math in dollar signs, for example <code>$q_0$</code>, <code>$epsilon$</code>, or <code>$alpha$</code>. Plain labels such as <code>a</code> work in either mode.</li>
+              <li><b>Cheat sheets:</b> <a href="https://wch.github.io/latexsheet/" target="_blank" rel="noopener">LaTeX</a> &middot; <a href="https://github.com/mewmew/typst-cheat-sheet" target="_blank" rel="noopener">Typst #1</a> &middot; <a href="https://github.com/christopherkenny/skills/tree/main/skills/latex-to-typst/references" target="_blank" rel="noopener">Typst #2</a></li>
+            </ul>
+            <ul>
+              <li><b>Export conversion:</b> Typst export uses MiTeX to convert LaTeX-mode math labels. LaTeX export uses Tylax to convert Typst-mode math labels.</li>
+              <li><b>Converting repositories:</b> <a href="https://github.com/mitex-rs/mitex" target="_blank" rel="noopener">MiTeX</a> (LaTeX to Typst) &middot; <a href="https://github.com/scipenai/tylax" target="_blank" rel="noopener">Tylax</a> (Typst to LaTeX).</li>
+              <li><b>Official docs:</b> <a href="https://www.latex-project.org/help/documentation/" target="_blank" rel="noopener">LaTeX</a> &middot; <a href="https://typst.app/docs/guides/for-latex-users/" target="_blank" rel="noopener">Typst for LaTeX users</a></li>
+              <li><b>Optional Tylax dependency:</b> GitHub Pages builds it automatically. For local LaTeX export of Typst-mode labels, install the Rust WASM target and <kbd>wasm-pack</kbd>, then follow the local build steps in the label fixtures README. Other export paths work without Tylax.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="help">
+          <h3>Automaton types</h3>
+          <p class="automata-overview"><b>Acceptors and transducers:</b> FSAs accept or reject input strings. FSTs also produce outputs, describing relations between inputs and outputs. Choose the machine type in <i>Automaton properties</i>.</p>
+          <div class="automata-type-grid">
+            <div class="automata-type-card"><b>DFA</b><p>Each state has one next state for each input symbol. No ε transitions; double-ring states accept.</p></div>
+            <div class="automata-type-card"><b>NFA</b><p>An input can lead to zero, one, or several next states. ε transitions are allowed; any accepting path accepts.</p></div>
+            <div class="automata-type-card"><b>Moore</b><p>Outputs belong to states: <code>q0/accept</code>, <code>q1/reject</code>. Arrows carry input symbols.</p></div>
+            <div class="automata-type-card"><b>Mealy</b><p>Outputs belong to transitions: <code>a/accept</code>, <code>b/reject</code>. Separate alternatives with commas.</p></div>
+          </div>
+          <p><b>Output and acceptance:</b> For Moore/Mealy machines, the exact lowercase output <code>accept</code> marks acceptance; double-ring markers do not determine acceptance.</p>
+          <p><b>References:</b> <a href="https://dsacl3-2019.github.io/slides/fst.pdf#page=28" target="_blank" rel="noopener">FSA vs. FST (slide 28)</a> · <a href="https://jn.inf.ethz.ch/education/script/chapter3.pdf" target="_blank" rel="noopener">DFA, NFA, and ε transitions (ETH Zürich)</a> · <a href="https://computationstructures.org/notes/fsms/notes.html" target="_blank" rel="noopener">Moore and Mealy machines (Computation Structures)</a></p>
         </div>
       </section>
 
@@ -669,7 +713,7 @@
             <select id="automata-regex-mode"><option value="nfa">ε-NFA</option><option value="dfa">DFA</option><option value="moore">Moore machine</option><option value="mealy">Mealy machine</option></select>
           </label>
           <div class="analysis-actions"><button id="automata-regex-create" type="button">Create as new FSM</button></div>
-          <div class="analysis-muted">Uses Pyformlang's PythonRegex syntax (for example, <code>|</code> for union, <code>*</code> for zero or more, <code>+</code> for one or more, plus Python-style character classes and bounded repetitions). Expressions describe whole strings; <code>^</code>/<code>$</code> anchors are not supported (<code>^</code> is a literal symbol). For strings beginning with <code>dog</code> and followed only by lowercase letters, use <code>dog[a-z]*</code>. Avoid <code>dog.*</code> for DFA output: dot expands to all printable characters and can exceed the 2,048-transition limit. In formal theory, expand the alphabet explicitly, e.g. <code>dog(a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r+s+t+u+v+w+x+y+z)*</code>; <code>Σ</code> is notation, not a special token in the parser. Moore/Mealy outputs are <code>accept</code> or <code>reject</code> based on the DFA state after each input. Lean checks the acceptor interpretation's structure.</div>
+          <div class="analysis-muted">Uses Pyformlang's PythonRegex syntax (for example, <code>|</code> for union, <code>*</code> for zero or more, <code>+</code> for one or more, plus Python-style character classes and bounded repetitions). Expressions describe whole strings; <code>^</code>/<code>$</code> anchors are not supported (<code>^</code> is a literal symbol). For strings beginning with <code>dog</code> and followed only by lowercase letters, use <code>dog[a-z]*</code>. Avoid <code>dog.*</code> for DFA output: dot expands to all printable characters and can exceed the 2,048-transition limit. In formal theory, expand the alphabet explicitly, e.g. <code>dog(a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r+s+t+u+v+w+x+y+z)*</code>; <code>Σ</code> is notation, not a special token in the parser. Moore/Mealy outputs are <code>accept</code> or <code>reject</code> based on the DFA state after each input. Lean checks Moore/Mealy output labels and transition tables directly.</div>
         </div>
         <hr class="analysis-separator" />
         <h3>Convert</h3>
@@ -688,7 +732,7 @@
         <div class="analysis-actions"><button id="automata-to-regex-python" type="button">Show Python-style regex</button><button id="automata-to-regex-theory" type="button">Show formal-theory regex</button></div>
         <div class="analysis-muted">Converts the accepted input language using state elimination. Python-style uses <code>|</code> for union; formal-theory uses <code>+</code> and <code>epsilon</code>. For Mealy machines, the final transition output <code>accept</code> determines acceptance.</div>
         <hr class="analysis-separator" />
-        <div class="analysis-muted">Lean checks DFA/NFA invariants. Moore/Mealy checking converts through a right-linear grammar; its <code>ε</code> productions mark accepting states. Mealy's final transition output <code>accept</code> determines acceptance. It does not prove conversion semantics. Install optional Lean support with <code>python -m pip install -r requirements-lean.txt</code>. CFG → PDA is the general direction; arbitrary CFGs cannot be converted to finite automata.</div>
+        <div class="analysis-muted">Lean checks the current machine directly, independently of Python validation. It checks complete, deterministic transition tables for DFAs, Moore machines, and Mealy machines; it also checks that every Moore state or Mealy transition has an output label. It checks start states and transition endpoints for all machine types. This is a structural check, not a proof that a generated machine recognizes the source regex. Install optional Lean support with <code>python -m pip install -r requirements-lean.txt</code>. CFG → PDA is the general direction; arbitrary CFGs cannot be converted to finite automata.</div>
       </aside>
     </main>
 

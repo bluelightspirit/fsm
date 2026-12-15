@@ -1328,9 +1328,9 @@ function refreshAutomataPanel(force) {
   if (leanButton) {
     leanButton.disabled = false;
     leanButton.title = mode === "mealy"
-      ? "Lean checks the DFA structure with final Mealy output 'accept' treated as acceptance; it does not prove conversion semantics."
+      ? "Lean directly checks Mealy transition outputs, determinism, completeness, and endpoints."
       : mode === "moore"
-        ? "Lean checks the DFA structure derived from Moore outputs, with 'accept' states accepting; it does not prove conversion semantics."
+        ? "Lean directly checks Moore state outputs, determinism, completeness, and endpoints."
       : "Check the current machine's structural invariants with Lean.";
   }
   var alpha = automataAlphabet(model);
@@ -2086,22 +2086,42 @@ function wireAutomataUI() {
   validate.addEventListener("click", function () { automataStatusMessage = ""; refreshAutomataPanel(true); });
   lean.addEventListener("click", function () {
     var model = automataBuildModel(), type = mode.value, report = automataAnalyze(model, type, automataAlphabet(model));
-    if (!report.valid) { automataStatusMessage = "Resolve validation errors before Lean checking."; refreshAutomataPanel(true); return; }
     var leanModel = model, leanType = type, leanAlphabet = report.alphabet;
     if (type === "mealy" || type === "moore") {
-      var outputGrammar = automataOutputMachineToNfa(model, type, report.alphabet);
-      leanModel = automataAcceptorFromModel(outputGrammar.nfa, "nfa", outputGrammar.grammar.terminals);
-      leanType = "dfa";
-      leanAlphabet = outputGrammar.grammar.terminals;
+      if (model.starts.length !== 1) {
+        automataStatusMessage = "The Lean check needs exactly one start arrow for this machine.";
+        refreshAutomataPanel(true);
+        return;
+      }
+      leanModel = {
+        nodes: model.nodes.map(function (node) { return { id: node.id, name: node.name, output: node.output }; }),
+        starts: model.starts.slice(),
+        accepts: type === "moore" ? model.nodes.filter(function (node) { return node.output === "accept"; }).map(function (node) { return node.id; }) : [],
+        edges: model.edges.map(function (edge) {
+          var parts = automataTransitionParts(edge.symbol, type);
+          return { from: edge.from, to: edge.to, symbol: parts.symbol, output: parts.output };
+        }),
+      };
+      leanType = type;
     }
-    automataStatusMessage = "Checking this graph with PyPantograph…"; refreshAutomataPanel(true); lean.disabled = true;
+    var pythonErrorCount = report.errors.length;
+    automataStatusMessage = pythonErrorCount
+      ? "Checking with Lean independently of Python validation…"
+      : "Checking this graph with PyPantograph…";
+    refreshAutomataPanel(true); lean.disabled = true;
     fetch("/api/lean/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ automaton: leanModel, alphabet: leanAlphabet, type: leanType }) })
       .then(function (response) { return response.json().then(function (body) { if (!response.ok) throw new Error(body.error || "Lean check failed"); return body; }); })
       .then(function (body) {
-        if (body.lean && body.lean.ok) automataStatusMessage = (type === "moore" || type === "mealy")
-          ? "Lean checked the DFA structure derived through the machine's right-linear Type 3 grammar; it did not prove the conversion semantics."
-          : "PyPantograph verified the Lean model.";
-        else automataStatusMessage = (body.lean && body.lean.message) || "PyPantograph could not verify this graph.";
+        var message;
+        if (body.lean && body.lean.ok) message = type === "moore"
+          ? "Lean verified the Moore machine directly: every state has an output and the input transition table is deterministic and complete."
+          : type === "mealy"
+            ? "Lean verified the Mealy machine directly: every transition has an output and the input transition table is deterministic and complete."
+            : "PyPantograph verified the Lean model's structural invariants.";
+        else message = (body.lean && body.lean.message) || "PyPantograph could not verify this graph.";
+        automataStatusMessage = pythonErrorCount
+          ? message + " Python validation still reports " + pythonErrorCount + " error(s); see the validation details above."
+          : message;
         refreshAutomataPanel(true);
       })
       .catch(function (error) { automataStatusMessage = "Lean check unavailable: " + error.message; refreshAutomataPanel(true); })

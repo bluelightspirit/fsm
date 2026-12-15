@@ -231,7 +231,7 @@ python3 -m pip install -r requirements-lean.txt
 
 Restart `server.py` afterwards. On Windows, WSL is recommended for the Lean toolchain. See the [PyPantograph install notes](https://github.com/stanford-centaur/PyPantograph#installation) for platform details.
 
-- **Check with Lean** sends the drawn diagram to Lean, which checks that the start and accept states exist and every transition connects existing states — and, for a DFA, that it is deterministic and complete.
+- **Check with Lean** checks the drawn machine directly: start states and transition endpoints must be valid; DFA, Moore, and Mealy transition tables must be deterministic and complete; every Moore state and Mealy transition must have an output label. For NFA, it checks the graph structure. This is a structural check, not a proof of language equivalence.
 - **Verify with Lean** (formal syntax only) checks that the ε‑NFA the tool built, and the DFA built from it, are *exactly* what an independent implementation written in Lean produces for that regex.
 
 **What "Verify" does and does not show.** It confirms two implementations agree on that regex, which catches bugs in either one. It is **not** a proof that the construction always preserves the regex's language, and it does not cover the sink state added to complete a DFA. A wrong claim is reported as a failure (the test‑suite checks this), and a pass means Lean accepted it.
