@@ -11,9 +11,9 @@ then applies subset construction. Its final theorem composes CSLib's existing
 language-equivalence theorems for those two transformations.
 
 The concrete case and accepted/rejected sample words are in `test_case.json`.
-`run_test.py` checks those words with Pyformlang, regenerates `Poc.lean`, runs
-`lake build`, runs the PyPantograph theorem lookup, and writes the captured
-results to `RESULTS.md`.
+`run_test.py` checks those words with Pyformlang, regenerates both Lean modules,
+runs the reverse-regex conversion checks, runs `lake build` and the PyPantograph
+lookups, and writes the captured results to `RESULTS.md`.
 
 `build_mealy_moore.py` also turns that regex into a Pyformlang DFA, builds
 actual `pyformlang.fst.FST` objects for the Mealy and Moore output conventions,
@@ -23,6 +23,15 @@ The generated Lean module includes corresponding CSLib `NA.εTransducer`
 values, checks the recorded output traces, and proves for arbitrary input lists
 that each machine's final output matches the DFA state after that input. Moore
 uses an epsilon-input edge to emit its initial state output.
+
+The reverse-conversion test calls Pyformlang `to_regex()` on the epsilon-NFA,
+epsilon-free NFA, DFA, and acceptors derived from the two FSTs. For Mealy, it
+tracks whether the most recent transition output was `accept`; for Moore, it
+uses the output of the state reached after the input (including the initial
+state for the empty word). Each resulting Pyformlang regex is converted back
+to an epsilon-NFA and checked for language equivalence with the source. The
+FSTs do not have a direct Pyformlang `to_regex()` operation, so their accepted
+input languages are converted to acceptors first.
 
 The Python direction is **Pyformlang → finite-ID serialization → CSLib Lean
 definitions**. PyPantograph is Python's control/inspection interface to the
@@ -34,6 +43,8 @@ The transducer portion is still a proof of the deterministic output-trace
 model encoded from the Pyformlang-generated transition table. It does not yet
 prove a general theorem that CSLib's relational `Translates` semantics for
 every encoded FST matches Pyformlang's `FST.translate` results.
+The reverse-regex equivalence checks run in Pyformlang; they are not yet Lean
+proofs.
 
 From this directory, run `python run_test.py` in WSL after installing
 Pyformlang and a PyPantograph build compiled against the pinned Lean 4.35.0.

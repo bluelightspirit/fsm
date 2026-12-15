@@ -1,0 +1,317 @@
+{
+  "source_regex": "(a|b)*abb",
+  "conversions": [
+    {
+      "machine": "epsilon-NFA",
+      "regex": "($.(((((((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.$).((a.$).b)))|((((((($.$).a).((($.($.$)).a))*).($.($.$)))|($.$)).b).((((($.($.$))|(((($.($.$)).a).((($.($.$)).a))*).($.($.$)))).b))*.((($.($.$)).((a.$).b))|(((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b))))))).$).b))",
+      "equivalent_to_original": true,
+      "sample_checks": [
+        {
+          "word": "abb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "aabb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "babb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "abababb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "bbabb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "ab",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "aba",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "abba",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "abbb",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "baa",
+          "expected": false,
+          "actual": false
+        }
+      ]
+    },
+    {
+      "machine": "NFA (epsilon removed)",
+      "regex": "($.((((((($.a).((a)*.b))|($.b))|($.b)).((((a.((a)*.b))|b))*.(((a.(a)*).(a.b))|(a.b))))|(((($.a).(a)*).(a.b))|(($.(a.b))|(($.(a.b))|(($.a).b))))).b))",
+      "equivalent_to_original": true,
+      "sample_checks": [
+        {
+          "word": "abb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "aabb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "babb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "abababb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "bbabb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "ab",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "aba",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "abba",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "abbb",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "baa",
+          "expected": false,
+          "actual": false
+        }
+      ]
+    },
+    {
+      "machine": "DFA",
+      "regex": "($.(((((b.((b)*.a))|a).((a|(b.a)))*).(b.b)).(((((b.((b)*.a))|a).((a|(b.a)))*).(b.b)))*))",
+      "equivalent_to_original": true,
+      "sample_checks": [
+        {
+          "word": "abb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "aabb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "babb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "abababb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "bbabb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "ab",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "aba",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "abba",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "abbb",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "baa",
+          "expected": false,
+          "actual": false
+        }
+      ]
+    },
+    {
+      "machine": "Mealy FST input language",
+      "regex": "($.(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)).(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)))*))",
+      "equivalent_to_original": true,
+      "sample_checks": [
+        {
+          "word": "abb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "aabb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "babb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "abababb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "bbabb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "ab",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "aba",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "abba",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "abbb",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "baa",
+          "expected": false,
+          "actual": false
+        }
+      ]
+    },
+    {
+      "machine": "Moore FST input language",
+      "regex": "($.((((($.a)|(($.b).((b)*.a))).((a|(b.a)))*).(b.b)).(((((b.((b)*.a))|a).((a|(b.a)))*).(b.b)))*))",
+      "equivalent_to_original": true,
+      "sample_checks": [
+        {
+          "word": "abb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "aabb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "babb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "abababb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "bbabb",
+          "expected": true,
+          "actual": true
+        },
+        {
+          "word": "",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "ab",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "aba",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "abba",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "abbb",
+          "expected": false,
+          "actual": false
+        },
+        {
+          "word": "baa",
+          "expected": false,
+          "actual": false
+        }
+      ]
+    }
+  ],
+  "mealy_acceptor_construction": "State is (original DFA state, last output is accept); empty word starts in reject.",
+  "moore_acceptor_construction": "An epsilon-input edge emits the initial Moore output; accepting target states output accept."
+}

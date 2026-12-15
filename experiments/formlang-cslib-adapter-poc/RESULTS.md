@@ -1,7 +1,7 @@
 # CSLib adapter proof-of-concept results
 
 - Overall: **PASS**
-- Ran at: 2026-12-15T17:08:30+00:00
+- Ran at: 2026-12-15T17:15:42+00:00
 - Regex: `(a|b)*abb`
 - Python: `3.11.18`
 - Pyformlang: `1.0.13`
@@ -11,6 +11,7 @@
 - Pyformlang Moore FST: 6 states, 11 transitions (including initial-output epsilon edge)
 - Lean build exit code: 0
 - PyPantograph exit code: 0
+- Automaton-to-regex conversion exit code: 0
 
 ## Word acceptance cases
 
@@ -46,6 +47,51 @@ Moore FST emits the start-state output first, then one output after each symbol.
 | `abba` | `reject, reject, accept, reject` | `reject, reject, reject, accept, reject` |
 | `abbb` | `reject, reject, accept, reject` | `reject, reject, reject, accept, reject` |
 | `baa` | `reject, reject, reject` | `reject, reject, reject, reject` |
+
+## Reverse conversions to regex
+
+Each generated regex was converted back to an epsilon-NFA and checked for
+language equivalence with the original Pyformlang epsilon-NFA.
+
+### epsilon-NFA → regex
+
+Equivalent to source: **yes**
+
+```regex
+($.(((((((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.$).((a.$).b)))|((((((($.$).a).((($.($.$)).a))*).($.($.$)))|($.$)).b).((((($.($.$))|(((($.($.$)).a).((($.($.$)).a))*).($.($.$)))).b))*.((($.($.$)).((a.$).b))|(((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b))))))).$).b))
+```
+
+### NFA (epsilon removed) → regex
+
+Equivalent to source: **yes**
+
+```regex
+($.((((((($.a).((a)*.b))|($.b))|($.b)).((((a.((a)*.b))|b))*.(((a.(a)*).(a.b))|(a.b))))|(((($.a).(a)*).(a.b))|(($.(a.b))|(($.(a.b))|(($.a).b))))).b))
+```
+
+### DFA → regex
+
+Equivalent to source: **yes**
+
+```regex
+($.(((((b.((b)*.a))|a).((a|(b.a)))*).(b.b)).(((((b.((b)*.a))|a).((a|(b.a)))*).(b.b)))*))
+```
+
+### Mealy FST input language → regex
+
+Equivalent to source: **yes**
+
+```regex
+($.(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)).(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)))*))
+```
+
+### Moore FST input language → regex
+
+Equivalent to source: **yes**
+
+```regex
+($.((((($.a)|(($.b).((b)*.a))).((a|(b.a)))*).(b.b)).(((((b.((b)*.a))|a).((a|(b.a)))*).(b.b)))*))
+```
 
 ## Lean build
 

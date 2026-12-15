@@ -26,6 +26,16 @@ for word, expected, actual in case_results:
 subprocess.run([sys.executable, "generate_poc.py"], cwd=HERE, check=True)
 subprocess.run([sys.executable, "build_mealy_moore.py"], cwd=HERE, check=True)
 transducer_results = json.loads((HERE / "transducer_test_results.json").read_text(encoding="utf-8"))
+reverse_regex = subprocess.run(
+    [sys.executable, "test_reverse_regex.py"],
+    cwd=HERE,
+    text=True,
+    capture_output=True,
+)
+reverse_results = (
+    json.loads((HERE / "reverse_regex_results.json").read_text(encoding="utf-8"))
+    if reverse_regex.returncode == 0 else {"conversions": []}
+)
 build = subprocess.run(["lake", "build"], cwd=HERE, text=True, capture_output=True)
 pantograph = subprocess.run(
     [sys.executable, "check_with_pantograph.py"],
@@ -34,7 +44,7 @@ pantograph = subprocess.run(
     capture_output=True,
 )
 
-status = "PASS" if build.returncode == 0 and pantograph.returncode == 0 else "FAIL"
+status = "PASS" if build.returncode == 0 and pantograph.returncode == 0 and reverse_regex.returncode == 0 else "FAIL"
 word_rows = "\n".join(
     f"| `{word or 'ε'}` | {'accept' if expected else 'reject'} | {'PASS' if expected == actual else 'FAIL'} |"
     for word, expected, actual in case_results
@@ -43,6 +53,12 @@ transducer_rows = "\n".join(
     f"| `{item['input'] or 'ε'}` | `{', '.join(item['mealy_output']) or 'ε'}` | "
     f"`{', '.join(item['moore_output'])}` |"
     for item in transducer_results["cases"]
+)
+regex_blocks = "\n\n".join(
+    f"### {item['machine']} → regex\n\n"
+    f"Equivalent to source: **{'yes' if item['equivalent_to_original'] else 'no'}**\n\n"
+    f"```regex\n{item['regex']}\n```"
+    for item in reverse_results["conversions"]
 )
 report = f'''# CSLib adapter proof-of-concept results
 
@@ -57,6 +73,7 @@ report = f'''# CSLib adapter proof-of-concept results
 - Pyformlang Moore FST: {transducer_results["moore_fst_states_including_epsilon_start"]} states, {transducer_results["moore_fst_transition_count"]} transitions (including initial-output epsilon edge)
 - Lean build exit code: {build.returncode}
 - PyPantograph exit code: {pantograph.returncode}
+- Automaton-to-regex conversion exit code: {reverse_regex.returncode}
 
 ## Word acceptance cases
 
@@ -72,6 +89,13 @@ Moore FST emits the start-state output first, then one output after each symbol.
 | Input | Mealy output | Moore output |
 | --- | --- | --- |
 {transducer_rows}
+
+## Reverse conversions to regex
+
+Each generated regex was converted back to an epsilon-NFA and checked for
+language equivalence with the original Pyformlang epsilon-NFA.
+
+{regex_blocks}
 
 ## Lean build
 
