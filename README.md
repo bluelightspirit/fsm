@@ -68,7 +68,7 @@ as for trying to get this into a proper IEEE 2 column paper while not crossing t
 
 ## another random note
 
-this library has support for GNFA/DPDA/NPDA - https://github.com/caleb531/automata which may be stronger than pyformlang. However, pyformlang has CFG/FST support... Yes https://github.com/mhulden/pyfoma may have FST support too but I don't see the purpose of switching over JUST FOR FSTs.
+this library has support for GNFA/DPDA/NPDA - https://github.com/caleb531/automata which may be stronger than pyformlang. However, pyformlang has CFG/FST support... Yes https://github.com/mhulden/pyfoma may have FST support too but I don't see the purpose of switching over JUST FOR FSTs. Though Microsoft Copilot told me this: https://github.com/bluelightspirit/fsm/blob/my-main/fst_briefing.md
 
 ## Note for licenses
 
