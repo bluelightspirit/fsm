@@ -80,3 +80,27 @@ the generator so the Lean representation can be inspected without running
 Python. The PyPantograph REPL must use the same Lean version as the project.
 This is a single-regex adapter proof of concept, not yet a general exporter or
 a proof that arbitrary Pyformlang input serialization preserves semantics.
+
+## Setup (Lean 4.35.0 everywhere)
+
+Pantograph supports exactly one Lean version per release, so PyPantograph must be built
+against the same Lean as this project (v4.35.0, pinned in `lean-toolchain`). The PyPI-style
+release 0.3.15 targets Lean 4.29.1 and fails with "incompatible header" here.
+
+```sh
+git clone --recurse-submodules https://github.com/stanford-centaur/PyPantograph ~/PyPantograph-435
+cd ~/PyPantograph-435
+git submodule update --remote src      # Pantograph `dev` branch, Lean 4.35.0
+cat src/lean-toolchain                 # must print leanprover/lean4:v4.35.0
+
+python -m venv ~/venvs/lean435 && source ~/venvs/lean435/bin/activate
+pip install .
+pip install pyformlang==1.0.13
+```
+
+Then, inside that venv, from this folder: `python run_test.py`.
+
+Pyformlang must be 1.0.13: 1.0.11's `to_regex()` fails on the epsilon-removed NFA.
+
+Built and tested with Pantograph `dev` at 6479c9bb8ce67e94b24ffba57f59633b3da9b344
+and PyPantograph at a098035e29f7910a627b8440145b51246ec38484.

@@ -1,7 +1,7 @@
 # CSLib adapter proof-of-concept results
 
-- Overall: **FAIL**
-- Ran at: 2026-12-15T17:57:56+00:00
+- Overall: **PASS**
+- Ran at: 2026-12-17T03:44:16+00:00
 - Regex: `(a|b)*abb`
 - Python: `3.11.16`
 - Pyformlang: `1.0.13`
@@ -10,7 +10,7 @@
 - Pyformlang Mealy FST: 5 states, 10 transitions
 - Pyformlang Moore FST: 6 states, 11 transitions (including initial-output epsilon edge)
 - Lean build exit code: 0
-- PyPantograph exit code: 1
+- PyPantograph exit code: 0
 - Automaton-to-regex conversion exit code: 0
 - CFG/PDA round-trip exit code: 0
 - Right-linear CFG to machine conversion exit code: 0
@@ -60,7 +60,7 @@ language equivalence with the original Pyformlang epsilon-NFA.
 Equivalent to source: **yes**
 
 ```regex
-($.(((((((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.$).((a.$).b)))|((((((($.$).a).((($.($.$)).a))*).($.($.$)))|($.$)).b).((((($.($.$))|(((($.($.$)).a).((($.($.$)).a))*).($.($.$)))).b))*.((($.($.$)).((a.$).b))|(((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b))))))).$).b))
+($.(((((($.$).((a.$).b))|(((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b))))|(((($.$)|(((($.$).a).((($.($.$)).a))*).($.($.$)))).b).((((($.($.$))|(((($.($.$)).a).((($.($.$)).a))*).($.($.$)))).b))*.((((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.($.$)).((a.$).b)))))).$).b))
 ```
 
 ### NFA (epsilon removed) → regex
@@ -68,7 +68,7 @@ Equivalent to source: **yes**
 Equivalent to source: **yes**
 
 ```regex
-($.(((((($.a).(a)*).(a.b))|((($.(a.b))|(($.a).b))|($.(a.b))))|((($.b)|(($.b)|(($.a).((a)*.b)))).(((b|(a.((a)*.b))))*.((a.b)|((a.(a)*).(a.b)))))).b))
+($.(((((($.a).(a)*).(a.b))|(($.(a.b))|((($.a).b)|($.(a.b)))))|((($.b)|(($.b)|(($.a).((a)*.b)))).(((b|(a.((a)*.b))))*.(((a.(a)*).(a.b))|(a.b))))).b))
 ```
 
 ### DFA → regex
@@ -76,7 +76,7 @@ Equivalent to source: **yes**
 Equivalent to source: **yes**
 
 ```regex
-($.((((a|(b.((b)*.a))).((a)*.b)).(((a.((a)*.b)))*.b)).((((a|(b.((b)*.a))).((a)*.b)).(((a.((a)*.b)))*.b)))*))
+($.((((b.(b)*).((a.((a)*.b)).(((a.((a)*.b)))*.b)))|((a.((a)*.b)).(((a.((a)*.b)))*.b))).((((b.(b)*).((a.((a)*.b)).(((a.((a)*.b)))*.b)))|((a.((a)*.b)).(((a.((a)*.b)))*.b))))*))
 ```
 
 ### Mealy FST input language → regex
@@ -84,7 +84,7 @@ Equivalent to source: **yes**
 Equivalent to source: **yes**
 
 ```regex
-($.((((a|(b.((b)*.a))).((a)*.b)).(((a.((a)*.b)))*.b)).((((a|(b.((b)*.a))).((a)*.b)).(((a.((a)*.b)))*.b)))*))
+($.(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)).((((a|(b.((b)*.a))).((a)*.b)).(((a.((a)*.b)))*.b)))*))
 ```
 
 ### Moore FST input language → regex
@@ -92,7 +92,7 @@ Equivalent to source: **yes**
 Equivalent to source: **yes**
 
 ```regex
-($.((((($.a)|(($.b).((b)*.a))).(((b.a)|a))*).(b.b)).((((a|(b.((b)*.a))).(((b.a)|a))*).(b.b)))*))
+($.(((((($.b).((b)*.a))|($.a)).((a|(b.a)))*).(b.b)).((((a|(b.((b)*.a))).((a|(b.a)))*).(b.b)))*))
 ```
 
 ## CFG and PDA round trips
@@ -109,7 +109,7 @@ The generated productions are saved in `cfg_grammars.md`.
 | --- | ---: | ---: | ---: | ---: | --- |
 | epsilon-NFA | 157 | 1 | 160 | 1580 | PASS (11 words) |
 | NFA (epsilon removed) | 90 | 1 | 93 | 893 | PASS (11 words) |
-| DFA | 112 | 1 | 115 | 1157 | PASS (11 words) |
+| DFA | 70 | 1 | 73 | 731 | PASS (11 words) |
 | Mealy FST input language | 70 | 1 | 73 | 731 | PASS (11 words) |
 | Moore FST input language | 60 | 1 | 63 | 621 | PASS (11 words) |
 
@@ -135,31 +135,22 @@ general CFG-to-finite-automaton algorithm.
 ## Lean build
 
 ```text
-✔ [1788/1791] Built Poc (1.1s)
-✔ [1790/1791] Built TransducerPoc (1.3s)
 Build completed successfully (1791 jobs).
 ```
 
 ## PyPantograph theorem lookup
 
 ```text
-uncaught exception: failed to read file '/home/bluelightspirit/fsm/experiments/formlang-cslib-adapter-poc/.lake/build/lib/lean/Poc.olean', incompatible header
-Traceback (most recent call last):
-  File "/home/bluelightspirit/fsm/experiments/formlang-cslib-adapter-poc/check_with_pantograph.py", line 22, in <module>
-    with Server(imports=["Poc", "TransducerPoc"], project_path=str(PROJECT)) as server:
-         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/bluelightspirit/.local/share/mise/installs/python/3.11.16/lib/python3.11/site-packages/pantograph/server.py", line 84, in __init__
-    self.restart()
-  File "/home/bluelightspirit/.local/share/mise/installs/python/3.11.16/lib/python3.11/site-packages/pantograph/utils.py", line 18, in wrapper
-    return loop.run_until_complete(func(*args, **kwargs))
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/bluelightspirit/.local/share/mise/installs/python/3.11.16/lib/python3.11/asyncio/base_events.py", line 654, in run_until_complete
-    return future.result()
-           ^^^^^^^^^^^^^^^
-  File "/home/bluelightspirit/.local/share/mise/installs/python/3.11.16/lib/python3.11/site-packages/pantograph/server.py", line 168, in restart_async
-    assert ready == "ready.", f"Server failed to emit ready signal: {ready}; This could be caused by Lean version mismatch between the project and Pantograph or insufficient timeout."
-           ^^^^^^^^^^^^^^^^^
-AssertionError: Server failed to emit ready signal: ; This could be caused by Lean version mismatch between the project and Pantograph or insufficient timeout.
+PyPantograph resolved PyformlangCslibPoc.pyformlang_epsilon_nfa_to_cslib_dfa_preserves_language
+{'isUnsafe': False, 'module': 'Poc', 'sourceEnd': {'column': 39, 'line': 33}, 'sourceStart': {'column': 0, 'line': 27}, 'type': {'pp': 'Cslib.Automata.Acceptor.language PyformlangCslibPoc.subsetDFA =\n  Cslib.Automata.Acceptor.language PyformlangCslibPoc.source'}}
+PyPantograph resolved PyformlangTransducerPoc.mealyTransducer
+{'isUnsafe': False, 'module': 'TransducerPoc', 'sourceEnd': {'column': 20, 'line': 26}, 'sourceStart': {'column': 0, 'line': 21}, 'type': {'pp': 'Cslib.Automata.NA.εTransducer PyformlangTransducerPoc.State (Option PyformlangTransducerPoc.Symbol) (Option Bool)'}}
+PyPantograph resolved PyformlangTransducerPoc.mooreTransducer
+{'isUnsafe': False, 'module': 'TransducerPoc', 'sourceEnd': {'column': 20, 'line': 33}, 'sourceStart': {'column': 0, 'line': 28}, 'type': {'pp': 'Cslib.Automata.NA.εTransducer PyformlangTransducerPoc.MooreState (Option PyformlangTransducerPoc.Symbol) (Option Bool)'}}
+PyPantograph resolved PyformlangTransducerPoc.mealy_last_output_is_dfa_output
+{'isUnsafe': False, 'module': 'TransducerPoc', 'sourceEnd': {'column': 49, 'line': 81}, 'sourceStart': {'column': 0, 'line': 71}, 'type': {'pp': '∀ (state : PyformlangTransducerPoc.State) (input : List PyformlangTransducerPoc.Symbol),\n  input ≠ [] →\n    (PyformlangTransducerPoc.mealyTrace state input).getLast? =\n      some (PyformlangTransducerPoc.stateOutput (PyformlangTransducerPoc.runState state input))'}}
+PyPantograph resolved PyformlangTransducerPoc.moore_last_output_is_dfa_output
+{'isUnsafe': False, 'module': 'TransducerPoc', 'sourceEnd': {'column': 49, 'line': 92}, 'sourceStart': {'column': 0, 'line': 83}, 'type': {'pp': '∀ (state : PyformlangTransducerPoc.State) (input : List PyformlangTransducerPoc.Symbol),\n  (PyformlangTransducerPoc.mooreTrace state input).getLast? =\n    some (PyformlangTransducerPoc.stateOutput (PyformlangTransducerPoc.runState state input))'}}
 ```
 
 ## CFG/PDA conversion runner
@@ -169,7 +160,7 @@ Built Pyformlang Mealy/Moore FSTs for (a|b)*abb: 5 DFA states, 10 input transiti
 Built and round-tripped 5 CFGs through Pyformlang PDAs
 epsilon-NFA: 157 productions; 1 PDA states; all 11 cases passed
 NFA (epsilon removed): 90 productions; 1 PDA states; all 11 cases passed
-DFA: 112 productions; 1 PDA states; all 11 cases passed
+DFA: 70 productions; 1 PDA states; all 11 cases passed
 Mealy FST input language: 70 productions; 1 PDA states; all 11 cases passed
 Moore FST input language: 60 productions; 1 PDA states; all 11 cases passed
 ```
