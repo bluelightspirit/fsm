@@ -112,11 +112,13 @@ i have no idea why online i can't find mainstream paper-size or presentation-siz
 
 multi-select is theoretically found at https://github.com/Cjumamil/fsm/commits/master but I haven't tested that yet. Also that's of objects within the FSM designer, not necessarily managing the FSMs on the left side to mass-delete with ctrl+click or something. This isn't out of scope though to use, it seems useful.
 
-## ConTeXt export? Dot file export (Graphviz)? Pynini export? Pandoc export? Jupyter export? PowerPoint export? Word export?
+## ConTeXt export? Dot file export (Graphviz)? Pynini export? Pandoc export? Jupyter export? PowerPoint export? Word export? Lean 4 export?
 
 Honestly, it seems like it'd be me going down a rabbit hole to try to support all of these manually, even though PNGs are an actual option. Also, PowerPoint export is available through Typst's touying library. It seems absolutely painful for me to try to brute force PowerPoint support myself. Canva and Google Slides can import PPTX. Going the native pathway for those seem not worth my time. 
 
 Pandoc may have export options to ConTeXt, Typst, Word, and LaTeX, but I am much more focused on Typst/LaTeX currently. ConTeXt/Word/Pandoc may be in scope later as they are widely used also. Jupyter is out of scope IMO since PNGs/SVGs can cover that, and Jupyter notebook files aren't exactly paper-sized. There are other editors out there that don't care about canvas sizes such as PyFoma.js at https://fomafst.github.io/pyfomajs/ as much.
+
+Lean 4 export via whatever PyPantograph sends over or Lean 4 sends back is in scope since I don't think blindly trusting localhost:8000 is the greatest idea for checking it with Lean 4.
 
 ## Custom canvas sizes?
 
