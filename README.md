@@ -243,25 +243,36 @@ Example: for US Letter with top and bottom margins of `0.75 in`, a left margin o
 
 ## Regex → automaton
 
-Type a regular expression in the right panel, pick an output mode and syntax, and generate. The result opens as a new diagram you can arrange yourself. The three syntax choices share the same four output modes while retaining their separate parsers.
+Type a regular expression in the right panel, pick an output mode and syntax, and generate. The result opens as a new diagram you can arrange yourself. The three syntax choices share the same four output modes while keeping their own parsers.
 
-| | Pyformlang‑style (default) | PyFoma‑style | Formal / theory (**experimental**) |
+| | Pyformlang‑style (default) | PyFoma‑style | Formal / theory (**experimental / untested**) |
 |---|---|---|---|
-| Symbols | Pyformlang-style character symbols; `\d`, `\w`, `\s`, `.`, character classes, and bounded repetitions are supported | PyFoma regex symbols; single-tape acceptors only | **every character is its own symbol** — `abb` is a, b, b |
-| Union | `\|` | PyFoma syntax | `+` or `\|` |
-| Repetition | `*  +  ?` | PyFoma syntax | `*` only |
-| Empty string | `()` | PyFoma syntax | `ε`, `epsilon`, or `$` |
-| Concatenation | adjacency | PyFoma syntax | adjacency, `.` or a space |
-| Output | ε‑NFA, DFA, Moore, or Mealy | ε‑NFA, DFA, Moore, or Mealy | ε‑NFA, DFA, Moore, or Mealy |
-| Method | Compact project construction for a recognized final-symbol pattern; otherwise Pyformlang `PythonRegex` to ε‑NFA; project subset construction and completion for DFA/Moore/Mealy output | PyFoma `FST.re`, then project subset construction and completion | Project's Thompson ε‑NFA, then project subset construction and completion |
+| **Symbols & classes** | Character symbols, `\d`, `\w`, `\s`, `.`, `[...]` classes, and `[^...]` negated classes via `PythonRegex` (note: `pyformlang.regular_expression.Regex` treats multi-char tokens like `abc` as a single symbol unless spaced) | Character symbols, `[...]` classes, and `[^...]` negated classes via `FST.re` (single-tape acceptors only) | **Every character is its own symbol** — `abb` is `a`, `b`, `b` (untested in this converter) |
+| **Union** | `\|` (also `+` in textbook `Regex`) | `\|` | `+` or `\|` (untested) |
+| **Repetition & optionality** | `*`, `+`, `?`, and `{m}` / `{n,m}` bounds via `PythonRegex` | `*`, `+`, `?`, and optionality grouping `(...)` via `FST.re` | `*` only (untested) |
+| **Empty string** | `()` (textbook `Regex` uses `epsilon` or `$`) | `''` (empty single quotes) in `FST.re` | `ε`, `epsilon`, or `$` (untested) |
+| **Concatenation** | Adjacency (or space / `.` in textbook `Regex`) | Adjacency or whitespace (`ab` or `a b`) | Adjacency, `.`, or space (untested) |
+| **Grouping & escaping** | `(...)` grouping; `\` escapes in `PythonRegex` / textbook `Regex` | `(...)` grouping; `\` escapes (`\+`, `\*`) or `'...'` single quotes for literals | `(...)` grouping (untested) |
+| **Output** | ε‑NFA, DFA, Moore, or Mealy | ε‑NFA, DFA, Moore, or Mealy | ε‑NFA, DFA, Moore, or Mealy |
+| **Method** | Compact project construction for a recognized final-symbol pattern; otherwise Pyformlang `PythonRegex` to ε‑NFA; project subset construction and completion for DFA/Moore/Mealy | `FST.re` acceptor path, then project subset construction and completion | Project's Thompson ε‑NFA, then project subset construction and completion (untested) |
 
-Examples: `(a|b)*abb` (Pyformlang‑style or PyFoma) and `(a+b)*abb` (formal) all give the language of strings over {a, b} ending in `abb`. Pyformlang-style uses `PythonRegex`, including bounded repetitions. PyFoma's `.` wildcard, transducer input:output arcs, and non-zero weights are not supported by this unweighted converter. Anchors, backreferences, and lookaround are not supported in Pyformlang-style syntax. Limits: 512 characters, 512 states, 2,048 transitions.
+Examples: `(a|b)*abb` (Pyformlang‑style or PyFoma) and `(a+b)*abb` (formal) all match strings over `{a, b}` ending in `abb`.
 
-If the converter here ever misbehaves, [CyberZHG's nfa2dfa](https://cyberzhg.github.io/toolbox/nfa2dfa) is a good alternative to compare against.
+### Caveats, unsupported features, and limits
+* **Pyformlang-style (`PythonRegex`):** Supports character classes (`[...]`, `[^...]`), shortcuts (`\d`, `\w`, `\s`), `.`, `+`, `?`, `*`, and `{m}` / `{n,m}` repetitions. Anchors, backreferences, and lookaround are not supported.
+* **PyFoma-style (`FST.re`):** Supports basic concatenation, whitespace, `|`, `*`, `+`, `?`, `(...)`, `[...]`, `[^...]`, backslash escapes, and `'...'` quoting for single-tape acceptors. Because this converter runs an unweighted acceptor path, `.` wildcards, cross-product/transducer `:` arcs, composition `@`, `$var` variables, `$^...` / `$^rewrite(...)` functions, and non-zero `<weight>` annotations are not supported.
+* **Formal / theory:** Marked as **experimental / untested**—verify generated automata before relying on them.
+* **Size limits:** Up to 512 characters, 512 states, and 2,048 transitions.
+* **Cross-checking:** If a result looks off, compare against [CyberZHG's nfa2dfa](https://cyberzhg.github.io/toolbox/nfa2dfa).
 
 ## Automaton / Type 3 grammar → regex
 
-In the automaton properties panel, **Show regular CFG** displays the equivalent right-linear Type 3 grammar. **Show Pyformlang-style regex** and **Show formal-theory regex** convert that same grammar to a regular expression using Kleene's state-elimination construction. Pyformlang-style notation uses `|` for union; formal-theory notation uses `+` and `ε`. Each input symbol must be one character; the conversion supports at most 48 states to keep expressions manageable.
+In the automaton properties panel, **Show regular CFG** displays the equivalent right-linear Type 3 grammar. **Show Pyformlang-style regex** and **Show formal-theory regex** convert that same grammar into a regular expression using Kleene's state-elimination method:
+
+* **Pyformlang-style** uses `|` for union.
+* **Formal-theory** uses `+` for union and `ε` for the empty string (experimental / untested).
+
+Input symbols must be single characters, and conversion is capped at 48 states to keep generated expressions readable.
 
 ---
 
