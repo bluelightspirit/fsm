@@ -116,17 +116,17 @@ S -> Q0
 Productions: 13
 
 ```text
-Q0 -> Q1
-Q1 -> a Q4
-Q1 -> b Q3
-Q2 -> a Q4
-Q2 -> b Q5
-Q3 -> a Q4
-Q3 -> b Q3
-Q4 -> a Q4
+Q0 -> a Q3
+Q0 -> b Q2
+Q1 -> a Q3
+Q1 -> b Q4
+Q2 -> a Q3
+Q2 -> b Q2
+Q3 -> a Q3
+Q3 -> b Q1
+Q4 -> 
+Q4 -> a Q3
 Q4 -> b Q2
-Q5 -> 
-Q5 -> a Q4
-Q5 -> b Q3
-S -> Q0
+Q5 -> Q0
+S -> Q5
 ```

@@ -2,9 +2,11 @@
 
 Regex syntaxes, chosen by "syntax" in the request payload:
 
-  "python" (default): Parsed and compiled by Pyformlang's PythonRegex implementation.
-      Supports Pyformlang/Python-style operators, character classes, shortcuts, and bounded repetitions;
-      character classes are expanded to concrete character symbols.
+  "python" (default): Parsed by glushkov_regex.py and compiled with Glushkov
+      construction. Character classes and `.` stay one alphabet symbol (`\\d` is "d"),
+      which keeps patterns like `\\d+(\\.\\d\\d)?` small. Bounded repetitions (`{m,n}`),
+      which that parser does not accept, fall back to Pyformlang's PythonRegex and are
+      expanded to concrete characters.
 
   "theory" (EXPERIMENTAL): textbook regular expressions. Every character is its own symbol
       (`abb` is a, b, b); union is `+` or `|`, star is `*`, `ε`, `epsilon` or `$` is the empty string,
@@ -116,8 +118,8 @@ def _pyformlang_to_dict(automaton: Any) -> dict[str, Any]:
     }
 
 
-def _build_python_nfa(expression: str) -> Any:
-    """Use Pyformlang's PythonRegex parser and its Thompson ε-NFA construction."""
+def _build_pyformlang_nfa(expression: str) -> Any:
+    """Pyformlang fallback for Python-style syntax Glushkov does not parse, such as `{m,n}`."""
     try:
         from pyformlang.regular_expression import PythonRegex
     except ImportError as exc:
@@ -128,6 +130,16 @@ def _build_python_nfa(expression: str) -> Any:
         raise
     except Exception as exc:
         raise ValueError(f"Could not parse that Pyformlang-style regex: {str(exc)[:400]}") from exc
+
+
+def _build_python_nfa(expression: str) -> dict[str, Any]:
+    """Compile Python-style regex so a character class is one symbol, not one branch per character."""
+    from glushkov_regex import RegexSyntaxError, build_glushkov_nfa
+
+    try:
+        return build_glushkov_nfa(expression)
+    except RegexSyntaxError:
+        return _pyformlang_to_dict(_build_pyformlang_nfa(expression))
 
 
 def _build_pyfoma_nfa(expression: str) -> dict[str, Any]:
@@ -344,7 +356,6 @@ def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Choose ε-NFA, DFA, Moore, or Mealy output.")
     if syntax not in ("theory", "python", "pyfoma"):
         raise ValueError("Choose Pyformlang-style, PyFoma-style, or formal (theory, experimental) regex syntax.")
-    python_nfa = None
     if syntax == "theory":
         nfa = _build_theory_nfa(expression)
     elif syntax == "pyfoma":
@@ -352,8 +363,7 @@ def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
     else:
         nfa = _build_unique_final_symbol_nfa(expression)
         if nfa is None:
-            python_nfa = _build_python_nfa(expression)
-            nfa = _pyformlang_to_dict(python_nfa)
+            nfa = _build_python_nfa(expression)
 
     deterministic_output = mode in ("dfa", "moore", "mealy")
     if deterministic_output:
