@@ -15,7 +15,19 @@ _lean_lock = Lock()
 _windows_repl_preflight_ok = False
 
 
+def _lean_string(value: str) -> str:
+    """Quote user text as a Lean string literal, so a label cannot inject code."""
+    return '"' + "".join(
+        "\\" + c if c in '"\\' else c if c.isprintable() else f"\\u{ord(c):04x}"
+        for c in value
+    ) + '"'
+
+
 def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> str:
+    if kind not in ("dfa", "nfa", "moore", "mealy"):
+        raise ValueError(f"Unknown machine type {kind!r}.")
+    if not isinstance(automaton, dict):
+        raise ValueError("The automaton must be a JSON object.")
     nodes = automaton.get("nodes", [])
     starts = automaton.get("starts", [])
     accepts = automaton.get("accepts", [])
@@ -29,20 +41,38 @@ def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> s
     if not isinstance(edges, list) or len(edges) > 2048:
         raise ValueError("The Lean check accepts at most 2,048 transitions.")
 
+    if not all(isinstance(node, dict) for node in nodes):
+        raise ValueError("Every state must be a JSON object.")
     count = len(nodes)
-    start = int(starts[0])
-    if not 0 <= start < count:
+
+    def is_state(value: Any) -> bool:
+        # type() rather than isinstance(): True/False are not state indices.
+        return type(value) is int and 0 <= value < count
+
+    start = starts[0]
+    if not is_state(start):
         raise ValueError("Start arrow points outside the state list.")
-    accepting = [int(i) for i in accepts if isinstance(i, int) and 0 <= i < count]
-    symbols = list(dict.fromkeys(str(symbol) for symbol in alphabet if str(symbol).strip()))
-    symbol_ids = {symbol: i for i, symbol in enumerate(symbols)}
+    if not isinstance(accepts, list) or not all(is_state(i) for i in accepts):
+        raise ValueError("Every accepting state must be a valid state index.")
+    accepting = sorted(set(accepts))
     epsilon_names = {"ε", "ϵ", "λ", "epsilon", "eps", r"\epsilon"}
+    if not all(
+        isinstance(s, str) and s and s == s.strip() and s.lower() not in epsilon_names
+        for s in alphabet
+    ):
+        raise ValueError("Alphabet symbols must be non-blank, trimmed strings other than epsilon.")
+    if len(set(alphabet)) != len(alphabet):
+        raise ValueError("The alphabet lists a symbol more than once.")
+    symbols = list(alphabet)
+    symbol_ids = {symbol: i for i, symbol in enumerate(symbols)}
     epsilon_id = len(symbols)
     rows: list[tuple[int, ...]] = []
     output_labels: list[str] = []
 
     def output_id(value: Any) -> int:
-        label = str(value or "").strip()
+        if not isinstance(value, str):
+            raise ValueError("Output labels must be strings.")
+        label = value.strip()
         if not label:
             return 1_000_000
         if label not in output_labels:
@@ -51,22 +81,24 @@ def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> s
 
     state_output_ids: list[int] = []
     if kind == "moore":
-        state_output_ids = [output_id(node.get("output", "")) if isinstance(node, dict) else 1_000_000 for node in nodes]
+        state_output_ids = [output_id(node.get("output", "")) for node in nodes]
 
     for edge in edges:
-        if not isinstance(edge, dict):
-            continue
-        source, target = int(edge["from"]), int(edge["to"])
-        symbol = str(edge["symbol"]).strip()
-        output = str(edge.get("output", "")).strip()
+        if not isinstance(edge, dict) or not {"from", "to", "symbol"} <= edge.keys():
+            raise ValueError("Every transition must be an object with from, to and symbol.")
+        source, target = edge["from"], edge["to"]
+        symbol, output = edge["symbol"], edge.get("output", "")
+        if not isinstance(symbol, str) or not isinstance(output, str):
+            raise ValueError("Transition symbols and outputs must be strings.")
+        symbol, output = symbol.strip(), output.strip()
         if kind == "mealy" and not output and "/" in symbol:
             symbol, output = (part.strip() for part in symbol.split("/", 1))
-        if not (0 <= source < count and 0 <= target < count):
+        if not (is_state(source) and is_state(target)):
             raise ValueError("A transition points outside the state list.")
-        # Preserve unlabeled edges as out-of-alphabet entries for deterministic
-        # machines, so Lean rejects them instead of silently dropping them.
+        # Keep unlabeled edges as out-of-alphabet entries, so Lean rejects them
+        # instead of dropping them or (for NFAs) reading them as epsilon.
         if not symbol:
-            symbol_id = len(symbols) + 1 if kind in {"dfa", "moore", "mealy"} else epsilon_id
+            symbol_id = len(symbols) + 1
         elif symbol.lower() in epsilon_names:
             symbol_id = epsilon_id
         else:
@@ -78,6 +110,7 @@ def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> s
         else:
             rows.append((source, symbol_id, target))
 
+    # A transition relation is a set: two identical arrows are one transition.
     # A canonical order makes the DFA property check a linear list equality,
     # instead of a quadratic pairwise comparison over every transition.
     rows = sorted(set(rows))
@@ -96,6 +129,9 @@ def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> s
     source += "theorem start_is_state : startState ∈ states := by decide\n"
     source += "theorem accepting_states_are_states : ∀ (s : Nat), s ∈ accepting → s ∈ states := by decide\n"
     source += "set_option maxRecDepth 100000 in\ntheorem transition_endpoints_are_states : ∀ t ∈ transitions, t.1 ∈ states ∧ t.2.2 ∈ states := by decide\n"
+    if kind == "nfa":
+        source += f"def epsilonSymbol : Nat := {epsilon_id}\n"
+        source += "set_option maxRecDepth 100000 in\ntheorem transition_symbols_are_valid : ∀ t ∈ transitions, t.2.1 ∈ alphabet ∨ t.2.1 = epsilonSymbol := by decide +kernel\n"
     if kind in {"dfa", "moore", "mealy"}:
         expected_keys = [(s, a) for s in range(count) for a in range(len(symbols))]
         source += "def expectedTransitionKeys : List (Nat × Nat) := [" + ", ".join(f"({s}, {a})" for s, a in expected_keys) + "]\n"
@@ -104,29 +140,36 @@ def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> s
         # pair has exactly one target: completeness and determinism together.
         source += "set_option maxRecDepth 100000 in\ntheorem transition_table_is_complete_and_deterministic : transitionKeys = expectedTransitionKeys := by decide +kernel\n"
     if kind in {"moore", "mealy"}:
-        source += f"def outputLabels : List Nat := {lean_list(list(range(len(output_labels))))}\n"
+        source += "def outputLabels : List String := [" + ", ".join(_lean_string(label) for label in output_labels) + "]\n"
         if kind == "moore":
             source += f"def stateOutputs : List Nat := {lean_list(state_output_ids)}\n"
-            source += "theorem every_moore_state_has_an_output : ∀ outputId ∈ stateOutputs, outputId < outputLabels.length := by decide\n"
+            source += "theorem one_output_per_moore_state : stateOutputs.length = states.length := by decide +kernel\n"
+            source += "set_option maxRecDepth 100000 in\ntheorem every_moore_state_has_an_output : ∀ i ∈ stateOutputs, outputLabels[i]?.getD \"\" ≠ \"\" := by decide +kernel\n"
         else:
             output_ids = [row[3] for row in rows]
             source += f"def transitionOutputs : List Nat := {lean_list(output_ids)}\n"
-            source += "theorem every_mealy_transition_has_an_output : ∀ outputId ∈ transitionOutputs, outputId < outputLabels.length := by decide\n"
+            source += "theorem one_output_per_mealy_transition : transitionOutputs.length = transitions.length := by decide +kernel\n"
+            source += "set_option maxRecDepth 100000 in\ntheorem every_mealy_transition_has_an_output : ∀ i ∈ transitionOutputs, outputLabels[i]?.getD \"\" ≠ \"\" := by decide +kernel\n"
     return source
 
 
 def _compile_errors(units: Any) -> list[str]:
     """check_compile reports failures as error messages inside the returned
-    units rather than by raising, so success means no error message came back."""
+    units rather than by raising. Success therefore needs a well-formed,
+    non-empty response with no error; anything unrecognised is a failure."""
+    if not isinstance(units, (list, tuple)) or not units:
+        return ["Unexpected Lean response: no compilation units."]
     errors: list[str] = []
-    try:
-        for unit in units or []:
-            for message in getattr(unit, "messages", None) or []:
-                text = str(message)
-                if "error" in text.lower():
-                    errors.append(text)
-    except TypeError:
-        pass
+    for unit in units:
+        messages = getattr(unit, "messages", None)
+        if not isinstance(messages, (list, tuple)):
+            return ["Unexpected Lean response: a unit has no message list."]
+        for message in messages:
+            severity = getattr(getattr(message, "severity", None), "name", None)
+            if severity in ("INFORMATION", "WARNING"):
+                continue
+            # ERROR, or a message shape we do not know.
+            errors.append(str(message))
     return errors
 
 

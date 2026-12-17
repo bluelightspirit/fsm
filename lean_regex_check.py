@@ -3,7 +3,7 @@ construction agrees EXACTLY with a second implementation written in Lean.
 
 Stage 1 (any mode): Python's Thompson epsilon-NFA (thompson_port.py) equals
   RegexNFA.compileRegex's output for the same regex.
-Stage 2 (DFA mode): the DFA the editor builds (_determinize_theory, before
+Stage 2 (DFA mode): the DFA the editor builds (_determinize_nfa, before
   its sink-state completion step) equals RegexNFA.subsetConstruct applied to
   Lean's own NFA.
 
@@ -27,6 +27,7 @@ from threading import Lock
 from typing import Any
 
 from classic_regex import ClassicRegexSyntaxError, parse_classic_regex
+from lean_integration import _compile_errors
 from thompson_port import compile_regex
 
 _lean_lock = Lock()
@@ -121,7 +122,7 @@ end RegexNFA
 # Subset construction. Deliberately fuel-bounded structural recursion rather
 # than `partial def`: partial definitions are opaque to the kernel, so `decide`
 # could not evaluate them. Mirrors the canonical (sorted, FIFO) Python
-# _determinize_theory step for step; the mirror was checked against the real
+# _determinize_nfa step for step; the mirror was checked against the real
 # Python for exact state count, accepts and edge order.
 _SUBSET_LEAN_SOURCE = r'''
 namespace RegexNFA
@@ -287,9 +288,9 @@ def build_verification_source(expression: str) -> str:
 
 def _python_dfa(expression: str) -> dict[str, Any]:
     # The editor's own functions, so what is checked is what is drawn.
-    from automata_integration import _build_theory_nfa, _determinize_theory
+    from automata_integration import _build_theory_nfa, _determinize_nfa
 
-    return _determinize_theory(_build_theory_nfa(expression))
+    return _determinize_nfa(_build_theory_nfa(expression))
 
 
 def build_dfa_verification_source(expression: str) -> str:
@@ -316,19 +317,6 @@ def build_dfa_verification_source(expression: str) -> str:
         "           numStates := pythonDfaNumStates } : RegexNFA.DFA) := by decide\n"
     )
     return source
-
-
-def _compile_errors(units: Any) -> list[str]:
-    errors: list[str] = []
-    try:
-        for unit in units or []:
-            for message in getattr(unit, "messages", None) or []:
-                text = str(message)
-                if "error" in text.lower():
-                    errors.append(text)
-    except TypeError:
-        pass
-    return errors
 
 
 def _run_lean(server: Any, source: str) -> tuple[bool, str]:

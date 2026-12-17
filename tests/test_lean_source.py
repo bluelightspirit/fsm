@@ -1,0 +1,54 @@
+"""Input validation and response handling for the Lean bridge. No Lean needed."""
+import unittest
+from types import SimpleNamespace as NS
+
+from lean_integration import _compile_errors, _lean_source
+from lean_regex_check import build_dfa_verification_source
+
+
+def dfa(**changes):
+    base = {"nodes": [{}], "starts": [0], "accepts": [0],
+            "edges": [{"from": 0, "to": 0, "symbol": "a"}]}
+    return {**base, **changes}
+
+
+class Validation(unittest.TestCase):
+    def rejects(self, automaton, alphabet=("a",), kind="dfa"):
+        with self.assertRaises(ValueError):
+            _lean_source(automaton, list(alphabet), kind)
+
+    def test_malformed_input_is_rejected(self):
+        self.rejects(dfa(), kind="pda")
+        self.rejects(dfa(nodes=["q0"]))
+        for bad in (5, -1, "0", True):
+            self.rejects(dfa(starts=[bad]))
+            self.rejects(dfa(accepts=[bad]))
+            self.rejects(dfa(edges=[{"from": bad, "to": 0, "symbol": "a"}]))
+        for edge in ("x", {"from": 0, "to": 0}, {"from": 0, "to": 0, "symbol": "z"}):
+            self.rejects(dfa(edges=[edge]))
+        for alphabet in (["a", "a"], ["a", ""], ["a", "ε"], ["a", 1]):
+            self.rejects(dfa(), alphabet)
+
+    def test_identical_arrows_are_one_transition(self):
+        edge = {"from": 0, "to": 0, "symbol": "a"}
+        self.assertIn("[(0, 0, 0)]", _lean_source(dfa(edges=[edge, edge]), ["a"], "dfa"))
+
+    def test_output_labels_are_escaped(self):
+        source = _lean_source(dfa(nodes=[{"output": 'x" \\ y'}]), ["a"], "moore")
+        self.assertIn(r'["x\" \\ y"]', source)
+
+    def test_dfa_verification_source_builds(self):
+        self.assertIn("pythonDfaNumStates : Nat := 5", build_dfa_verification_source("(a+b)*abb"))
+
+
+class Responses(unittest.TestCase):
+    def test_only_well_formed_error_free_responses_pass(self):
+        for bad in (None, [], 7, [NS()], [NS(messages=None)], [NS(messages=["boom"])],
+                    [NS(messages=[NS(severity=NS(name="ERROR"))])]):
+            self.assertTrue(_compile_errors(bad), repr(bad))
+        warning = NS(severity=NS(name="WARNING"))
+        self.assertEqual(_compile_errors([NS(messages=[warning])]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
