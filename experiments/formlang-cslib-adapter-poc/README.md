@@ -113,3 +113,18 @@ off from the rules, and proves `CfgToNfa.generates_iff_accepts`: both have the s
 every right-linear grammar. It does not apply to general CFGs (they can be nonregular).
 `CfgToNfaExample.lean` instantiates it for the `(a|b)*abb` DFA grammar and checks the 11 sample
 words. Check it alone with `lake build CfgToNfa CfgToNfaExample`.
+
+## CSLib bridge and the Python-to-Lean link
+
+`CfgToCslib.lean` defines `ofEna M`, the right-linear grammar of a CSLib `εNA.FinAcc` (fresh start
+symbol `S -> q` for each start state, `q -> a r` per edge, `q -> r` per epsilon edge,
+`f -> eps` per accepting state), and proves `generates_iff_accepts_ena`: it generates exactly
+what CSLib's `Acceptor.Accepts` accepts. With CSLib's own `toNAFinAcc` / `toDAFinAcc` language
+lemmas, `generates_iff_mem_dfa_language` ties the grammar to CSLib's subset-construction DFA.
+
+`generate_cfg_lean.py` writes `CfgGrammarsPoc.lean` from the CFG objects that Pyformlang built
+(`cfg_machines.py`, shared with `test_cfg_back_to_machines.py`): each machine's production list is
+dumped verbatim, and Lean checks by `decide` that it equals the grammar of that machine's table.
+For the epsilon-NFA the table is `PyformlangCslibPoc.transitions`, so the final theorem
+`CfgGrammarsPoc.M0.grammar_language_poc_dfa` is about the Python grammar and `PyformlangCslibPoc.subsetDFA`.
+A wrong production, or a numbering mismatch between exporters, makes `lake build` fail.

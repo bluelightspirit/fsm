@@ -1,7 +1,7 @@
 # CSLib adapter proof-of-concept results
 
 - Overall: **PASS**
-- Ran at: 2026-12-17T03:53:43+00:00
+- Ran at: 2026-12-17T09:27:29+00:00
 - Regex: `(a|b)*abb`
 - Python: `3.11.16`
 - Pyformlang: `1.0.13`
@@ -60,7 +60,7 @@ language equivalence with the original Pyformlang epsilon-NFA.
 Equivalent to source: **yes**
 
 ```regex
-($.((((((($.$)|(((($.$).a).((($.($.$)).a))*).($.($.$)))).b).((((($.($.$))|(((($.($.$)).a).((($.($.$)).a))*).($.($.$)))).b))*.((((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.($.$)).((a.$).b)))))|((($.$).((a.$).b))|(((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b))))).$).b))
+($.(((((((($.$).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.$).((a.$).b)))|((((((($.$).a).((($.($.$)).a))*).($.($.$)))|($.$)).b).((((($.($.$))|(((($.($.$)).a).((($.($.$)).a))*).($.($.$)))).b))*.((((($.($.$)).a).(((($.($.$)).a))*.$)).(($.$).((a.$).b)))|(($.($.$)).((a.$).b)))))).$).b))
 ```
 
 ### NFA (epsilon removed) → regex
@@ -68,7 +68,7 @@ Equivalent to source: **yes**
 Equivalent to source: **yes**
 
 ```regex
-($.((((($.b)|((($.a).((a)*.b))|($.b))).(((b|(a.((a)*.b))))*.(((a.(a)*).(a.b))|(a.b))))|(((($.(a.b))|(($.a).b))|($.(a.b)))|((($.a).(a)*).(a.b)))).b))
+($.((((((($.a).b)|($.(a.b)))|($.(a.b)))|((($.a).(a)*).(a.b)))|((((($.a).((a)*.b))|($.b))|($.b)).((((a.((a)*.b))|b))*.((a.b)|((a.(a)*).(a.b)))))).b))
 ```
 
 ### DFA → regex
@@ -76,7 +76,7 @@ Equivalent to source: **yes**
 Equivalent to source: **yes**
 
 ```regex
-($.((((a.((a)*.b))|((b.(b)*).(a.((a)*.b)))).(((a.((a)*.b)))*.b)).((((a.((a)*.b))|((b.(b)*).(a.((a)*.b)))).(((a.((a)*.b)))*.b)))*))
+($.((((a.(((b.a)|a))*).(b.b))|(b.((b)*.((a.(((b.a)|a))*).(b.b))))).((((a.(((b.a)|a))*).(b.b))|(b.((b)*.((a.(((b.a)|a))*).(b.b))))))*))
 ```
 
 ### Mealy FST input language → regex
@@ -84,7 +84,7 @@ Equivalent to source: **yes**
 Equivalent to source: **yes**
 
 ```regex
-($.(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)).((((a|(b.((b)*.a))).((a)*.b)).(((a.((a)*.b)))*.b)))*))
+($.((((a|(b.((b)*.a))).((a)*.b)).(((a.((a)*.b)))*.b)).(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)))*))
 ```
 
 ### Moore FST input language → regex
@@ -92,7 +92,7 @@ Equivalent to source: **yes**
 Equivalent to source: **yes**
 
 ```regex
-($.((((($.a)|(($.b).((b)*.a))).(((b.a)|a))*).(b.b)).((((a|(b.((b)*.a))).(((b.a)|a))*).(b.b)))*))
+($.((((($.a)|(($.b).((b)*.a))).((a)*.b)).(((a.((a)*.b)))*.b)).(((((b.((b)*.a))|a).((a)*.b)).(((a.((a)*.b)))*.b)))*))
 ```
 
 ## CFG and PDA round trips
@@ -109,7 +109,7 @@ The generated productions are saved in `cfg_grammars.md`.
 | --- | ---: | ---: | ---: | ---: | --- |
 | epsilon-NFA | 157 | 1 | 160 | 1580 | PASS (11 words) |
 | NFA (epsilon removed) | 90 | 1 | 93 | 893 | PASS (11 words) |
-| DFA | 56 | 1 | 59 | 581 | PASS (11 words) |
+| DFA | 112 | 1 | 115 | 1157 | PASS (11 words) |
 | Mealy FST input language | 70 | 1 | 73 | 731 | PASS (11 words) |
 | Moore FST input language | 60 | 1 | 63 | 621 | PASS (11 words) |
 
@@ -135,11 +135,15 @@ general CFG-to-finite-automaton algorithm.
 ## Lean build
 
 ```text
-ℹ [1794/1795] Replayed CfgToNfaExample
+ℹ [1794/1799] Replayed CfgToNfaExample
 info: CfgToNfaExample.lean:88:0: 'CfgToNfa.generates_iff_accepts' depends on axioms: [propext]
 info: CfgToNfaExample.lean:89:0: 'CfgToNfaExample.generates_iff_run' depends on axioms: [propext]
 info: CfgToNfaExample.lean:90:0: 'CfgToNfaExample.accepts_iff_run' depends on axioms: [propext]
-Build completed successfully (1795 jobs).
+ℹ [1798/1799] Replayed CfgGrammarsPoc
+info: CfgGrammarsPoc.lean:387:0: 'CfgToCslib.generates_iff_accepts_ena' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: CfgGrammarsPoc.lean:388:0: 'CfgGrammarsPoc.M0.grammar_language_poc_dfa' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: CfgGrammarsPoc.lean:389:0: 'CfgGrammarsPoc.M4.grammar_language_dfa' depends on axioms: [propext, Classical.choice, Quot.sound]
+Build completed successfully (1799 jobs).
 ```
 
 ## PyPantograph theorem lookup
@@ -165,6 +169,16 @@ PyPantograph resolved CfgToNfaExample.generates_iff_run
 {'isUnsafe': False, 'module': 'CfgToNfaExample', 'sourceEnd': {'column': 58, 'line': 64}, 'sourceStart': {'column': 0, 'line': 61}, 'type': {'pp': '∀ (w : List CfgToNfaExample.Sym),\n  CfgToNfaExample.abbGrammar.Generates w ↔ CfgToNfaExample.run CfgToNfaExample.Q.q0 w = CfgToNfaExample.Q.q3'}}
 PyPantograph resolved CfgToNfaExample.accepts_iff_run
 {'isUnsafe': False, 'module': 'CfgToNfaExample', 'sourceEnd': {'column': 71, 'line': 69}, 'sourceStart': {'column': 0, 'line': 66}, 'type': {'pp': '∀ (w : List CfgToNfaExample.Sym),\n  CfgToNfaExample.abbGrammar.Accepts w ↔ CfgToNfaExample.run CfgToNfaExample.Q.q0 w = CfgToNfaExample.Q.q3'}}
+PyPantograph resolved CfgToCslib.generates_iff_accepts_ena
+{'isUnsafe': False, 'module': 'CfgToCslib', 'sourceEnd': {'column': 76, 'line': 168}, 'sourceStart': {'column': 0, 'line': 146}, 'type': {'pp': '∀ {S Sym : Type} (M : Cslib.Automata.εNA.FinAcc S Sym) (w : List Sym),\n  (CfgToCslib.ofEna M).Generates w ↔ Cslib.Automata.Acceptor.Accepts M w'}}
+PyPantograph resolved CfgToCslib.generates_iff_mem_dfa_language
+{'isUnsafe': False, 'module': 'CfgToCslib', 'sourceEnd': {'column': 38, 'line': 180}, 'sourceStart': {'column': 0, 'line': 174}, 'type': {'pp': '∀ {S Sym : Type} (M : Cslib.Automata.εNA.FinAcc S Sym) (w : List Sym),\n  (CfgToCslib.ofEna M).Generates w ↔ w ∈ Cslib.Automata.Acceptor.language M.toNAFinAcc.toDAFinAcc'}}
+PyPantograph resolved CfgToCslib.listGrammar_generates_iff
+{'isUnsafe': False, 'module': 'CfgToCslib', 'sourceEnd': {'column': 38, 'line': 263}, 'sourceStart': {'column': 0, 'line': 251}, 'type': {'pp': '∀ {S Sym : Type} (trs : List (S × Option Sym × S)) (st acc : List S) (rs : List (CfgToNfa.Rule (Option S) Sym)),\n  (∀ r ∈ rs, r ∈ CfgToCslib.rulesOf trs st acc) →\n    (∀ r ∈ CfgToCslib.rulesOf trs st acc, r ∈ rs) →\n      ∀ (w : List Sym),\n        (CfgToCslib.listGrammar rs none).Generates w ↔\n          w ∈ Cslib.Automata.Acceptor.language (CfgToCslib.mkEna trs st acc)'}}
+PyPantograph resolved CfgGrammarsPoc.M0.grammar_language_poc_dfa
+{'isUnsafe': False, 'module': 'CfgGrammarsPoc', 'sourceEnd': {'column': 30, 'line': 76}, 'sourceStart': {'column': 0, 'line': 72}, 'type': {'pp': '∀ (w : List CfgGrammarsPoc.M0.Symbol),\n  (CfgToCslib.listGrammar CfgGrammarsPoc.M0.pyRules none).Generates w ↔\n    w ∈ Cslib.Automata.Acceptor.language PyformlangCslibPoc.subsetDFA'}}
+PyPantograph resolved CfgGrammarsPoc.M2.grammar_language_dfa
+{'isUnsafe': False, 'module': 'CfgGrammarsPoc', 'sourceEnd': {'column': 83, 'line': 234}, 'sourceStart': {'column': 0, 'line': 231}, 'type': {'pp': '∀ (w : List CfgGrammarsPoc.M2.Symbol),\n  (CfgToCslib.listGrammar CfgGrammarsPoc.M2.pyRules none).Generates w ↔\n    w ∈\n      Cslib.Automata.Acceptor.language\n        (CfgToCslib.mkEna CfgGrammarsPoc.M2.trs CfgGrammarsPoc.M2.starts CfgGrammarsPoc.M2.finals).toNAFinAcc.toDAFinAcc'}}
 ```
 
 ## CFG/PDA conversion runner
@@ -174,7 +188,7 @@ Built Pyformlang Mealy/Moore FSTs for (a|b)*abb: 5 DFA states, 10 input transiti
 Built and round-tripped 5 CFGs through Pyformlang PDAs
 epsilon-NFA: 157 productions; 1 PDA states; all 11 cases passed
 NFA (epsilon removed): 90 productions; 1 PDA states; all 11 cases passed
-DFA: 56 productions; 1 PDA states; all 11 cases passed
+DFA: 112 productions; 1 PDA states; all 11 cases passed
 Mealy FST input language: 70 productions; 1 PDA states; all 11 cases passed
 Moore FST input language: 60 productions; 1 PDA states; all 11 cases passed
 ```
@@ -200,8 +214,13 @@ corresponding CSLib `NA.εTransducer` values. PyPantograph loads both Lean
 modules and resolves the transducer values and theorems. `CfgToNfa.lean` (core Lean,
 no CSLib) proves that a right-linear grammar and the epsilon-NFA read off from it generate
 the same language (`CfgToNfa.generates_iff_accepts`, for every such grammar), and
-`CfgToNfaExample.lean` instantiates it for `(a|b)*abb`. That Lean proof covers the
-right-linear CFG to epsilon-NFA step; the determinization step is CSLib's, and the
-Python test checks the whole chain on samples. This does not yet
+`CfgToNfaExample.lean` instantiates it for `(a|b)*abb`. `CfgToCslib.lean` bridges it to CSLib:
+`generates_iff_accepts_ena` says the grammar of any CSLib `εNA.FinAcc` generates exactly the
+words CSLib's `Acceptor.Accepts` accepts, and composed with CSLib's `toNAFinAcc` /
+`toDAFinAcc` language lemmas the grammar's language is the subset-construction DFA's.
+`CfgGrammarsPoc.lean` is generated from the CFG objects Pyformlang actually built
+(`generate_cfg_lean.py`): Lean checks by `decide` that each dumped production list is exactly
+the grammar of that machine's table, and the epsilon-NFA case is stated about
+`PyformlangCslibPoc.source` / `subsetDFA`. This does not yet
 prove a general theorem that CSLib's relational `Translates` semantics matches
 Pyformlang's `FST.translate` for arbitrary FST objects.

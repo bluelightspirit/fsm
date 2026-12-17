@@ -21,10 +21,15 @@ TRANSDUCER_THEOREMS = (
     "CfgToNfa.accepts_iff_gen",
     "CfgToNfaExample.generates_iff_run",
     "CfgToNfaExample.accepts_iff_run",
+    "CfgToCslib.generates_iff_accepts_ena",
+    "CfgToCslib.generates_iff_mem_dfa_language",
+    "CfgToCslib.listGrammar_generates_iff",
+    "CfgGrammarsPoc.M0.grammar_language_poc_dfa",
+    "CfgGrammarsPoc.M2.grammar_language_dfa",
 )
 
 
-with Server(imports=["Poc", "TransducerPoc", "CfgToNfa", "CfgToNfaExample"], project_path=str(PROJECT)) as server:
+with Server(imports=["Poc", "TransducerPoc", "CfgToNfa", "CfgToNfaExample", "CfgToCslib", "CfgGrammarsPoc"], project_path=str(PROJECT)) as server:
     for theorem in (THEOREM, *TRANSDUCER_THEOREMS):
         declaration = server.env_inspect(theorem)
         print(f"PyPantograph resolved {theorem}")

@@ -25,6 +25,7 @@ for word, expected, actual in case_results:
 
 subprocess.run([sys.executable, "generate_poc.py"], cwd=HERE, check=True)
 subprocess.run([sys.executable, "build_mealy_moore.py"], cwd=HERE, check=True)
+subprocess.run([sys.executable, "generate_cfg_lean.py"], cwd=HERE, check=True)
 transducer_results = json.loads((HERE / "transducer_test_results.json").read_text(encoding="utf-8"))
 reverse_regex = subprocess.run(
     [sys.executable, "test_reverse_regex.py"],
@@ -192,9 +193,14 @@ corresponding CSLib `NA.εTransducer` values. PyPantograph loads both Lean
 modules and resolves the transducer values and theorems. `CfgToNfa.lean` (core Lean,
 no CSLib) proves that a right-linear grammar and the epsilon-NFA read off from it generate
 the same language (`CfgToNfa.generates_iff_accepts`, for every such grammar), and
-`CfgToNfaExample.lean` instantiates it for `(a|b)*abb`. That Lean proof covers the
-right-linear CFG to epsilon-NFA step; the determinization step is CSLib's, and the
-Python test checks the whole chain on samples. This does not yet
+`CfgToNfaExample.lean` instantiates it for `(a|b)*abb`. `CfgToCslib.lean` bridges it to CSLib:
+`generates_iff_accepts_ena` says the grammar of any CSLib `εNA.FinAcc` generates exactly the
+words CSLib's `Acceptor.Accepts` accepts, and composed with CSLib's `toNAFinAcc` /
+`toDAFinAcc` language lemmas the grammar's language is the subset-construction DFA's.
+`CfgGrammarsPoc.lean` is generated from the CFG objects Pyformlang actually built
+(`generate_cfg_lean.py`): Lean checks by `decide` that each dumped production list is exactly
+the grammar of that machine's table, and the epsilon-NFA case is stated about
+`PyformlangCslibPoc.source` / `subsetDFA`. This does not yet
 prove a general theorem that CSLib's relational `Translates` semantics matches
 Pyformlang's `FST.translate` for arbitrary FST objects.
 '''

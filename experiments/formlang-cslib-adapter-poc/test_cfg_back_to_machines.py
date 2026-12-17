@@ -32,26 +32,12 @@ expected = {word: word in CASE["accepted"] for word in words}
 ALPHABET = sorted(CASE["alphabet"])
 
 
+from cfg_machines import machine_to_right_linear_cfg as _build_cfg
+
+
 def machine_to_right_linear_cfg(machine) -> CFG:
-    """One variable per state. q -> a r per edge, q -> r per epsilon edge, f -> epsilon per final."""
-    states = sorted(machine.states, key=lambda s: str(s.value))
-    names = {state: Variable(f"Q{i}") for i, state in enumerate(states)}
-    start = Variable("S")
-    productions = [Production(start, [names[s]]) for s in machine.start_states]
-    for source, edges in machine.to_dict().items():
-        for symbol, targets in edges.items():
-            if not isinstance(targets, (set, frozenset)):
-                targets = [targets]
-            for target in targets:
-                body = [names[target]] if isinstance(symbol, Epsilon) else [Terminal(str(symbol.value)), names[target]]
-                productions.append(Production(names[source], body))
-    productions += [Production(names[s], []) for s in machine.final_states]
-    return CFG(
-        variables=set(names.values()) | {start},
-        terminals={Terminal(a) for a in ALPHABET},
-        start_symbol=start,
-        productions=set(productions),
-    )
+    """One variable per state; shared with the Lean exporter (see cfg_machines.py)."""
+    return _build_cfg(machine, ALPHABET)[0]
 
 
 def assert_right_linear(grammar: CFG) -> None:
