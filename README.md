@@ -118,6 +118,16 @@ For creating FSMs (DFA/NFA/mealy machine/moore machine) from regex, Pyformlang r
 
 Also, PyFoma regex creating FSMs is just outright broken for some reason on localhost currently.
 
+## how about add a side panel to code pyfoma or pyformlang or pynini or caleb531 automata or lean 4 in?
+
+just like how pyfoma is at https://fomafst.github.io/pyfomajs/ ! umm... the issue with pyfoma is epsilon is apparently a quotation mark per https://verbs.colorado.edu/~mahu0110/fsmdesign/ and the image at https://mhulden.github.io/pyfoma/get_started.html ... from my perspective, i'd rather consider " a character and actually use the epsilon symbol OR use latex/typst version of epsilon.
+
+a nice goal would be to basically let u do whatever u want on pyfoma.js and just make whatever it converts into paper-sized margins or presentation-sized margins. i think i want this fsm gen to go that way.
+
+## weight implementation?
+
+broken. honestly i prob need a toggle for weighted or not. pyfoma integration is scuffed from this. maybe a toggle for pure pyfoma too with " as epsilon to match https://verbs.colorado.edu/~mahu0110/fsmdesign/ also. 
+
 ## ConTeXt export? Dot file export (Graphviz)? Pynini export? Pandoc export? Jupyter export? PowerPoint export? Word export? Lean 4 export?
 
 Honestly, it seems like it'd be me going down a rabbit hole to try to support all of these manually, even though PNGs are an actual option. Also, PowerPoint export is available through Typst's touying library. It seems absolutely painful for me to try to brute force PowerPoint support myself. Canva and Google Slides can import PPTX. Going the native pathway for those seem not worth my time. 
