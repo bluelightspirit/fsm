@@ -1,9 +1,9 @@
-// Import a diagram from a .typ / .tex export (or pasted text).
+// Import a diagram from a .typ / .tex / .py export (or pasted text).
 // The exporters write the whole diagram as one comment line:
-//   // fsm-data: {...}    (Typst)        % fsm-data: {...}    (LaTeX)
+//   // fsm-data: {...} (Typst)  % fsm-data: {...} (LaTeX)  # fsm-data: {...} (Python)
 
 function extractFsmData(text) {
-  var m = /^[ \t]*(?:\/\/|%)[ \t]*fsm-data:[ \t]*(\{.*\})[ \t]*$/m.exec(text);
+  var m = /^[ \t]*(?:\/\/|%|#)[ \t]*fsm-data:[ \t]*(\{.*\})[ \t]*$/m.exec(text);
   return m ? m[1] : null;
 }
 
@@ -70,34 +70,40 @@ function importDiagramFromFile(file) {
 
 function wireImportUI() {
   if (document.getElementById("import-panel")) return;
-  var box = document.createElement("details");
+  var box = document.createElement("div");
   box.id = "import-panel";
   box.style.cssText = "margin:8px 0;font-size:0.9rem;";
-  var summary = document.createElement("summary");
-  summary.textContent = "Import from .typ / .tex";
-  summary.style.cursor = "pointer";
-  box.appendChild(summary);
+  var importButton = document.createElement("button");
+  importButton.type = "button";
+  importButton.textContent = "Import diagram (.typ / .tex / .py)";
+  importButton.title = "Choose a .typ, .tex, or Python source file exported from this tool";
+  box.appendChild(importButton);
 
   var hint = document.createElement("div");
   hint.style.cssText = "margin:6px 0;opacity:0.75;";
-  hint.textContent =
-    "Choose a file this tool exported, drop it on the canvas, or paste its text. The diagram is read from the fsm-data comment line.";
+  hint.textContent = "Choose a file exported from this tool, or drop it on the canvas. Python files are read as text; their code is not executed.";
   box.appendChild(hint);
 
   var file = document.createElement("input");
   file.type = "file";
-  file.accept = ".typ,.tex,.txt";
+  file.accept = ".typ,.tex,.py,.txt";
+  file.hidden = true;
+  importButton.addEventListener("click", function () { file.click(); });
   file.addEventListener("change", function () {
     importDiagramFromFile(file.files[0]);
     file.value = "";
   });
   box.appendChild(file);
 
+  var pasteDetails = document.createElement("details");
+  var pasteSummary = document.createElement("summary");
+  pasteSummary.textContent = "Paste exported text";
+  pasteDetails.appendChild(pasteSummary);
   var area = document.createElement("textarea");
   area.rows = 4;
-  area.placeholder = "...or paste the .typ / .tex text here";
+  area.placeholder = "Paste the .typ / .tex / .py text here";
   area.style.cssText = "display:block;width:100%;box-sizing:border-box;margin:6px 0;font-family:monospace;";
-  box.appendChild(area);
+  pasteDetails.appendChild(area);
 
   var btn = document.createElement("button");
   btn.type = "button";
@@ -105,7 +111,8 @@ function wireImportUI() {
   btn.onclick = function () {
     if (importDiagramFromText(area.value)) area.value = "";
   };
-  box.appendChild(btn);
+  pasteDetails.appendChild(btn);
+  box.appendChild(pasteDetails);
 
   var anchor = document.getElementById("export-options");
   if (!anchor) {
@@ -115,7 +122,7 @@ function wireImportUI() {
   if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor.nextSibling);
   else canvas.parentNode.appendChild(box);
 
-  // drop a .typ / .tex file onto the canvas
+  // Drop a .typ / .tex / .py file onto the canvas.
   canvas.addEventListener("dragover", function (e) {
     e.preventDefault();
   });

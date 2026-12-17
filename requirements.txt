@@ -1,2 +1,3 @@
 # Core runtime dependency. This file is the same on Windows, WSL, macOS, and Linux.
 pyformlang==1.0.11
+pyfoma==1.1.1

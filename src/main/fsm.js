@@ -1133,6 +1133,79 @@ async function saveAsLaTeX() {
   });
 }
 
+function saveAsPyFoma() {
+  var type = automataSelectedType();
+  if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
+    showToast("Select NFA, DFA, Moore, or Mealy in Machine properties for PyFoma export", "error");
+    return false;
+  }
+  var model = automataBuildModel(), report = automataAnalyze(model, type, automataAlphabet(model));
+  if (!report.valid) {
+    showToast("Fix the automaton property errors before PyFoma export", "error");
+    return false;
+  }
+  var source;
+  try {
+    var weightToggle = document.getElementById("pyfoma-include-weights");
+    source = new ExportAsPyFoma().toPyFoma(model, type, !!(weightToggle && weightToggle.checked), snapshotJSON());
+  } catch (error) {
+    showToast("Could not export PyFoma: " + error.message, "error");
+    return false;
+  }
+  var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
+  if (!shouldCopy && !shouldDownload) {
+    showToast("Select Copy export, Download export, or both", "error");
+    return false;
+  }
+  var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("py"), source, "text/x-python;charset=utf-8");
+  Promise.resolve(shouldCopy ? copyToClipboard(source) : false).then(function (copied) {
+    if (shouldDownload && downloaded && shouldCopy && copied) showToast("PyFoma script downloaded and copied");
+    else if (shouldDownload && downloaded && shouldCopy) showToast("PyFoma downloaded; clipboard copy unavailable", "error");
+    else if (shouldDownload && downloaded) showToast("PyFoma script downloaded");
+    else if (shouldDownload && shouldCopy && copied) showToast("Could not download PyFoma script; source copied", "error");
+    else if (shouldDownload) showToast("Could not download PyFoma script", "error");
+    else if (copied) showToast("PyFoma script copied to clipboard");
+    else showToast("Could not copy PyFoma script", "error");
+  });
+  return true;
+}
+
+function saveAsPyformlang() {
+  var type = automataSelectedType();
+  if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
+    showToast("Select NFA, DFA, Moore, or Mealy in Machine properties for Pyformlang export", "error");
+    return false;
+  }
+  var model = automataBuildModel(), report = automataAnalyze(model, type, automataAlphabet(model));
+  if (!report.valid) {
+    showToast("Fix the automaton property errors before Pyformlang export", "error");
+    return false;
+  }
+  var source;
+  try {
+    source = new ExportAsPyformlang().toPyformlang(model, type, snapshotJSON());
+  } catch (error) {
+    showToast("Could not export Pyformlang automaton: " + error.message, "error");
+    return false;
+  }
+  var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
+  if (!shouldCopy && !shouldDownload) {
+    showToast("Select Copy export, Download export, or both", "error");
+    return false;
+  }
+  var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("py").replace(/\.py$/i, "-pyformlang.py"), source, "text/x-python;charset=utf-8");
+  Promise.resolve(shouldCopy ? copyToClipboard(source) : false).then(function (copied) {
+    if (shouldDownload && downloaded && shouldCopy && copied) showToast("Pyformlang script downloaded and copied");
+    else if (shouldDownload && downloaded && shouldCopy) showToast("Pyformlang downloaded; clipboard copy unavailable", "error");
+    else if (shouldDownload && downloaded) showToast("Pyformlang script downloaded");
+    else if (shouldDownload && shouldCopy && copied) showToast("Could not download Pyformlang script; source copied", "error");
+    else if (shouldDownload) showToast("Could not download Pyformlang script", "error");
+    else if (copied) showToast("Pyformlang script copied to clipboard");
+    else showToast("Could not copy Pyformlang script", "error");
+  });
+  return true;
+}
+
 
 function saveAsTypst() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();

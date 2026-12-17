@@ -1,9 +1,9 @@
 """Regex -> automaton conversion for the browser-based FSM editor.
 
-Two regex dialects, chosen by "syntax" in the request payload:
+Regex syntaxes, chosen by "syntax" in the request payload:
 
   "python" (default): Parsed and compiled by Pyformlang's PythonRegex implementation.
-      Supports Python-style operators, character classes, shortcuts, and bounded repetitions;
+      Supports Pyformlang/Python-style operators, character classes, shortcuts, and bounded repetitions;
       character classes are expanded to concrete character symbols.
 
   "theory" (EXPERIMENTAL): textbook regular expressions. Every character is its own symbol
@@ -11,9 +11,12 @@ Two regex dialects, chosen by "syntax" in the request payload:
       grouping with parentheses. Parsed by classic_regex.py and compiled to an epsilon-NFA by
       thompson_port.py, a Python port of the Lean implementation in lean_regex_check.py, so the
       "Verify with Lean" button can check that the two agree. Deterministic outputs use one
-      explicit subset construction with epsilon-closure for both regex dialects.
+      explicit subset construction with epsilon-closure for every regex syntax.
 
-Both end in the same JSON shape: nodes, starts, accepts, edges, alphabet. DFA output is made
+  "pyfoma": Compiled by PyFoma's FST.re as an unweighted single-tape acceptor, then
+      converted using the same project subset construction and completion as the other syntaxes.
+
+All end in the same JSON shape: nodes, starts, accepts, edges, alphabet. DFA output is made
 total by routing missing transitions to a shared sink state (not covered by the Lean check).
 """
 
@@ -118,13 +121,70 @@ def _build_python_nfa(expression: str) -> Any:
     try:
         from pyformlang.regular_expression import PythonRegex
     except ImportError as exc:
-        raise ValueError("Python-style regex conversion requires Pyformlang 1.0.11. Run `python -m pip install --upgrade -r requirements.txt` and restart the server.") from exc
+        raise ValueError("Pyformlang-style regex conversion requires Pyformlang 1.0.11. Run `python -m pip install --upgrade -r requirements.txt` and restart the server.") from exc
     try:
         return PythonRegex(expression).to_epsilon_nfa()
     except ValueError:
         raise
     except Exception as exc:
-        raise ValueError(f"Could not parse that Python-style regex: {str(exc)[:400]}") from exc
+        raise ValueError(f"Could not parse that Pyformlang-style regex: {str(exc)[:400]}") from exc
+
+
+def _build_pyfoma_nfa(expression: str) -> dict[str, Any]:
+    """Compile a PyFoma-style regex acceptor and translate its reachable graph to our NFA format."""
+    try:
+        from pyfoma import FST
+    except ImportError as exc:
+        raise ValueError("PyFoma-style regex syntax requires PyFoma 1.1.1. Install it with `python -m pip install -r requirements.txt` and restart the server.") from exc
+    try:
+        fst = FST.re(expression)
+    except Exception as exc:
+        raise ValueError(f"Could not parse that PyFoma-style regex: {str(exc)[:400]}") from exc
+
+    start = fst.initialstate
+    state_ids = {start: 0}
+    states = [start]
+    edges = []
+    alphabet = set()
+    cursor = 0
+    while cursor < len(states):
+        source = states[cursor]
+        source_id = cursor
+        cursor += 1
+        arcs = sorted(source.all_transitions(), key=lambda arc: tuple(str(part) for part in arc[0]))
+        for label, transition in arcs:
+            if len(label) != 1:
+                raise ValueError("PyFoma-style regex conversion expects a single-tape acceptor; input:output regex arcs are not supported here.")
+            if transition.weight != 0.0:
+                raise ValueError("PyFoma-style regex conversion does not preserve non-zero transition weights.")
+            symbol = label[0]
+            if symbol == ".":
+                raise ValueError("PyFoma's `.` wildcard needs an explicit finite alphabet, which this regex converter does not provide.")
+            if not symbol:
+                symbol = "\u03b5"
+            else:
+                alphabet.add(symbol)
+            target = transition.targetstate
+            if target not in state_ids:
+                if len(states) >= MAX_STATES:
+                    raise ValueError(f"The PyFoma-style regex produced more than {MAX_STATES} reachable states.")
+                state_ids[target] = len(states)
+                states.append(target)
+            edges.append({"from": source_id, "to": state_ids[target], "symbol": symbol})
+            if len(edges) > MAX_TRANSITIONS:
+                raise ValueError(f"The PyFoma-style regex exceeded the {MAX_TRANSITIONS}-transition limit.")
+
+    for state in states:
+        if state in fst.finalstates and state.finalweight != 0.0:
+            raise ValueError("PyFoma-style regex conversion does not preserve non-zero final weights.")
+
+    return {
+        "states": len(states),
+        "starts": [0],
+        "accepts": sorted(state_ids[state] for state in fst.finalstates if state in state_ids),
+        "edges": edges,
+        "alphabet": sorted(alphabet, key=str),
+    }
 
 
 def _flatten_regex_alt(ast: Any) -> list[Any]:
@@ -282,12 +342,13 @@ def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"Regular expressions are limited to {MAX_REGEX_LENGTH} characters.")
     if mode not in ("nfa", "dfa", "moore", "mealy"):
         raise ValueError("Choose ε-NFA, DFA, Moore, or Mealy output.")
-    if syntax not in ("theory", "python"):
-        raise ValueError("Choose either the Python-style or formal (theory, experimental) regex syntax.")
-
+    if syntax not in ("theory", "python", "pyfoma"):
+        raise ValueError("Choose Pyformlang-style, PyFoma-style, or formal (theory, experimental) regex syntax.")
     python_nfa = None
     if syntax == "theory":
         nfa = _build_theory_nfa(expression)
+    elif syntax == "pyfoma":
+        nfa = _build_pyfoma_nfa(expression)
     else:
         nfa = _build_unique_final_symbol_nfa(expression)
         if nfa is None:
@@ -297,7 +358,7 @@ def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
     deterministic_output = mode in ("dfa", "moore", "mealy")
     if deterministic_output:
         # Use the same explicit epsilon-closure subset construction for both
-        # regex dialects. This guarantees one transition per state/symbol,
+        # regex syntax. This guarantees one transition per state/symbol,
         # which is essential for valid DFA, Moore, and Mealy output.
         automaton = _determinize_nfa(nfa)
         automaton = _complete_dfa(automaton)

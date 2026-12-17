@@ -238,8 +238,7 @@ function wireExportOptionsUI() {
   row.appendChild(checksRow);
   row.appendChild(settingsRow);
 
-  var anchorBtn = document.getElementById("btn-typst") || document.getElementById("btn-latex");
-  var host = anchorBtn ? anchorBtn.parentNode : null;
-  if (host && host.parentNode) host.parentNode.insertBefore(row, host.nextSibling);
+  var host = document.getElementById("export-formats");
+  if (host && host.parentNode) host.parentNode.appendChild(row);
   else canvas.parentNode.appendChild(row);
 }

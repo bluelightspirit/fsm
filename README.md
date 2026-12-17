@@ -4,7 +4,7 @@ A browser tool for sketching finite state machines and getting them into papers 
 
 Live original: <http://madebyevan.com/fsm/>
 
-The editor is vanilla JavaScript plus a small Python server. Regex conversion uses Pyformlang; install the requirements before starting the server.
+The editor is vanilla JavaScript plus a small Python server. Regex conversion uses Pyformlang and PyFoma; install the requirements before starting the server.
 
 The purpose of making this is because in a generic Brave search, I didn't find any easy-to-use and obviously set margin and paper size based DFA/NFA generator out there for some reason. Most of them are of an unlimited scale or limited to 1 set canvas scale, which is not how papers are sized (as they can be multiple pages). 
 
@@ -161,8 +161,9 @@ Typst-mode state and arrow labels can be converted to LaTeX with the optional Ty
 **Paged output**
 - US Letter or A4 pages with margin presets (IEEE conference, Chicago, MLA, APA, custom), page zoom, and an option to keep states and labels inside the margins.
 - Export to **PNG** (per page), **SVG**, **LaTeX (TikZ)** and **Typst (CeTZ)**, either as paper pages or one full diagram; optional standalone, compile‑ready files. Exports are black on transparent regardless of theme.
+- Export a validated **NFA, DFA, Moore, or Mealy machine** as PyFoma or Pyformlang Python source. Each Python file includes an importable diagram snapshot comment that preserves LaTeX/Typst label modes; importing reads the comment only and never executes the Python code. PyFoma output follows the reference visual designer's Python API style; explicit zero weights are optional. See the [PyFoma Getting Started guide](https://mhulden.github.io/pyfoma/get_started.html), the [visual designer format](https://verbs.colorado.edu/~mahu0110/fsmdesign/), and our [export test notes](./tests/pyfoma/README.md).
 - **Flowing document export** for LaTeX and Typst places the FSM as a sized figure and lets following prose continue immediately after it. Choose **FSM then flowing text**, enter paragraphs in the text box, and use the full-document checkbox for a compile-ready file or turn it off for an embeddable snippet.
-- A `.typ` or `.tex` file the tool exported can be **imported back** (the diagram is stored in a comment).
+- A `.typ`, `.tex`, or `.py` file the tool exported can be **imported back** (the diagram is stored in a comment).
 
 ### Flowing text after an FSM
 
@@ -170,10 +171,10 @@ Choose **FSM then flowing text** under **Export layout**. Add plain text in the 
 
 Example: for US Letter with top and bottom margins of `0.75 in`, a left margin of `1 in`, and a right margin of `0.75 in`, the printable box is `6.75 × 9.5 in` (`8.5 − 1 − 0.75` wide and `11 − 0.75 − 0.75` high). For the `(a|b)*abb` example FSM, following text could be: “This DFA accepts strings over `{a,b}` that end in `abb`.” The standalone LaTeX export constrains the figure to that printable box; Typst scales it to the available text width. Both place the paragraph after the figure in normal page flow. If there is not enough room below the figure, the paragraph continues on the next page. This gives a direct check of the selected page bounds and expected flow.
 
-**Automaton properties panel** (right side)
+**Machine properties panel** (right side)
 - Validation for DFA / NFA: determinism, completeness, reachability, dead states, missing transitions, ε‑transitions.
 - NFA → DFA subset construction (creates a separate DFA in the workspace).
-- **Regex → automaton** — see below.
+- **Regex → automaton** — Pyformlang-style, PyFoma-style, and formal-theory syntaxes each generate ε-NFA, DFA, Moore, or Mealy output.
 - Right‑linear grammar display and conversion back to an equivalent regular expression in Python-style or formal-theory notation.
 - **Check with Lean** and **Verify with Lean** — see below.
 
@@ -204,24 +205,25 @@ Example: for US Letter with top and bottom margins of `0.75 in`, a left margin o
 
 ## Regex → automaton
 
-Type a regular expression in the right panel, pick **ε‑NFA** or **DFA**, pick a syntax, and generate. The result opens as a new diagram you can arrange yourself.
+Type a regular expression in the right panel, pick an output mode and syntax, and generate. The result opens as a new diagram you can arrange yourself. The three syntax choices share the same four output modes while retaining their separate parsers.
 
-| | Python‑style (default) | Formal / theory (**experimental**) |
-|---|---|---|
-| Symbols | Python-style character symbols; `\d`, `\w`, `\s`, `.`, character classes, and bounded repetitions are supported | **every character is its own symbol** — `abb` is a, b, b |
-| Union | `\|` | `+` or `\|` |
-| Repetition | `*  +  ?` | `*` only |
-| Empty string | `()` | `ε`, `epsilon`, or `$` |
-| Concatenation | adjacency | adjacency, `.` or a space |
-| Method | Pyformlang `PythonRegex` to ε‑NFA; Pyformlang subset construction for DFA output | Project's Thompson ε‑NFA, then subset construction |
+| | Pyformlang‑style (default) | PyFoma‑style | Formal / theory (**experimental**) |
+|---|---|---|---|
+| Symbols | Pyformlang-style character symbols; `\d`, `\w`, `\s`, `.`, character classes, and bounded repetitions are supported | PyFoma regex symbols; single-tape acceptors only | **every character is its own symbol** — `abb` is a, b, b |
+| Union | `\|` | PyFoma syntax | `+` or `\|` |
+| Repetition | `*  +  ?` | PyFoma syntax | `*` only |
+| Empty string | `()` | PyFoma syntax | `ε`, `epsilon`, or `$` |
+| Concatenation | adjacency | PyFoma syntax | adjacency, `.` or a space |
+| Output | ε‑NFA, DFA, Moore, or Mealy | ε‑NFA, DFA, Moore, or Mealy | ε‑NFA, DFA, Moore, or Mealy |
+| Method | Compact project construction for a recognized final-symbol pattern; otherwise Pyformlang `PythonRegex` to ε‑NFA; project subset construction and completion for DFA/Moore/Mealy output | PyFoma `FST.re`, then project subset construction and completion | Project's Thompson ε‑NFA, then project subset construction and completion |
 
-Examples: `(a|b)*abb` (Python‑style) and `(a+b)*abb` (formal) both give the language of strings over {a, b} ending in `abb`. The Python-style converter uses Pyformlang's `PythonRegex` implementation, including bounded repetitions. Anchors, backreferences, and lookaround are not supported. Limits: 512 characters, 512 states, 2,048 transitions.
+Examples: `(a|b)*abb` (Pyformlang‑style or PyFoma) and `(a+b)*abb` (formal) all give the language of strings over {a, b} ending in `abb`. Pyformlang-style uses `PythonRegex`, including bounded repetitions. PyFoma's `.` wildcard, transducer input:output arcs, and non-zero weights are not supported by this unweighted converter. Anchors, backreferences, and lookaround are not supported in Pyformlang-style syntax. Limits: 512 characters, 512 states, 2,048 transitions.
 
 If the converter here ever misbehaves, [CyberZHG's nfa2dfa](https://cyberzhg.github.io/toolbox/nfa2dfa) is a good alternative to compare against.
 
 ## Automaton / Type 3 grammar → regex
 
-In the automaton properties panel, **Show regular CFG** displays the equivalent right-linear Type 3 grammar. **Show Python-style regex** and **Show formal-theory regex** convert that same grammar to a regular expression using Kleene's state-elimination construction. Python-style notation uses `|` for union; formal-theory notation uses `+` and `ε`. Each input symbol must be one character; the conversion supports at most 48 states to keep expressions manageable.
+In the automaton properties panel, **Show regular CFG** displays the equivalent right-linear Type 3 grammar. **Show Pyformlang-style regex** and **Show formal-theory regex** convert that same grammar to a regular expression using Kleene's state-elimination construction. Pyformlang-style notation uses `|` for union; formal-theory notation uses `+` and `ε`. Each input symbol must be one character; the conversion supports at most 48 states to keep expressions manageable.
 
 ---
 
@@ -272,7 +274,7 @@ Standalone LaTeX exports use XeLaTeX or LuaLaTeX with `fontspec` and `unicode-ma
 ## Known limitations
 
 - The formal‑syntax converter is marked **experimental**.
-- In Python‑style mode `\d` and the literal letter `d` get the same edge label, so a pattern that mixes them draws an ambiguous diagram.
+- In Pyformlang‑style mode `\d` and the literal letter `d` get the same edge label, so a pattern that mixes them draws an ambiguous diagram.
 - The LaTeX page size and margin fixes were measured with pdfTeX 1.40.22; another TeX distribution could differ by a hundredth of a point.
 - Lean verification is limited to 256‑state ε‑NFAs and 128‑state DFAs.
 
@@ -284,13 +286,13 @@ Standalone LaTeX exports use XeLaTeX or LuaLaTeX with `fontspec` and `unicode-ma
 fsm/
 ├── server.py                 # serves www/ and the API (regex conversion, Lean checks)
 ├── build.py                  # concatenates src/**/*.js into www/fsm.js (no deps)
-├── automata_integration.py   # regex -> automaton (Pyformlang + formal syntax), DFA completion
+├── automata_integration.py   # regex -> automaton (Pyformlang, PyFoma + formal syntax), DFA completion
 ├── classic_regex.py          # formal regex parser (every character a symbol)
 ├── thompson_port.py          # Thompson epsilon-NFA, mirrors the Lean implementation
 ├── lean_integration.py       # "Check with Lean": invariants of the drawn model
 ├── lean_regex_check.py       # "Verify with Lean": Python vs Lean regex construction
 ├── measure_margins.py        # margin measurement for exported PDFs
-├── requirements.txt          # Pyformlang for Python-style regex conversion
+├── requirements.txt          # Pyformlang and PyFoma for regex conversion
 ├── requirements-lean.txt     # optional: PyPantograph
 ├── requirements-optional.txt # optional integrations and Tylax setup notes
 ├── NOTICE.md                 # third-party licenses and attributions
@@ -323,6 +325,7 @@ fsm_theme     = "system" | "light" | "dark"
 - Multi‑FSM workspaces, undo/redo, theming, refreshed UI: [Moeein Aali](https://github.com/MoeeinAali)
 - The automaton property checklist and conversion workflow were informed by [Automata Studio](https://github.com/ReyEscarlata0/automata-studio) (MIT‑licensed); this project uses its own implementation.
 - Lean checking uses [PyPantograph](https://github.com/stanford-centaur/PyPantograph) from Stanford Centaur (Apache‑2.0).
-- Python-style regex conversion uses [Pyformlang](https://github.com/Aunsiels/pyformlang)'s `PythonRegex` parser and automaton constructors (MIT).
+- Pyformlang-style regex conversion uses [Pyformlang](https://github.com/Aunsiels/pyformlang)'s `PythonRegex` parser and automaton constructors (MIT).
+- PyFoma regex conversion uses [PyFoma](https://github.com/mhulden/pyfoma)'s `FST.re` compiler (Apache-2.0); single-tape acceptors are converted to NFA, DFA, Moore, or Mealy machines. Pyformlang exports use its finite-automaton and FST APIs (MIT).
 - [CyberZHG's toolbox](https://cyberzhg.github.io/toolbox/) was used only as an external reference for expected automata; no code from it is used.
-- Constructions: Pyformlang `PythonRegex` for Python-style regex, Thompson (1968) for the formal syntax.
+- Constructions: Pyformlang `PythonRegex` for Pyformlang-style regex, Thompson (1968) for the formal syntax.

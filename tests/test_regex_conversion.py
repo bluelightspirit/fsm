@@ -1,11 +1,12 @@
-"""Regex -> automaton conversion: language correctness, structure and error handling.
-Standard library only. Run:  python3 -m unittest discover -s tests -v"""
+"""Regex -> automaton conversion: language correctness, structure and error handling."""
 import itertools
 import re
 import unittest
+from unittest.mock import patch
 
 from tests.helpers import EPSILON, accepts
 from automata_integration import regex_to_automaton
+from pyfoma import FST, State
 
 
 def build(regex, mode, syntax):
@@ -147,6 +148,80 @@ class ErrorsAndValidation(unittest.TestCase):
                         {"regex": "a" * 600, "mode": "nfa", "syntax": "theory"}):
             with self.assertRaises(ValueError, msg=str(payload)[:60]):
                 regex_to_automaton(payload)
+
+
+class AgreesBetweenRegexBackends(unittest.TestCase):
+    CASES = [("(a|b)*abb", "ab"), ("a(b|c)*", "abc")]
+
+    def test_pyfoma_and_pyformlang_style_accept_the_same_words(self):
+        for pattern, alphabet in self.CASES:
+            for mode in ("nfa", "dfa"):
+                pyformlang_auto = build(pattern, mode, "python")
+                pyfoma_auto = build(pattern, mode, "pyfoma")
+                for length in range(0, 6):
+                    for letters in itertools.product(alphabet, repeat=length):
+                        word = "".join(letters)
+                        self.assertEqual(
+                            accepts(pyformlang_auto, word),
+                            accepts(pyfoma_auto, word),
+                            f"{pattern!r} {mode} backends disagree on {word!r}",
+                        )
+
+
+class PyFomaRegex(unittest.TestCase):
+    @staticmethod
+    def output_accepts(automaton, word):
+        state = automaton["starts"][0]
+        if automaton["type"] == "moore":
+            outputs = {node["id"]: node["name"].rsplit("/", 1)[1].strip() for node in automaton["nodes"]}
+            for symbol in word:
+                edge = next(edge for edge in automaton["edges"] if edge["from"] == state and edge["symbol"] == symbol)
+                state = edge["to"]
+            return outputs[state] == "accept"
+
+        output = "reject"
+        for symbol in word:
+            edge = next(edge for edge in automaton["edges"] if edge["from"] == state and edge["symbol"].split("/", 1)[0] == symbol)
+            state = edge["to"]
+            output = edge["symbol"].split("/", 1)[1]
+        return output == "accept"
+
+    def test_pyfoma_supports_all_output_modes_for_abb_language(self):
+        for mode in ("nfa", "dfa", "moore", "mealy"):
+            auto = build("(a|b)*abb", mode, "pyfoma")
+            for word in ACCEPT_ABB:
+                accepted = self.output_accepts(auto, word) if mode in ("moore", "mealy") else accepts(auto, word)
+                self.assertTrue(accepted, f"{mode} should accept {word!r}")
+            for word in REJECT_ABB:
+                accepted = self.output_accepts(auto, word) if mode in ("moore", "mealy") else accepts(auto, word)
+                self.assertFalse(accepted, f"{mode} should reject {word!r}")
+            self.assertEqual(auto["alphabet"], ["a", "b"])
+            self.assertEqual(auto["type"], mode)
+
+    def test_pyfoma_rejects_transducer_regex_arcs(self):
+        with self.assertRaisesRegex(ValueError, "single-tape acceptor"):
+            build("a:b", "mealy", "pyfoma")
+
+    def test_pyfoma_wildcard_requires_an_explicit_alphabet(self):
+        with self.assertRaisesRegex(ValueError, "explicit finite alphabet"):
+            build(".", "mealy", "pyfoma")
+
+    def test_pyfoma_rejects_weights_not_representable_in_output_models(self):
+        weighted_arc = FST()
+        target = State()
+        weighted_arc.initialstate.add_transition(target, ("a",), 1.0)
+        weighted_arc.states.add(target)
+        weighted_arc.finalstates.add(target)
+        with patch("pyfoma.FST.re", return_value=weighted_arc):
+            with self.assertRaisesRegex(ValueError, "non-zero transition weights"):
+                build("a", "dfa", "pyfoma")
+
+        weighted_final = FST()
+        weighted_final.initialstate.finalweight = 1.0
+        weighted_final.finalstates.add(weighted_final.initialstate)
+        with patch("pyfoma.FST.re", return_value=weighted_final):
+            with self.assertRaisesRegex(ValueError, "non-zero final weights"):
+                build("a", "nfa", "pyfoma")
 
 
 if __name__ == "__main__":

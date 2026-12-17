@@ -240,6 +240,25 @@ function refreshAutomataPanel(force) {
   }
   var alpha = automataAlphabet(model);
   var report = automataAnalyze(model, mode, alpha);
+  var exportableType = ["nfa", "dfa", "moore", "mealy"].indexOf(mode) >= 0;
+  var pyfomaWeightSetting = document.getElementById("pyfoma-weight-setting");
+  if (pyfomaWeightSetting) pyfomaWeightSetting.hidden = !exportableType;
+  var pyfomaFormatButton = document.getElementById("btn-pyfoma");
+  if (pyfomaFormatButton) {
+    pyfomaFormatButton.hidden = !exportableType;
+    pyfomaFormatButton.disabled = !report.valid;
+    pyfomaFormatButton.title = report.valid
+      ? "Export this validated " + mode.toUpperCase() + " as PyFoma Python source."
+      : "Fix the listed machine property errors before exporting.";
+  }
+  var pyformlangFormatButton = document.getElementById("btn-pyformlang");
+  if (pyformlangFormatButton) {
+    pyformlangFormatButton.hidden = !exportableType;
+    pyformlangFormatButton.disabled = !report.valid;
+    pyformlangFormatButton.title = report.valid
+      ? "Export this validated " + mode.toUpperCase() + " as Pyformlang Python source."
+      : "Fix the listed machine property errors before exporting.";
+  }
   var summary = document.getElementById("automata-summary"), results = document.getElementById("automata-results");
   summary.textContent = model.nodes.length + " states · " + model.edges.filter(function (edge) { return !!edge.symbol; }).length + " transitions · " + alpha.length + " symbols";
   while (results.firstChild) results.removeChild(results.firstChild);
@@ -659,8 +678,8 @@ function ensureRegexSyntaxSelect() {
   if (!modeSelect) return null;
   var select = document.createElement("select");
   select.id = "automata-regex-syntax";
-  select.title = "Python-style (default): familiar regex sugar such as \\d, [a-z], ?. Formal (theory, experimental): textbook regex - every character is its own symbol, + or | is union, * is star, 'epsilon' or $ is the empty string.";
-  [["python", "Python-style regex"], ["theory", "Formal (theory) regex (experimental)"]].forEach(function (pair) {
+  select.title = "Choose Pyformlang-style, PyFoma-style, or formal-theory regex syntax. Each syntax supports ε-NFA, DFA, Moore, and Mealy output.";
+  [["python", "Pyformlang-style regex"], ["pyfoma", "PyFoma-style regex"], ["theory", "Formal (theory) regex (experimental)"]].forEach(function (pair) {
     var opt = document.createElement("option");
     opt.value = pair[0]; opt.textContent = pair[1];
     select.appendChild(opt);
@@ -739,12 +758,12 @@ function automataGenerateRegex() {
   var expression = input.value.trim();
   if (!expression) { automataStatusMessage = "Enter a regular expression first."; refreshAutomataPanel(true); return; }
   button.disabled = true;
-  var engineLabel = syntax === "theory" ? "the experimental formal-theory engine" : "the Python-style engine";
+  var engineLabel = syntax === "theory" ? "the experimental formal-theory engine" : syntax === "pyfoma" ? "the PyFoma-style regex engine" : "the Pyformlang-style engine";
   automataStatusMessage = "Generating an automaton with " + engineLabel + "…"; refreshAutomataPanel(true);
   fetch("/api/automata/regex", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ regex: expression, mode: mode, syntax: syntax }) })
     .then(function (response) { return response.json().then(function (body) { if (!response.ok) throw new Error(body.error || "Regex conversion failed"); return body.automaton; }); })
     .then(function (generated) {
-      var tag = generated.experimental ? " [experimental formal-theory]" : " [python-style]";
+      var tag = generated.experimental ? " [experimental formal-theory]" : syntax === "pyfoma" ? " [PyFoma]" : " [Pyformlang-style]";
       automataCreateWorkspace("From regex: " + expression + tag, generated, generated.alphabet);
       if (generated.type === "mealy" && generated.emptyWordAccepted) {
         automataStatusMessage = "Created the Mealy machine, but it cannot represent acceptance of the empty word because it emits no output before input.";
@@ -967,7 +986,7 @@ function automataShowRegex(syntax) {
     automataStatusMessage = "The equivalent regex exceeded 20,000 characters; simplify the FSM and try again.";
     refreshAutomataPanel(true); return;
   }
-  output.textContent = (syntax === "theory" ? "Formal theory regex: " : "Python-style regex: ") + expression;
+  output.textContent = (syntax === "theory" ? "Formal theory regex: " : "Pyformlang-style regex: ") + expression;
   output.hidden = false;
   automataStatusMessage = "Converted the equivalent right-linear grammar to a regular expression by state elimination.";
   refreshAutomataPanel(true);

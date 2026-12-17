@@ -9,7 +9,7 @@ def sources():
 def build():
 	path = './www/fsm.js'
 	data = '\n'.join(open(file, 'r', encoding='utf-8').read() for file in sources())
-	with open(path, 'w', encoding='utf-8') as f:
+	with open(path, 'w', encoding='utf-8', newline='\n') as f:
 		f.write(data)
 	print('built %s (%u bytes)' % (path, len(data)))
 

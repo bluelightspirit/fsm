@@ -16,7 +16,8 @@ not legal advice.
 | Component | License | How it is used |
 |---|---|---|
 | **PyPantograph** (Stanford Centaur) | Apache-2.0 | Powers the "Check with Lean" and "Verify with Lean" buttons. `requirements-lean.txt` installs it from GitHub at tag `v0.3.15`; `lean_integration.py` and `lean_regex_check.py` call its Python API (`pantograph.Server`). No PyPantograph code is copied into this repository. |
-| **Pyformlang** | MIT | `requirements.txt` installs it; `automata_integration.py` uses `PythonRegex` to parse Python-style regular expressions and create ε-NFAs / DFAs. No Pyformlang code is copied into this repository. |
+| **Pyformlang** | MIT | `requirements.txt` installs it; `automata_integration.py` uses `PythonRegex` for Pyformlang-style regexes, and generated export scripts use its finite-automaton and FST APIs. No Pyformlang code is copied into this repository. |
+| **PyFoma** | Apache-2.0 | `requirements.txt` installs it; `automata_integration.py` uses `FST.re` for the PyFoma-style regex syntax. Generated scripts use its public `FST` and `State` APIs. No PyFoma code is copied into this repository. |
 | **Lean 4** | Apache-2.0 | Installed by you through [elan](https://github.com/leanprover/elan); PyPantograph runs it. The Lean source this project sends for checking (embedded in `lean_regex_check.py`) was written for this project. |
 
 PyPantograph and Lean are not redistributed here, so their license texts and NOTICE files are not shipped with this

@@ -360,6 +360,38 @@
         font-size: 12px;
         margin-right: 6px;
       }
+      .export-area {
+        margin: 0 0 12px;
+        padding: 10px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+      .export-formats {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .export-formats strong {
+        color: var(--text-muted);
+        font-size: 12px;
+        margin-right: 4px;
+      }
+      .export-formats button {
+        background: var(--surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 7px;
+        padding: 6px 12px;
+        font: inherit;
+        font-size: 13px;
+        color: var(--text);
+        cursor: pointer;
+      }
+      .export-formats button:hover {
+        background: var(--hover-bg);
+        border-color: var(--border-strong);
+      }
       .toolbar .current-name {
         color: var(--text-subtle);
         font-size: 13px;
@@ -606,12 +638,6 @@
           <span class="current-name" id="current-fsm-name"></span>
           <span class="spacer"></span>
           <button id="btn-theme" title="Theme">◐ Auto</button>
-          <span class="sep"></span>
-          <span class="label">Export:</span>
-          <button id="btn-png">PNG</button>
-          <button id="btn-svg">SVG</button>
-          <button id="btn-latex">LaTeX</button>
-          <button id="btn-typst">Typst</button>
         </div>
 
         <div class="canvas-wrap">
@@ -622,6 +648,19 @@
             >
           </canvas>
         </div>
+
+        <section class="export-area" aria-label="Export">
+          <div class="export-formats" id="export-formats">
+            <strong>Export:</strong>
+            <button id="btn-png">PNG</button>
+            <button id="btn-svg">SVG</button>
+            <button id="btn-latex">LaTeX</button>
+            <button id="btn-typst">Typst</button>
+            <button id="btn-pyfoma" hidden>PyFoma</button>
+            <button id="btn-pyformlang" hidden>Pyformlang</button>
+            <label id="pyfoma-weight-setting" hidden title="By default, PyFoma uses zero weights implicitly. Check this to write explicit 0.0 weights in the generated Python source."><input id="pyfoma-include-weights" type="checkbox" /> Explicit 0.0 weights</label>
+          </div>
+        </section>
 
         <div class="help">
           <h3>How to use</h3>
@@ -637,7 +676,7 @@
               <li><b>Clear selection:</b> press Escape</li>
             </ul>
             <ul>
-              <li><b>Create a new FSM from a regex:</b> in <i>Automaton properties</i>, enter a Python-style regex under <i>Regex → automaton</i>, choose ε-NFA or DFA, then select <i>Create as new FSM</i>. See <a href="https://cs.lmu.edu/~ray/notes/regex/" target="_blank" rel="noopener">regular expression notes</a> for syntax.</li>
+              <li><b>Create a new FSM from a regex:</b> in <i>Machine properties</i>, enter a regex under <i>Regex → automaton</i>, choose the syntax and output mode, then select <i>Create as new FSM</i>. All three syntax choices support ε-NFA, DFA, Moore, and Mealy output. See <a href="https://cs.lmu.edu/~ray/notes/regex/" target="_blank" rel="noopener">regular expression notes</a> for general syntax.</li>
               <li><b>Alternative regex converter:</b> <a href="https://cyberzhg.github.io/toolbox/nfa2dfa" target="_blank" rel="noopener">CyberZHG's nfa2dfa</a> is a useful alternative if you run into issues with the regex converter here</li>
               <li><b>Make accept state:</b> double-click an existing state</li>
               <li><b>Rename:</b> click a state or arrow and type, or use the list below the canvas</li>
@@ -647,7 +686,7 @@
                 <b>Delete something:</b> select it, press <kbd>Delete</kbd> or
                 <kbd>Cmd/Ctrl</kbd>+<kbd>⌫</kbd>
               </li>
-              <li><b>Python-style regex docs:</b> <a href="https://pyformlang.readthedocs.io/en/latest/usage.html" target="_blank" rel="noopener">Pyformlang usage guide</a></li>
+              <li><b>Pyformlang-style regex docs:</b> <a href="https://pyformlang.readthedocs.io/en/latest/usage.html" target="_blank" rel="noopener">Pyformlang usage guide</a></li>
               <li>
                 <b>Undo / Redo:</b> <kbd>Cmd/Ctrl</kbd>+<kbd>Z</kbd> ·
                 <kbd>Shift</kbd>+<kbd>Cmd/Ctrl</kbd>+<kbd>Z</kbd>
@@ -664,6 +703,7 @@
               <li><b>Transition labels:</b> DFA/NFA arrows use input symbols such as <code>a</code> or <code>0</code>. For an NFA ε transition, use <code>\epsilon</code> in LaTeX mode or <code>$epsilon$</code> in Typst mode.</li>
               <li><b>LaTeX labels:</b> Examples include <code>q_0</code>, <code>\epsilon</code>, <code>\alpha</code>, and <code>\Sigma</code>. Subscripts can be chained as <code>s_1_2</code> or grouped as <code>s_{12}</code>; use <code>\_</code> for a literal underscore.</li>
               <li><b>Typst labels:</b> Put math in dollar signs, for example <code>$q_0$</code>, <code>$epsilon$</code>, or <code>$alpha$</code>. Plain labels such as <code>a</code> work in either mode.</li>
+              <li><b>PyFoma and Pyformlang exports:</b> Export NFA, DFA, Moore, or Mealy machines as Python source using either library. Both Python exports include an importable diagram snapshot comment that preserves each label's LaTeX or Typst mode; importing reads that comment only and does not execute Python code. PyFoma export follows the reference designer's Python API style; explicit zero weights are optional. The regex converter accepts unweighted PyFoma acceptors, not weighted regexes or transducer regexes. Pyformlang export uses its finite-automaton classes for NFA/DFA and unweighted FST class for Moore/Mealy. PyFoma uses general FSTs rather than separate Moore/Mealy classes: Mealy outputs go on input/output arcs; Moore outputs are emitted on state entry, with an ε-input arc for the initial output. See the <a href="https://mhulden.github.io/pyfoma/get_started.html" target="_blank" rel="noopener">PyFoma Getting Started guide</a>, <a href="https://mhulden.github.io/pyfoma/" target="_blank" rel="noopener">PyFoma documentation</a>, and the <a href="https://verbs.colorado.edu/~mahu0110/fsmdesign/" target="_blank" rel="noopener">visual designer's PyFoma export</a>. This app uses <code>a/accept</code> for Mealy labels; the linked designer's colon syntax (<code>a:output</code>) is its own format. PyFoma is installed by <code>python -m pip install -r requirements.txt</code>.</li>
               <li><b>Cheat sheets:</b> <a href="https://wch.github.io/latexsheet/" target="_blank" rel="noopener">LaTeX</a> &middot; <a href="https://github.com/mewmew/typst-cheat-sheet" target="_blank" rel="noopener">Typst #1</a> &middot; <a href="https://github.com/christopherkenny/skills/tree/main/skills/latex-to-typst/references" target="_blank" rel="noopener">Typst #2</a> &middot; <a href="https://qwinsi.github.io/tex2typst-webapp/cheat-sheet.html" target="_blank" rel="noopener">LaTeX and Typst</a></li>
               <li><b>Unicode references:</b> <a href="https://github.com/latex3/unicode-math/blob/main/unicode-math-table.tex" target="_blank" rel="noopener">Unicode to LaTeX</a> &middot; <a href="https://github.com/leanprover/vscode-lean4/blob/master/lean4-unicode-input/src/abbreviations.json" target="_blank" rel="noopener">Lean 4 abbreviations</a> &middot; <a href="https://typst.app/docs/reference/symbols/sym/" target="_blank" rel="noopener">Typst symbols</a> (major LaTeX, Typst, and Unicode symbols).</li>
               <li><b>Unicode support:</b> Lean 4 and Typst support Unicode natively. pdfLaTeX does not natively provide equivalent Unicode/OpenType math support; use XeLaTeX or LuaLaTeX with <code>unicode-math</code>. An OpenType math font must contain the requested glyph. Standalone exports use this path by default.</li>
@@ -680,7 +720,7 @@
 
         <div class="help">
           <h3>Automaton types</h3>
-          <p class="automata-overview"><b>Acceptors and transducers:</b> FSAs accept or reject input strings. FSTs also produce outputs, describing relations between inputs and outputs. Choose the machine type in <i>Automaton properties</i>.</p>
+          <p class="automata-overview"><b>Acceptors and transducers:</b> FSAs accept or reject input strings. FSTs also produce outputs, describing relations between inputs and outputs. Choose the machine type in <i>Machine properties</i>.</p>
           <div class="automata-type-grid">
             <div class="automata-type-card"><b>DFA</b><p>Each state has one next state for each input symbol. No ε transitions; double-ring states accept.</p></div>
             <div class="automata-type-card"><b>NFA</b><p>An input can lead to zero, one, or several next states. ε transitions are allowed; any accepting path accepts.</p></div>
@@ -688,12 +728,12 @@
             <div class="automata-type-card"><b>Mealy</b><p>Outputs belong to transitions: <code>a/accept</code>, <code>b/reject</code>. Separate alternatives with commas.</p></div>
           </div>
           <p><b>Output and acceptance:</b> For Moore/Mealy machines, the exact lowercase output <code>accept</code> marks acceptance; double-ring markers do not determine acceptance.</p>
-          <p><b>References:</b> <a href="https://dsacl3-2019.github.io/slides/fst.pdf#page=28" target="_blank" rel="noopener">FSA vs. FST (slide 28)</a> · <a href="https://jn.inf.ethz.ch/education/script/chapter3.pdf" target="_blank" rel="noopener">DFA, NFA, and ε transitions (ETH Zürich)</a> · <a href="https://computationstructures.org/notes/fsms/notes.html" target="_blank" rel="noopener">Moore and Mealy machines (Computation Structures)</a></p>
+          <p><b>References:</b> <a href="https://dsacl3-2019.github.io/slides/fst.pdf#page=28" target="_blank" rel="noopener">FSA vs. FST (slide 28)</a> · <a href="https://jn.inf.ethz.ch/education/script/chapter3.pdf" target="_blank" rel="noopener">DFA, NFA, and ε transitions (ETH Zürich)</a> · <a href="https://computationstructures.org/notes/fsms/notes.html" target="_blank" rel="noopener">Moore and Mealy machines (Computation Structures)</a> · <a href="https://mhulden.github.io/pyfoma/get_started.html" target="_blank" rel="noopener">PyFoma Getting Started</a> · <a href="https://verbs.colorado.edu/~mahu0110/fsmdesign/" target="_blank" rel="noopener">PyFoma visual designer format</a></p>
         </div>
       </section>
 
-      <aside class="analysis-sidebar" id="automata-panel" aria-label="Automaton properties and validation">
-        <h2>Automaton properties</h2>
+      <aside class="analysis-sidebar" id="automata-panel" aria-label="Machine properties and validation">
+        <h2>Machine properties</h2>
         <div class="analysis-controls">
           <label>Machine type
             <select id="automata-type"><option value="dfa">DFA</option><option value="nfa">NFA (ε allowed)</option><option value="moore">Moore machine</option><option value="mealy">Mealy machine</option></select>
@@ -709,14 +749,14 @@
         <hr class="analysis-separator" />
         <h3>Regex → automaton</h3>
         <div class="analysis-controls">
-          <label>Regular expression (Python-style)
+          <label>Regular expression
             <input id="automata-regex" type="text" placeholder="(a|b)*abb" autocomplete="off" />
           </label>
           <label>Generate
             <select id="automata-regex-mode"><option value="nfa">ε-NFA</option><option value="dfa">DFA</option><option value="moore">Moore machine</option><option value="mealy">Mealy machine</option></select>
           </label>
           <div class="analysis-actions"><button id="automata-regex-create" type="button">Create as new FSM</button></div>
-          <div class="analysis-muted">Uses Pyformlang's PythonRegex syntax (for example, <code>|</code> for union, <code>*</code> for zero or more, <code>+</code> for one or more, plus Python-style character classes and bounded repetitions). Expressions describe whole strings; <code>^</code>/<code>$</code> anchors are not supported (<code>^</code> is a literal symbol). For strings beginning with <code>dog</code> and followed only by lowercase letters, use <code>dog[a-z]*</code>. Avoid <code>dog.*</code> for DFA output: dot expands to all printable characters and can exceed the 2,048-transition limit. In formal theory, expand the alphabet explicitly, e.g. <code>dog(a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r+s+t+u+v+w+x+y+z)*</code>; <code>Σ</code> is notation, not a special token in the parser. Moore/Mealy outputs are <code>accept</code> or <code>reject</code> based on the DFA state after each input. Lean checks Moore/Mealy output labels and transition tables directly.</div>
+          <div class="analysis-muted">Choose syntax with the selector beside Generate. Pyformlang-style syntax uses Pyformlang's <code>PythonRegex</code> (including <code>|</code>, <code>*</code>, <code>+</code>, character classes, and bounded repetitions). Expressions describe whole strings; <code>^</code>/<code>$</code> anchors are not supported (<code>^</code> is a literal symbol). For strings beginning with <code>dog</code> and followed only by lowercase letters, use <code>dog[a-z]*</code>. Avoid <code>dog.*</code> for DFA output: dot expands to all printable characters and can exceed the 2,048-transition limit. Formal theory uses <code>+</code> or <code>|</code> for union, with every character as its own symbol; expand the alphabet explicitly, e.g. <code>dog(a+b+c+d+e+f+g+h+i+j+k+l+m+n+o+p+q+r+s+t+u+v+w+x+y+z)*</code>. <code>Σ</code> is not a special token. PyFoma-style syntax compiles single-tape acceptors; transducer regex arcs and PyFoma's <code>.</code> wildcard are unavailable because this converter has no explicit finite alphabet. Moore/Mealy outputs are <code>accept</code> or <code>reject</code> based on the DFA state after each input. Lean checks formal-syntax NFA/DFA output and Moore/Mealy labels and transitions.</div>
         </div>
         <hr class="analysis-separator" />
         <h3>Convert</h3>
@@ -732,8 +772,8 @@
         <div class="analysis-actions"><button id="automata-to-grammar" type="button">Show regular CFG</button></div>
         <div class="analysis-muted">Creates an equivalent right-linear grammar (a regular subset of CFGs) from the current FSM.</div>
         <pre class="analysis-grammar" id="automata-grammar" hidden></pre>
-        <div class="analysis-actions"><button id="automata-to-regex-python" type="button">Show Python-style regex</button><button id="automata-to-regex-theory" type="button">Show formal-theory regex</button></div>
-        <div class="analysis-muted">Converts the accepted input language using state elimination. Python-style uses <code>|</code> for union; formal-theory uses <code>+</code> and <code>epsilon</code>. For Mealy machines, the final transition output <code>accept</code> determines acceptance.</div>
+        <div class="analysis-actions"><button id="automata-to-regex-python" type="button">Show Pyformlang-style regex</button><button id="automata-to-regex-theory" type="button">Show formal-theory regex</button></div>
+        <div class="analysis-muted">Converts the accepted input language using state elimination. Pyformlang-style uses <code>|</code> for union; formal-theory uses <code>+</code> and <code>epsilon</code>. For Mealy machines, the final transition output <code>accept</code> determines acceptance.</div>
         <hr class="analysis-separator" />
         <div class="analysis-muted">Lean checks the current machine directly, independently of Python validation. It checks complete, deterministic transition tables for DFAs, Moore machines, and Mealy machines; it also checks that every Moore state or Mealy transition has an output label. It checks start states and transition endpoints for all machine types. This is a structural check, not a proof that a generated machine recognizes the source regex. Install optional Lean support with <code>python -m pip install -r requirements-lean.txt</code>. CFG → PDA is the general direction; arbitrary CFGs cannot be converted to finite automata.</div>
       </aside>
