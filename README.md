@@ -14,6 +14,8 @@ The backend validators of FSTs/FSMs are somewhat screwed up. Validate with Lean 
 
 Pyformlang Regex to DFA/NFA/Mealy/Moore has issues also - it creates too many states vs [PyFoma](https://fomafst.github.io/pyfomajs/) or [CyberZHG](https://cyberzhg.github.io/toolbox/nfa2dfa). PyFoma regex on localhost doesn't even work yet.
 
+Epsilon NFA isn't exactly what is always generated... it's often NFA. Epsilon-NFA naming on the right side is misleading... https://cstaleem.com/epsilon-nfa-%E2%88%88-nfa
+
 ## Random alternatives researched for FSM designers
 
 https://abpaudel.com/fsm-designer/ is close since it covers width and height in pixels as boundaries for the FSM but does not support multiple pages or seem to be an easy copy and paste solution straight into LaTeX while respecting margins correctly... And I don't bother with exporting with JSON like https://github.com/yalue/fsm_designer does and just use internal comments in Typst or LaTeX instead since there is probably a sizable amount of people who would rather avoid JSON at all costs. 
