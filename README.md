@@ -96,6 +96,36 @@ https://cseweb.ucsd.edu/classes/sp13/cse105-b/LecFST.pdf says NFSTs exist! You d
 
 I don't have all the time in the world. Feel free to make a PR if you want. Page 77 talks about a nondeterminstic Mealy machine at https://www.cs.utexas.edu/~ear/cs341/automatabook/AutomataTheoryBook.pdf (go to page 91 in PDF viewer). There's probably a nondeterminstic Moore machine too. There's Markov model as a NDFSM at page 79 (page 93 in PDF viewer) there too, and HMM at page 83 (page 97 in PDF viewer) as another NFST.
 
+## why not use Lark or NLTK?
+
+These appear to be type 2 grammar-oriented more with CFGs than type 3 grammar-oriented. This project is focused on type 3 grammars (regular grammars). Type 2 would either deserve it's own tab at the top like a page of this project, or be in a completely different project. CFG/PDA/other type 2 stuff would be in scope for that. You can visualize PDAs similar to DFA/NFA/mealy machines/moore machines, so it isn't out of the question. After that would be type 1 then type 0. Pyformlang appears to support indexed grammars too which appear to look like https://www.semanticscholar.org/paper/From-indexed-grammars-to-generating-functions-Adams-Freden/db25020d72ce0f6133550143f3b719886bf23492 apparently that can be displayed visually? Either way, indexed grammars are type 2/1 mixed apparently according to Gemini.
+
+## jflap or vaucanson or openfst?
+
+go to page 2 of https://pure.mpg.de/rest/items/item_3286205/component/file_3493432/content#:~:text=Then%2C%20it%20is%20possible%20to%20turn%20a,and%20the%20Kleene%20star%20of%20an%20automaton - pyformlang was evaluated against these 5 years ago or so. openfst/jflap/vaucanson may have forks that are better now such as https://github.com/automatarium/automatarium for JFLAP or https://github.com/kylebgorman/pynini for OpenFST, but vaucanson's website at https://www.lre.epita.fr/~adl/dl/adl/demaille.13.ciaa.pdf linking to http://vaucanson-project.org/ does not load.
+
+i may test pynini for openfst since it's python-based. jflap i don't see much of a point as the news of https://www.jflap.org/ don't say any significant changes since 2021 - just that a book was made in 2023? thus i assume jflap can't compute the intersection of CFG and regex. Automatarium at https://github.com/automatarium/automatarium/wiki/Guide%3A-Creating-a-Finite-Automaton seems to be FSA rather than FST based. Page 9 in the PDF itself (figure 2) of the technical report at https://github.com/automatarium/automatarium/wiki makes it seem like it can test if automata is valid, alongside page 17 of the PDF itself (figure 12), but i don't see any significant features in the paper i'd want to implement. 
+
+authentication for example - maybe at some point i'd want some wrapper around LLMs to read natural language variant of regular languages such as L={w | w contains 001}, but https://github.com/whitemech/LTLf2DFA or https://github.com/realChrisHahn2/nl2spec may be closer to solving that problem. maybe at some point i can also add an export all option of all FSMs generated and multi-select for deleting as the left side isn't very HCI friendly as it is currently. setting up authentication i'd rather use SQLPage to store data alongside azure/gcp/aws authentication methods or something, but even then, i don't see much of a point for this type of project to make accounts for. yes other companies could in theory just use a dockerfile then host it on the local network then everyone can have their own FSMs, but i would rather prioritize trying to visualize type 3/2/1/0 and verify them in paper sizes and presentation sizes using whatever open source software there is out there alongside LLMs, myself to verify and test code alongside code myself sometimes.
+
+i have no idea why online i can't find mainstream paper-size or presentation-sized type 3/2/1/0 designers, sooo here's me trying to do that.
+
+multi-select is theoretically found at https://github.com/Cjumamil/fsm/commits/master but I haven't tested that yet. Also that's of objects within the FSM designer, not necessarily managing the FSMs on the left side to mass-delete with ctrl+click or something. This isn't out of scope though to use, it seems useful.
+
+## ConTeXt export? Dot file export (Graphviz)? Pynini export? Pandoc export? Jupyter export? PowerPoint export? Word export?
+
+Honestly, it seems like it'd be me going down a rabbit hole to try to support all of these manually, even though PNGs are an actual option. Also, PowerPoint export is available through Typst's touying library. It seems absolutely painful for me to try to brute force PowerPoint support myself. Canva and Google Slides can import PPTX. Going the native pathway for those seem not worth my time. 
+
+Pandoc may have export options to ConTeXt, Typst, Word, and LaTeX, but I am much more focused on Typst/LaTeX currently. ConTeXt/Word/Pandoc may be in scope later as they are widely used also. Jupyter is out of scope IMO since PNGs/SVGs can cover that, and Jupyter notebook files aren't exactly paper-sized. There are other editors out there that don't care about canvas sizes such as PyFoma.js at https://fomafst.github.io/pyfomajs/ as much.
+
+## Custom canvas sizes?
+
+https://github.com/fauzikliman/fsm to https://fauzikliman.github.io/fsm/ has these. The issue with this is trying to go vertical versus horizontal when there's more than 1 page or slide. This is out of scope for now as there's tons of edge cases such as trying to set up 20,000x20,000 pixel canvases or something.
+
+## Presentation size export?
+
+This is in scope. It'd be left-to-right oriented rather than up-to-down like papers are. 4:3, 16:9, and A4/US Letter flipped to be horizontal are planned. 
+
 ## What about Büchi Automata?
 
 Infinite automata is welcome as another PR too. Info can be read at page 88 (page 102) of https://www.cs.utexas.edu/~ear/cs341/automatabook/AutomataTheoryBook.pdf
