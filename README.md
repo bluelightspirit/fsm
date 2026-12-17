@@ -10,7 +10,7 @@ The purpose of making this is because in a generic Brave search, I didn't find a
 
 ## Major notes
 
-The backend validators of FSTs/FSMs are somewhat screwed up. Validate with Lean and Verify are not guaranteed to be correct yet at this point in time.
+The backend validators of FSTs/FSMs are somewhat screwed up. `Check with Lean` and `Validate` are not guaranteed to be correct yet at this point in time.
 
 Pyformlang Regex to DFA/NFA/Mealy/Moore has issues also - it creates too many states vs [PyFoma](https://fomafst.github.io/pyfomajs/) or [CyberZHG](https://cyberzhg.github.io/toolbox/nfa2dfa). PyFoma regex on localhost doesn't even work yet.
 
