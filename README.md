@@ -21,6 +21,8 @@ Pyformlang Regex to DFA/NFA/Mealy/Moore has issues also - it creates too many st
 
 Generating NFAs off regex generates epsilon NFAs instead of plain NFAs like https://cstaleem.com/epsilon-nfa-%E2%88%88-nfa talks about.
 
+I also haven't tested if the LaTeX export engine is LuaLaTeX or not which supports UA-2 while Typst doesn't. https://www.math.utah.edu/accessibility/latex-generated-pdfs.php I will use eventually and test? Yes I did tell LLMs to use that engine before I think but IDK if it did that or not.
+
 ## Random alternatives researched for FSM designers
 
 https://abpaudel.com/fsm-designer/ is close since it covers width and height in pixels as boundaries for the FSM but does not support multiple pages or seem to be an easy copy and paste solution straight into LaTeX while respecting margins correctly... And I don't bother with exporting with JSON like https://github.com/yalue/fsm_designer does and just use internal comments in Typst or LaTeX instead since there is probably a sizable amount of people who would rather avoid JSON at all costs. 
