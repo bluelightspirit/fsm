@@ -16,10 +16,15 @@ TRANSDUCER_THEOREMS = (
     "PyformlangTransducerPoc.mooreTransducer",
     "PyformlangTransducerPoc.mealy_last_output_is_dfa_output",
     "PyformlangTransducerPoc.moore_last_output_is_dfa_output",
+    "CfgToNfa.generates_iff_accepts",
+    "CfgToNfa.generates_iff_gen",
+    "CfgToNfa.accepts_iff_gen",
+    "CfgToNfaExample.generates_iff_run",
+    "CfgToNfaExample.accepts_iff_run",
 )
 
 
-with Server(imports=["Poc", "TransducerPoc"], project_path=str(PROJECT)) as server:
+with Server(imports=["Poc", "TransducerPoc", "CfgToNfa", "CfgToNfaExample"], project_path=str(PROJECT)) as server:
     for theorem in (THEOREM, *TRANSDUCER_THEOREMS):
         declaration = server.env_inspect(theorem)
         print(f"PyPantograph resolved {theorem}")

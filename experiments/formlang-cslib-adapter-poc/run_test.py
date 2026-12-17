@@ -189,7 +189,12 @@ equality for the acceptor conversion and proves that the final Mealy/Moore
 trace output equals the run result for arbitrary input lists. Generated Lean
 examples also check each listed output trace, and the Lean module contains the
 corresponding CSLib `NA.εTransducer` values. PyPantograph loads both Lean
-modules and resolves the transducer values and theorems. This does not yet
+modules and resolves the transducer values and theorems. `CfgToNfa.lean` (core Lean,
+no CSLib) proves that a right-linear grammar and the epsilon-NFA read off from it generate
+the same language (`CfgToNfa.generates_iff_accepts`, for every such grammar), and
+`CfgToNfaExample.lean` instantiates it for `(a|b)*abb`. That Lean proof covers the
+right-linear CFG to epsilon-NFA step; the determinization step is CSLib's, and the
+Python test checks the whole chain on samples. This does not yet
 prove a general theorem that CSLib's relational `Translates` semantics matches
 Pyformlang's `FST.translate` for arbitrary FST objects.
 '''

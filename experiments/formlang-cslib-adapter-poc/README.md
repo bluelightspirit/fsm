@@ -104,3 +104,12 @@ Pyformlang must be 1.0.13: 1.0.11's `to_regex()` fails on the epsilon-removed NF
 
 Built and tested with Pantograph `dev` at 6479c9bb8ce67e94b24ffba57f59633b3da9b344
 and PyPantograph at a098035e29f7910a627b8440145b51246ec38484.
+
+## Right-linear CFG to automaton, in Lean
+
+`CfgToNfa.lean` (core Lean 4, no CSLib or Mathlib) defines right-linear grammars (rules
+`A -> a B`, `A -> B`, `A -> eps`), their derivations on sentential forms, and the epsilon-NFA read
+off from the rules, and proves `CfgToNfa.generates_iff_accepts`: both have the same language, for
+every right-linear grammar. It does not apply to general CFGs (they can be nonregular).
+`CfgToNfaExample.lean` instantiates it for the `(a|b)*abb` DFA grammar and checks the 11 sample
+words. Check it alone with `lake build CfgToNfa CfgToNfaExample`.

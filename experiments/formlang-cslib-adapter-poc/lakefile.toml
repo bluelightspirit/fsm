@@ -1,6 +1,6 @@
 name = "formlangCslibAdapterPoc"
 version = "0.1.0"
-defaultTargets = ["Poc", "TransducerPoc"]
+defaultTargets = ["Poc", "TransducerPoc", "CfgToNfa", "CfgToNfaExample"]
 
 [[require]]
 name = "cslib"
@@ -12,3 +12,9 @@ name = "Poc"
 
 [[lean_lib]]
 name = "TransducerPoc"
+
+[[lean_lib]]
+name = "CfgToNfa"
+
+[[lean_lib]]
+name = "CfgToNfaExample"
