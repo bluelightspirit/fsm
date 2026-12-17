@@ -8,6 +8,12 @@ The editor is vanilla JavaScript plus a small Python server. Regex conversion us
 
 The purpose of making this is because in a generic Brave search, I didn't find any easy-to-use and obviously set margin and paper size based DFA/NFA generator out there for some reason. Most of them are of an unlimited scale or limited to 1 set canvas scale, which is not how papers are sized (as they can be multiple pages). 
 
+## Major notes
+
+The backend validators of FSTs/FSMs are somewhat screwed up. Validate with Lean and Verify are not guaranteed to be correct yet at this point in time.
+
+Pyformlang Regex to DFA/NFA/Mealy/Moore has issues also - it creates too many states vs [PyFoma](https://fomafst.github.io/pyfomajs/) or [CyberZHG](https://cyberzhg.github.io/toolbox/nfa2dfa). PyFoma regex on localhost doesn't even work yet.
+
 ## Random alternatives researched for FSM designers
 
 https://abpaudel.com/fsm-designer/ is close since it covers width and height in pixels as boundaries for the FSM but does not support multiple pages or seem to be an easy copy and paste solution straight into LaTeX while respecting margins correctly... And I don't bother with exporting with JSON like https://github.com/yalue/fsm_designer does and just use internal comments in Typst or LaTeX instead since there is probably a sizable amount of people who would rather avoid JSON at all costs. 
