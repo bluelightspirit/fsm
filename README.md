@@ -14,7 +14,7 @@ The backend validators of FSTs/FSMs are somewhat screwed up. Validate with Lean 
 
 Pyformlang Regex to DFA/NFA/Mealy/Moore has issues also - it creates too many states vs [PyFoma](https://fomafst.github.io/pyfomajs/) or [CyberZHG](https://cyberzhg.github.io/toolbox/nfa2dfa). PyFoma regex on localhost doesn't even work yet.
 
-Epsilon NFA isn't exactly what is always generated... it's often NFA. Epsilon-NFA naming on the right side is misleading... https://cstaleem.com/epsilon-nfa-%E2%88%88-nfa
+Generating NFAs off regex generates epsilon NFAs instead of plain NFAs like https://cstaleem.com/epsilon-nfa-%E2%88%88-nfa talks about.
 
 ## Random alternatives researched for FSM designers
 
