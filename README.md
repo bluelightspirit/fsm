@@ -112,6 +112,12 @@ i have no idea why online i can't find mainstream paper-size or presentation-siz
 
 multi-select is theoretically found at https://github.com/Cjumamil/fsm/commits/master but I haven't tested that yet. Also that's of objects within the FSM designer, not necessarily managing the FSMs on the left side to mass-delete with ctrl+click or something. This isn't out of scope though to use, it seems useful.
 
+## regex issues
+
+For creating FSMs (DFA/NFA/mealy machine/moore machine) from regex, Pyformlang regex is oftentimes more states/transitions than PyFoma regex. Pynini and [Caleb531 Automata](https://github.com/caleb531/automata) have not been tested in these regards. Caleb531 Automata converts to GNFA to set up for regex it explicitly says, which matches https://ianfinlayson.net/class/cpsc326/notes/07-regex2 so may be better. Testing all of https://cs.lmu.edu/~ray/notes/regex/ is planned for DFAs and NFAs, though I probably will hit state/transition limits on localhost so will just put it in the experiments folder.
+
+Also, PyFoma regex creating FSMs is just outright broken for some reason on localhost currently.
+
 ## ConTeXt export? Dot file export (Graphviz)? Pynini export? Pandoc export? Jupyter export? PowerPoint export? Word export? Lean 4 export?
 
 Honestly, it seems like it'd be me going down a rabbit hole to try to support all of these manually, even though PNGs are an actual option. Also, PowerPoint export is available through Typst's touying library. It seems absolutely painful for me to try to brute force PowerPoint support myself. Canva and Google Slides can import PPTX. Going the native pathway for those seem not worth my time. 
