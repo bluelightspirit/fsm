@@ -199,7 +199,8 @@ function ExportAsLaTeX() {
         }
         var pmFirst = marginFor(0);
         return data +
-          "% Requires \\usepackage{tikz,graphicx,amsmath,amssymb} in the host document.\n" +
+          "% Requires \\usepackage{fontspec,unicode-math,tikz,graphicx,amsmath,amssymb} in the host document.\n" +
+          "% Compile with XeLaTeX or LuaLaTeX. unicode-math requires an OpenType math font containing the requested glyph.\n" +
           "% Selected paper size: " + pageSize.w.toFixed(4) + "in x " + pageSize.h.toFixed(4) + "in; page 1 margins top=" + pmFirst.top + "in, bottom=" + pmFirst.bottom + "in, left=" + pmFirst.left + "in, right=" + pmFirst.right + "in.\n" +
           "\\providecommand{\\FSMPageBreak}{\\newpage}\n" +
           embeddedBody;
@@ -229,7 +230,8 @@ function ExportAsLaTeX() {
       return data +
         "\\documentclass{article}\n" +
         "\\usepackage[paperwidth=" + pageSize.w.toFixed(4) + "in,paperheight=" + pageSize.h.toFixed(4) + "in,top=" + pm0.top + "in,bottom=" + pm0.bottom + "in,left=" + pm0.left + "in,right=" + pm0.right + "in]{geometry}\n" +
-      "\\usepackage{tikz}\n\\usepackage{graphicx}\n\\usepackage{amsmath,amssymb}\n" +
+      "\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n\\usepackage{graphicx}\n\\usepackage{amsmath,amssymb}\n" +
+        "% OpenType math font: unicode-math loads a default font; optionally add \\setmathfont{Font Name}.\n" +
         "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
         "\\begin{document}\n" + flowBody + "\\end{document}\n";
     }
@@ -267,14 +269,16 @@ function ExportAsLaTeX() {
         "% - This snippet does NOT alter your host document's physical page geometry (\\geometry).\n" +
         "% - To match host page text margins with each diagram page, use \\newgeometry{top=...in,bottom=...in,left=...in,right=...in} before each page.\n";
       return data + headerComment +
-        "% needs \\usepackage{tikz,amsmath,amssymb}; set the host document to the selected paper size.\n" +
+        "% Needs \\usepackage{fontspec,unicode-math,tikz,amsmath,amssymb}; compile with XeLaTeX or LuaLaTeX. set the host document to the selected paper size.\n" +
+        "% unicode-math needs an OpenType math font containing the requested glyph.\n" +
         "% If the host uses the standalone class, add the tikz option to its documentclass in the preamble.\n" +
         "\\providecommand{\\FSMPageBreak}{\\newpage}\n" + paged;
     }
     return (
       data +
       "\\documentclass[tikz,border=0pt]{standalone}\n" +
-      "\\usepackage{tikz}\n\\usepackage{amsmath,amssymb}\n" +
+      "\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n\\usepackage{amsmath,amssymb}\n" +
+      "% OpenType math font: unicode-math loads a default font; optionally add \\setmathfont{Font Name}.\n" +
       "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
       "\n" +
       "\\begin{document}\n" +

@@ -265,7 +265,7 @@ The clean‑install script tests the *committed* state, so commit before running
 python3 measure_margins.py export.pdf        # 300 dpi; 96.00 = one inch
 ```
 
-Compiling exports needs `pdflatex` (LaTeX) or `typst`; neither is needed to use the editor.
+Standalone LaTeX exports use XeLaTeX or LuaLaTeX with `fontspec` and `unicode-math` for Unicode/OpenType math; an OpenType math font must contain the requested glyph. Compile with `xelatex` or `lualatex`. Typst exports compile with `typst`. Neither compiler is needed to use the editor.
 
 ---
 
