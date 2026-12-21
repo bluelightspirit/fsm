@@ -18,25 +18,29 @@ furthermore, for showing CFGs, i think pyfoma and pyformlang have their own ways
 
 (this was WIP then got yoinked by running out of antigravity credits above)
 
-new: \setmathfont{} in LaTeX export is not used even though the exporter lets you select a text font? can you fix that?
+"H>" = high priority and likely easy for some LLM or me to do
+
+H> new: \setmathfont{} in LaTeX export is not used even though the exporter lets you select a text font? can you fix that?
 
 new: convert cfg to regex and dfa/nfa/mealy/moore option investigate?
 
 new: could you put the lean 4 test cases you did in the tests folder please? it's pypantograph-based right? just making sure.
 
-new: text font size seems to be broken. it's 15 in exports even though it says 20 by default...?
+H> new: text font size seems to be broken. it's 15 in exports even though it says 20 by default...?
 
 new: we use tylax and its not in requirements.txt. also pypantograph i feel should be i requirements.txt also now.
 
 new: weighted option on export should disable or note pyformlang and other python-regular grammar based exports that isn't pyfoma won't be weighted? it depends if pynini/pyformlang/automata_lib support them (i don't think they do)
 
-new: shouldn't $'s be mandated in latex and typst for symbols?
+H> new: shouldn't $'s be mandated in latex and typst for symbols?
 
 new: shouldn't we use [pylatexenc](https://github.com/phfaist/pylatexenc) to convert latex to unicode? we should have typst to latex set up fine through tylax already. then, we convert that to respective backends of pynini/pyfoma/pyformlang/lean 4/automata-lib? not sure if through native latex or typst itself is best instead though. i believe latex/typst has ways to get the unicode out natively of all symbols too alternatively?
 
 new: pyformlang has PythonRegex (not textbook-based) and Regex (textbook-based), yet we don't note this when importing/exporting regex??? https://pyformlang.readthedocs.io/en/latest/modules/regular_expression.html
 
 new: do we want to add cubic complexity and SCFG stuff at https://www.openfst.org/twiki/pub/FST/PdtExtension/ciaa12.pdf as part of pynini???
+
+H> new: importing files seems to not change the alphabet at the top right of machine properties. can this be fixed?
 
 >>>
 
