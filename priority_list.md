@@ -18,6 +18,8 @@ furthermore, for showing CFGs, i think pyfoma and pyformlang have their own ways
 
 (this was WIP then got yoinked by running out of antigravity credits above)
 
+new: \setmathfont{} in LaTeX export is not used even though the exporter lets you select a text font? can you fix that?
+
 new: convert cfg to regex and dfa/nfa/mealy/moore option investigate?
 
 new: could you put the lean 4 test cases you did in the tests folder please? it's pypantograph-based right? just making sure.
