@@ -10,13 +10,22 @@ The purpose of making this is because in a generic Brave search, I didn't find a
 
 ## Major notes
 
-The backend validators of FSTs/FSMs are somewhat screwed up. `Check with Lean` and `Validate` are not guaranteed to be correct yet at this point in time. Pyformlang/PyFoma/Lean 4 bridging for DFA/NFA/Mealy machine/Moore machine/regex isn't set up the best yet to fix this, and is a WIP. Creation of FSMs through CFGs alongside showing PyFoma-generated CFG versus Pyformlang-generated CFGs are not done yet either. Merging all of these things together for type 3 grammar validating takes time, even if I use GitHub Copilot, Claude Code, Google Antigravity, and Codex (free limits are not the best). ChatGPT, Microsoft Copilot, Gemini, and Perplexity generally don't get me very far as they're not the greatest for handling mass amounts of code.
+The backend validators of FSTs/FSMs are somewhat screwed up. `Check with Lean` and `Validate` are not guaranteed to be correct yet at this point in time. Pyformlang/PyFoma/Lean 4 bridging for DFA/NFA/Mealy machine/Moore machine/regex isn't set up the best yet to fix this, and is a WIP. Creation of FSMs through CFGs alongside showing PyFoma-generated CFG versus Pyformlang-generated CFGs are not done yet either. 
+
++ Merging all of these things together for type 3 grammar validating takes time, even if I use GitHub Copilot, Claude Code, Google Antigravity, and Codex (free limits are not the best). ChatGPT, Microsoft Copilot, Gemini, and Perplexity generally don't get me very far as they're not the greatest for handling mass amounts of code. Grok Build free version did https://github.com/bluelightspirit/fsm/commit/616526ff3921529fd35740a08fc1876381ffc2f3 when I talked about it about regex issues... even though I want Pyformlang regex and PyFoma regex as base and it could've read index.html to find that out. It also was really easy to use up all the free tokens.
++ Essentially, I find GitHub Copilot/Google Antigravity/OpenAI Codex as the big 3 most capable of doing anything for free. Claude Code is ChatGPT/Gemini-like for free, but at least lets me upload files more unrestricted. Grok Build free version appears to be way too weak in tokens...
 
 The easiest thing I can do from the backend side without handling mass amounts of code is try to test out regex of Pyformlang vs PyFoma vs Lean 4/PyPantograph vs Pynini vs [Caleb531 Automata](https://github.com/caleb531/automata) using https://cs.lmu.edu/~ray/notes/regex/ or other sources.
 
 Pyformlang Regex to DFA/NFA/Mealy/Moore has issues also - it creates too many states vs [PyFoma](https://fomafst.github.io/pyfomajs/) or [CyberZHG](https://cyberzhg.github.io/toolbox/nfa2dfa). PyFoma regex on localhost doesn't even work yet.
 
 Generating NFAs off regex generates epsilon NFAs instead of plain NFAs like https://cstaleem.com/epsilon-nfa-%E2%88%88-nfa talks about.
+
+I also haven't tested if the LaTeX export engine is LuaLaTeX or not which supports UA-2 while Typst doesn't. https://www.math.utah.edu/accessibility/latex-generated-pdfs.php I will use eventually and test? Yes I did tell LLMs to use that engine before I think but IDK if it did that or not.
+
+Page 209-267 of https://ctan.csail.mit.edu/macros/context/base/doc/mathincontext-paper.pdf to get ConTeXt integrated has not been done yet either. https://wiki.contextgarden.net/FAQ says "since LuaMetaTeX, ConTeXt is even usually much faster than LaTeX" >_> - also https://www.pragma-ade.nl/documents/general/manuals/mkxl/evenmore.pdf bashes on ConTeXt having too many features and stuff like at page 59 of the PDF starting at "10 Numbers" XD. The very last page shows ConTeXt is very slightly faster than LuaLaTeX at pragma in some cases. Well, ConTeXt export is still like, in the bottom of priorities. If someone else wants to add this export they can.
+
+However, I really want the validating / generating base of FST/FSM/regex/CFG done in Pyformlang/PyFoma/Lean 4 first. Second would be testing out labels for Typst/LaTeX converting. Third would be adding examples for sample regex/dfa/nfa/mealy/moore machines users can see on left side if they click examples button maybe? Fourth would be supporting 2 column IEEE format margins (this is NOT EASY to think about). Fifth would be Pandoc support as that can export to ConTeXt/Typst/LaTeX/Word/more. I would probably say even trying to mess with type 2/1/0 grammars would be a higher priority than ConTeXt exporting. Perhaps if it was more popular I'd prioritize it. 
 
 ## Random alternatives researched for FSM designers
 
