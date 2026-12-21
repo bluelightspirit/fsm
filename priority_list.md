@@ -28,6 +28,8 @@ new: text font size seems to be broken. it's 15 in exports even though it says 2
 
 new: we use tylax and its not in requirements.txt. also pypantograph i feel should be i requirements.txt also now.
 
+new: weighted option on export should disable or note pyformlang and other python-regular grammar based exports that isn't pyfoma won't be weighted? it depends if pynini/pyformlang/automata_lib support them (i don't think they do)
+
 >>>
 
 **below is priority list**
