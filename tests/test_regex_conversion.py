@@ -206,6 +206,18 @@ class PyFomaRegex(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "explicit finite alphabet"):
             build(".", "mealy", "pyfoma")
 
+    def test_pyfoma_rejects_slash_delimiters_with_hint(self):
+        with self.assertRaisesRegex(ValueError, "surrounding /.../ slashes"):
+            build("/a(b|c)*/", "dfa", "pyfoma")
+
+    def test_bounded_repetition_falls_back_to_pyformlang(self):
+        auto = build("[ab]*a[ab]{5}", "dfa", "python")
+        self.assertEqual(auto["alphabet"], ["a", "b"])
+        self.assertTrue(accepts(auto, "abbbbb"))
+        self.assertTrue(accepts(auto, "baaaaaa"))
+        self.assertFalse(accepts(auto, "bbbbbb"))
+        self.assertFalse(accepts(auto, "abbbb"))
+
     def test_pyfoma_rejects_weights_not_representable_in_output_models(self):
         weighted_arc = FST()
         target = State()

@@ -108,7 +108,7 @@ class _Parser:
             if escaped in CLASS_LETTERS:
                 return ("leaf", _leaf_label("class", escaped))
             return ("leaf", _leaf_label("lit", escaped))
-        if ch in ")|*+?":
+        if ch in ")|*+?{}":
             raise RegexSyntaxError(f"Unexpected '{ch}' at position {self.i}")
         self.advance()
         return ("leaf", _leaf_label("lit", ch))

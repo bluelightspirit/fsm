@@ -151,6 +151,12 @@ def _build_pyfoma_nfa(expression: str) -> dict[str, Any]:
     try:
         fst = FST.re(expression)
     except Exception as exc:
+        stripped = expression.strip()
+        if len(stripped) >= 2 and stripped.startswith("/") and stripped.endswith("/"):
+            raise ValueError(
+                "PyFoma's Python compiler does not use surrounding /.../ slashes "
+                "(those are pyfomajs shell delimiters); enter the expression without leading and trailing '/'."
+            ) from exc
         raise ValueError(f"Could not parse that PyFoma-style regex: {str(exc)[:400]}") from exc
 
     start = fst.initialstate

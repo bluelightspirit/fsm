@@ -1206,6 +1206,42 @@ function saveAsPyformlang() {
   return true;
 }
 
+function saveAsLean4() {
+  var type = automataSelectedType();
+  if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
+    showToast("Select NFA, DFA, Moore, or Mealy in Machine properties for Lean 4 export", "error");
+    return false;
+  }
+  var model = automataBuildModel(), alphabet = automataAlphabet(model), report = automataAnalyze(model, type, alphabet);
+  if (!report.valid) {
+    showToast("Fix the machine property errors before Lean 4 export", "error");
+    return false;
+  }
+  var source;
+  try {
+    source = new ExportAsLean4().toLean4(model, type, alphabet, snapshotJSON());
+  } catch (error) {
+    showToast("Could not export Lean 4 source: " + error.message, "error");
+    return false;
+  }
+  var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
+  if (!shouldCopy && !shouldDownload) {
+    showToast("Select Copy export, Download export, or both", "error");
+    return false;
+  }
+  var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("lean"), source, "text/plain;charset=utf-8");
+  Promise.resolve(shouldCopy ? copyToClipboard(source) : false).then(function (copied) {
+    if (shouldDownload && downloaded && shouldCopy && copied) showToast("Lean 4 file downloaded and copied");
+    else if (shouldDownload && downloaded && shouldCopy) showToast("Lean 4 file downloaded; clipboard copy unavailable", "error");
+    else if (shouldDownload && downloaded) showToast("Lean 4 file downloaded");
+    else if (shouldDownload && shouldCopy && copied) showToast("Could not download Lean 4 file; source copied", "error");
+    else if (shouldDownload) showToast("Could not download Lean 4 file", "error");
+    else if (copied) showToast("Lean 4 source copied to clipboard");
+    else showToast("Could not copy Lean 4 source", "error");
+  });
+  return true;
+}
+
 
 function saveAsTypst() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();

@@ -259,6 +259,14 @@ function refreshAutomataPanel(force) {
       ? "Export this validated " + mode.toUpperCase() + " as Pyformlang Python source."
       : "Fix the listed machine property errors before exporting.";
   }
+  var lean4FormatButton = document.getElementById("btn-lean4");
+  if (lean4FormatButton) {
+    lean4FormatButton.hidden = !exportableType;
+    lean4FormatButton.disabled = !report.valid;
+    lean4FormatButton.title = report.valid
+      ? "Export this validated " + mode.toUpperCase() + " as standalone Lean 4 source."
+      : "Fix the listed machine property errors before exporting.";
+  }
   var summary = document.getElementById("automata-summary"), results = document.getElementById("automata-results");
   summary.textContent = model.nodes.length + " states · " + model.edges.filter(function (edge) { return !!edge.symbol; }).length + " transitions · " + alpha.length + " symbols";
   while (results.firstChild) results.removeChild(results.firstChild);
@@ -861,9 +869,9 @@ function automataRegexRender(ast, syntax, parent) {
   parent = parent || 0;
   var prec = ast.k === "alt" ? 1 : ast.k === "cat" ? 2 : ast.k === "star" ? 3 : 4, s;
   if (ast.k === "empty") s = "∅";
-  else if (ast.k === "eps") s = syntax === "theory" ? "ε" : "()";
+  else if (ast.k === "eps") s = syntax === "theory" ? "ε" : syntax === "pyfoma" ? "''" : "()";
   else if (ast.k === "lit") {
-    var reserved = syntax === "theory" ? /[\\.|+*()$]/ : /[\\.^$|?*+()[\]{}]/;
+    var reserved = syntax === "theory" ? /[\\.|+*()$]/ : syntax === "pyfoma" ? /[\\|&*+()?:@,/_~'<>$\[\]{}.\-\s]/ : /[\\.^$|?*+()[\]{}]/;
     s = reserved.test(ast.s) ? "\\" + ast.s : ast.s;
   } else if (ast.k === "alt") s = automataRegexRender(ast.a, syntax, prec) + (syntax === "theory" ? "+" : "|") + automataRegexRender(ast.b, syntax, prec);
   else if (ast.k === "cat") s = automataRegexRender(ast.a, syntax, prec) + automataRegexRender(ast.b, syntax, prec);
@@ -986,7 +994,7 @@ function automataShowRegex(syntax) {
     automataStatusMessage = "The equivalent regex exceeded 20,000 characters; simplify the FSM and try again.";
     refreshAutomataPanel(true); return;
   }
-  output.textContent = (syntax === "theory" ? "Formal theory regex: " : "Pyformlang-style regex: ") + expression;
+  output.textContent = (syntax === "theory" ? "Formal theory regex: " : syntax === "pyfoma" ? "PyFoma-style regex: " : "Pyformlang-style regex: ") + expression;
   output.hidden = false;
   automataStatusMessage = "Converted the equivalent right-linear grammar to a regular expression by state elimination.";
   refreshAutomataPanel(true);
@@ -996,7 +1004,7 @@ function wireAutomataUI() {
   var mode = document.getElementById("automata-type"), alpha = document.getElementById("automata-alphabet");
   var validate = document.getElementById("automata-validate"), lean = document.getElementById("automata-lean"), convert = document.getElementById("automata-convert");
   var regexButton = document.getElementById("automata-regex-create"), grammarButton = document.getElementById("automata-to-grammar");
-  var pythonRegexButton = document.getElementById("automata-to-regex-python"), theoryRegexButton = document.getElementById("automata-to-regex-theory");
+  var pythonRegexButton = document.getElementById("automata-to-regex-python"), pyfomaRegexButton = document.getElementById("automata-to-regex-pyfoma"), theoryRegexButton = document.getElementById("automata-to-regex-theory");
   if (!mode || mode.dataset.wired) return;
   mode.dataset.wired = "1";
   function saveSettings() {
@@ -1059,6 +1067,7 @@ function wireAutomataUI() {
   regexButton.addEventListener("click", automataGenerateRegex);
   grammarButton.addEventListener("click", automataShowRegularGrammar);
   pythonRegexButton.addEventListener("click", function () { automataShowRegex("python"); });
+  if (pyfomaRegexButton) pyfomaRegexButton.addEventListener("click", function () { automataShowRegex("pyfoma"); });
   theoryRegexButton.addEventListener("click", function () { automataShowRegex("theory"); });
   refreshAutomataPanel(true);
 }

@@ -163,6 +163,7 @@ function wireUI() {
   bindExport(latexBtn, saveAsLaTeX);
   bindExport(document.getElementById("btn-pyfoma"), saveAsPyFoma);
   bindExport(document.getElementById("btn-pyformlang"), saveAsPyformlang);
+  bindExport(document.getElementById("btn-lean4"), saveAsLean4);
   if (typeof wireStyleUI === "function") wireStyleUI();
   if (typeof wireNamesUI === "function") wireNamesUI();
   allLabelModes = document.getElementById("select-all-label-mode");
