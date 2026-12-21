@@ -36,6 +36,8 @@ new: shouldn't we use [pylatexenc](https://github.com/phfaist/pylatexenc) to con
 
 new: pyformlang has PythonRegex (not textbook-based) and Regex (textbook-based), yet we don't note this when importing/exporting regex??? https://pyformlang.readthedocs.io/en/latest/modules/regular_expression.html
 
+new: do we want to add cubic complexity and SCFG stuff at https://www.openfst.org/twiki/pub/FST/PdtExtension/ciaa12.pdf as part of pynini???
+
 >>>
 
 **below is priority list**
