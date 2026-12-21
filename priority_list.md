@@ -34,7 +34,7 @@ new: shouldn't $'s be mandated in latex and typst for symbols?
 
 new: shouldn't we use [pylatexenc](https://github.com/phfaist/pylatexenc) to convert latex to unicode? we should have typst to latex set up fine through tylax already. then, we convert that to respective backends of pynini/pyfoma/pyformlang/lean 4/automata-lib? not sure if through native latex or typst itself is best instead though. i believe latex/typst has ways to get the unicode out natively of all symbols too alternatively?
 
-new: pyformlang has PythonRegex (not textbook-based) and Regex (textbook-based), yet we don't note this when importing/exporting regex???
+new: pyformlang has PythonRegex (not textbook-based) and Regex (textbook-based), yet we don't note this when importing/exporting regex??? https://pyformlang.readthedocs.io/en/latest/modules/regular_expression.html
 
 >>>
 
