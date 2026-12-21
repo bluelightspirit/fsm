@@ -26,6 +26,8 @@ new: could you put the lean 4 test cases you did in the tests folder please? it'
 
 new: text font size seems to be broken. it's 15 in exports even though it says 20 by default...?
 
+new: we use tylax and its not in requirements.txt. also pypantograph i feel should be i requirements.txt also now.
+
 >>>
 
 **below is priority list**
