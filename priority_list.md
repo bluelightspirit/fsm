@@ -22,6 +22,8 @@ new: convert cfg to regex and dfa/nfa/mealy/moore option investigate?
 
 new: could you put the lean 4 test cases you did in the tests folder please? it's pypantograph-based right? just making sure.
 
+new: text font size seems to be broken. it's 15 in exports even though it says 20 by default...?
+
 >>>
 
 **below is priority list**
