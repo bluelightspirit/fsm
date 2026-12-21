@@ -20,6 +20,8 @@ furthermore, for showing CFGs, i think pyfoma and pyformlang have their own ways
 
 new: convert cfg to regex and dfa/nfa/mealy/moore option investigate?
 
+new: could you put the lean 4 test cases you did in the tests folder please? it's pypantograph-based right? just making sure.
+
 >>>
 
 **below is priority list**
