@@ -30,6 +30,8 @@ new: we use tylax and its not in requirements.txt. also pypantograph i feel shou
 
 new: weighted option on export should disable or note pyformlang and other python-regular grammar based exports that isn't pyfoma won't be weighted? it depends if pynini/pyformlang/automata_lib support them (i don't think they do)
 
+new: shouldn't $'s be mandated in latex and typst for symbols?
+
 >>>
 
 **below is priority list**
