@@ -10,6 +10,8 @@ The purpose of making this is because in a generic Brave search, I didn't find a
 
 ## Major notes
 
+Above all updates found in this README that are not organized well, as of Dec 27, 2026, progress updates are better found at [priority_list.md](https://github.com/bluelightspirit/fsm/blob/my-main/priority_list.md)
+
 The backend validators of FSTs/FSMs are somewhat screwed up. `Check with Lean` and `Validate` are not guaranteed to be correct yet at this point in time. Pyformlang/PyFoma/Lean 4 bridging for DFA/NFA/Mealy machine/Moore machine/regex isn't set up the best yet to fix this (but are bridged), and is a WIP. Creation of FSMs through CFGs alongside showing PyFoma-generated CFG versus Pyformlang-generated CFGs are not done yet either. 
 
 + Merging all of these things together for type 3 grammar validating takes time, even if I use GitHub Copilot, Claude Code, Google Antigravity, and Codex (free limits are not the best). ChatGPT, Microsoft Copilot, Gemini, and Perplexity generally don't get me very far as they're not the greatest for handling mass amounts of code. Grok Build free version did https://github.com/bluelightspirit/fsm/commit/616526ff3921529fd35740a08fc1876381ffc2f3 when I talked about it about regex issues... even though I want Pyformlang regex and PyFoma regex as base and it could've read index.html to find that out. It also was really easy to use up all the free tokens.
