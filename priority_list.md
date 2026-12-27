@@ -145,6 +145,8 @@ macos delete action (later)
 	https://github.com/Ehsan200/fsmNinja
 	https://github.com/Ehsan200/fsmNinja/commit/a7e9219e48b5513638160ef30b4e81246dd5d6e5
 
+citing dependencies IEEE/chicago styles mixed in with sample FSA and FST in typst and latex for example stuff? (later)
+
 wsl
 cd ~/formlang-lean-bridge-expanded/formlang-lean-bridge
 	
