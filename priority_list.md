@@ -133,6 +133,7 @@ redo/undo (prob have already - on testing yep. idk if in instructions tho - nvm 
 
 custom canvas size (already have kinda)
 	https://github.com/fauzikliman/fsm to https://fauzikliman.github.io/fsm/
+	the main part here is to have support for presentation sizes - going left-to-right option rather than up-to-down like this is.
 
 bidirectional arrows? when 2 states connect obth ways second arrow auto cruves to stay distinct
 	https://github.com/jaysprogram/fsm
