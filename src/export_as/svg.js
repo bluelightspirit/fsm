@@ -174,6 +174,18 @@ function ExportAsSVG() {
       '" fill="' + this.fillStyle + '">' + text + "</text>\n";
   };
 
+  this.fillCaptionText = function (text, x, y, fontSize) {
+    if (!String(text || "").trim()) return;
+    x += this._transX;
+    y += this._transY;
+    var family = (typeof styleFontName === "string" ? styleFontName : "Times New Roman").replace(/"/g, "'");
+    this._svgData +=
+      '\t<text x="' + fixed(x, 3) + '" y="' + fixed(y, 3) +
+      '" text-anchor="middle" dominant-baseline="middle" font-family="' + family +
+      '" font-size="' + fixed(fontSize, 2) +
+      '" fill="' + this.fillStyle + '">' + textToXML(String(text)) + "</text>\n";
+  };
+
   this.translate = function (x, y) {
     this._transX = x;
     this._transY = y;

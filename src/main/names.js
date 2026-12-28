@@ -58,16 +58,22 @@ function buildNamesRow(obj) {
   var desc = document.createElement("span");
   desc.style.cssText =
     "flex:0 0 120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.7;";
-  var input = document.createElement("input");
-  input.type = "text";
-  input.placeholder = links.indexOf(obj) >= 0 ? "arrow label" : "state name";
-  input.style.cssText = "flex:1;min-width:0;font-size:1.1rem;padding:4px 8px;";
+  var input = document.createElement("textarea");
+  input.rows = 1;
+  input.placeholder = links.indexOf(obj) >= 0 ? "arrow label (Enter for newline)" : "state name (Enter for newline)";
+  input.style.cssText = "flex:1;min-width:0;font-size:1rem;padding:4px 8px;resize:vertical;font-family:inherit;line-height:1.3;";
+  function syncRows() {
+    var lineCount = String(input.value || "").split(/\r?\n/).length;
+    input.rows = Math.max(1, Math.min(5, lineCount));
+  }
   input.addEventListener("focus", function () {
     selectedObject = obj;
+    if (typeof selectedNodes !== "undefined") selectedNodes = [];
     draw();
   });
   input.addEventListener("input", function () {
     obj.text = input.value;
+    syncRows();
     draw();
     commitHistoryDebounced();
   });
@@ -122,7 +128,10 @@ function refreshNamesPanel() {
     if (document.activeElement !== r.input && r.input.value !== r.obj.text) {
       r.input.value = r.obj.text;
     }
-    r.row.style.background = r.obj === selectedObject ? "rgba(99,102,241,0.18)" : "transparent";
+    var lineCount = String(r.input.value || "").split(/\r?\n/).length;
+    if (r.input.rows !== Math.max(1, Math.min(5, lineCount))) r.input.rows = Math.max(1, Math.min(5, lineCount));
+    var isSel = r.obj === selectedObject || (typeof selectedNodes !== "undefined" && selectedNodes.indexOf(r.obj) >= 0);
+    r.row.style.background = isSel ? "rgba(99,102,241,0.18)" : "transparent";
     r.modeButton.textContent = labelModeOf(r.obj) === "typst" ? "Typst" : "LaTeX";
     r.modeButton.title = "This label uses " + (labelModeOf(r.obj) === "typst" ? "Typst" : "LaTeX") + " syntax in Typst export. Click to switch.";
   }

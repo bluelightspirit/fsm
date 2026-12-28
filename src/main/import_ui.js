@@ -48,7 +48,12 @@ function importDiagramFromText(text) {
     return false;
   }
   flushHistory();
+  if (typeof data.automataAlphabet !== "string") {
+    data = Object.assign({}, data, { automataAlphabet: "" });
+  }
   deserializeState(data);
+  if (typeof automataStatusMessage !== "undefined") automataStatusMessage = "";
+  if (typeof refreshAutomataPanel === "function") refreshAutomataPanel(true);
   saveBackup();
   draw();
   commitHistory();
@@ -75,8 +80,8 @@ function wireImportUI() {
   box.style.cssText = "margin:8px 0;font-size:0.9rem;";
   var importButton = document.createElement("button");
   importButton.type = "button";
-  importButton.textContent = "Import diagram (.typ / .tex / .py / .lean)";
-  importButton.title = "Choose a .typ, .tex, Python, or Lean 4 source file exported from this tool";
+  importButton.textContent = "Import diagram (.typ / .tex / .py / .lean / .dot)";
+  importButton.title = "Choose a .typ, .tex, Python, Lean 4, or Graphviz DOT source file exported from this tool";
   box.appendChild(importButton);
 
   var hint = document.createElement("div");
@@ -86,7 +91,7 @@ function wireImportUI() {
 
   var file = document.createElement("input");
   file.type = "file";
-  file.accept = ".typ,.tex,.py,.lean,.txt";
+  file.accept = ".typ,.tex,.py,.lean,.dot,.txt";
   file.hidden = true;
   importButton.addEventListener("click", function () { file.click(); });
   file.addEventListener("change", function () {
@@ -101,7 +106,7 @@ function wireImportUI() {
   pasteDetails.appendChild(pasteSummary);
   var area = document.createElement("textarea");
   area.rows = 4;
-  area.placeholder = "Paste the .typ / .tex / .py / .lean text here";
+  area.placeholder = "Paste the .typ / .tex / .py / .lean / .dot text here";
   area.style.cssText = "display:block;width:100%;box-sizing:border-box;margin:6px 0;font-family:monospace;";
   pasteDetails.appendChild(area);
 

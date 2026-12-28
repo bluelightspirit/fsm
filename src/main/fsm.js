@@ -191,9 +191,17 @@ var cursorVisible = true;
 var snapToPadding = 6; // pixels
 var hitTargetPadding = 6; // pixels
 var selectedObject = null; // either a Link or a Node
+var selectedNodes = []; // multi-selected Node objects (marquee drag / Ctrl+A)
+var marqueeStart = null;
+var marqueeEnd = null;
+var multiDragOffsets = null;
 var currentLink = null; // a Link
 var movingObject = false;
 var originalClick;
+
+function isNodeSelected(node) {
+  return node == selectedObject || (selectedNodes.length > 0 && selectedNodes.indexOf(node) >= 0);
+}
 
 function getDrawColors() {
   try {
@@ -229,7 +237,7 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
 
   function drawNode(node, yOffset) {
     c.lineWidth = styleStateLineWidth;
-    c.fillStyle = c.strokeStyle = node == selectedObject ? colors.selected : colors.fg;
+    c.fillStyle = c.strokeStyle = isNodeSelected(node) ? colors.selected : colors.fg;
     var originalY = node.y;
     node.y += yOffset;
     node.draw(c);
@@ -291,14 +299,33 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
   }
 
   c.restore();
+  // Draw optional alphabet/language caption outside the margin clip so it
+  // stays visible even if dragged into a margin or when nodes sit near the bottom.
+  c.save();
+  if (editorContext) c.scale(ratio, ratio);
+  c.translate(0.5, 0.5);
+  drawDiagramCaption(c, colors, editorContext);
+  c.restore();
   // Editor handles stay visible and draggable in the margin gaps; the
   // diagram strokes themselves remain clipped to each printable page.
-  if (editorContext && showCurveHandles) {
+  if (editorContext && (showCurveHandles || (marqueeStart && marqueeEnd))) {
     var editorCtx = canvas.getContext("2d");
     editorCtx.save();
     editorCtx.scale(ratio, ratio);
     editorCtx.translate(0.5, 0.5);
-    if (selectedObject instanceof Link && selectedObject.getEndPointsAndCircle().hasCurve) selectedObject.drawCurveHandles(editorCtx);
+    if (showCurveHandles && selectedObject instanceof Link && selectedObject.getEndPointsAndCircle().hasCurve) selectedObject.drawCurveHandles(editorCtx);
+    if (marqueeStart && marqueeEnd) {
+      var mx = Math.min(marqueeStart.x, marqueeEnd.x);
+      var my = Math.min(marqueeStart.y, marqueeEnd.y);
+      var mw = Math.abs(marqueeEnd.x - marqueeStart.x);
+      var mh = Math.abs(marqueeEnd.y - marqueeStart.y);
+      editorCtx.fillStyle = "rgba(95, 169, 255, 0.14)";
+      editorCtx.strokeStyle = colors.selected;
+      editorCtx.lineWidth = 1;
+      if (typeof editorCtx.setLineDash === "function") editorCtx.setLineDash([5, 4]);
+      editorCtx.fillRect(mx, my, mw, mh);
+      editorCtx.strokeRect(mx, my, mw, mh);
+    }
     editorCtx.restore();
   }
 }
@@ -533,6 +560,15 @@ window.onload = function () {
     var previousSelection = selectedObject;
     var preciseEditClick = !!(e.ctrlKey || e.metaKey);
     selectedObject = selectObject(mouse.x, mouse.y, preciseEditClick ? 18 : 0, preciseEditClick);
+    if (selectedObject == null && !shiftDown && !e.altKey && captionContainsPoint(mouse.x, mouse.y)) {
+      var capPos = getCaptionPosition();
+      captionDrag = { offsetX: capPos.x - mouse.x, offsetY: capPos.y - mouse.y, moved: false };
+      textEntryActive = false;
+      movingObject = false;
+      labelDrag = null;
+      draw();
+      return false;
+    }
     textEntryActive = selectedObject != null && !shiftDown;
     movingObject = false;
     objectDragStarted = false;
@@ -558,11 +594,22 @@ window.onload = function () {
 
     if (selectedObject != null) {
       if (shiftDown && selectedObject instanceof Node) {
+        selectedNodes = [];
+        multiDragOffsets = null;
         textEntryActive = false;
         currentLink = new SelfLink(selectedObject, mouse);
         linkGestureSource = selectedObject;
         linkGestureMoved = false;
       } else {
+        if (selectedObject instanceof Node && selectedNodes.indexOf(selectedObject) >= 0 && selectedNodes.length > 1) {
+          multiDragOffsets = selectedNodes.map(function (n) {
+            return { node: n, dx: n.x - mouse.x, dy: n.y - mouse.y };
+          });
+          textEntryActive = false;
+        } else {
+          selectedNodes = [];
+          multiDragOffsets = null;
+        }
         movingObject = true;
         objectDragStarted = false;
         deltaMouseX = deltaMouseY = 0;
@@ -572,7 +619,14 @@ window.onload = function () {
       }
       resetCaret();
     } else if (shiftDown) {
+      selectedNodes = [];
+      multiDragOffsets = null;
       currentLink = new TemporaryLink(mouse, mouse);
+    } else if (!e.altKey) {
+      selectedNodes = [];
+      multiDragOffsets = null;
+      marqueeStart = mouse;
+      marqueeEnd = mouse;
     }
 
     draw();
@@ -619,8 +673,14 @@ window.onload = function () {
       draw();
       commitHistory();
     } else if (selectedObject instanceof Node) {
-      selectedObject.isAcceptState = !selectedObject.isAcceptState;
-      textEntryActive = true;
+      if (selectedNodes.length > 1 && selectedNodes.indexOf(selectedObject) >= 0) {
+        var nextAccept = !selectedObject.isAcceptState;
+        selectedNodes.forEach(function (n) { n.isAcceptState = nextAccept; });
+        textEntryActive = false;
+      } else {
+        selectedObject.isAcceptState = !selectedObject.isAcceptState;
+        textEntryActive = true;
+      }
       draw();
       commitHistory();
     } else if (selectedObject != null && "text" in selectedObject) {
@@ -635,6 +695,20 @@ window.onload = function () {
 
     if (curveHandleDrag != null) {
       curveHandleDrag.link.moveCurveHandle(curveHandleDrag.index, mouse.x, mouse.y);
+      draw();
+      return;
+    }
+
+    if (captionDrag != null) {
+      var nextCapX = mouse.x + captionDrag.offsetX;
+      var nextCapY = mouse.y + captionDrag.offsetY;
+      if (typeof pageWidthPx === "function" && typeof pageHeightPx === "function") {
+        nextCapX = Math.max(20, Math.min(pageWidthPx() - 20, nextCapX));
+        nextCapY = Math.max(16, Math.min(pageHeightPx() * pageCount - 16, nextCapY));
+      }
+      captionX = nextCapX;
+      captionY = nextCapY;
+      captionDrag.moved = true;
       draw();
       return;
     }
@@ -676,14 +750,35 @@ window.onload = function () {
       draw();
     }
 
+    if (marqueeStart != null) {
+      marqueeEnd = mouse;
+      var xMin = Math.min(marqueeStart.x, marqueeEnd.x);
+      var xMax = Math.max(marqueeStart.x, marqueeEnd.x);
+      var yMin = Math.min(marqueeStart.y, marqueeEnd.y);
+      var yMax = Math.max(marqueeStart.y, marqueeEnd.y);
+      selectedNodes = nodes.filter(function (n) {
+        return n.x >= xMin && n.x <= xMax && n.y >= yMin && n.y <= yMax;
+      });
+      draw();
+      return;
+    }
+
     if (movingObject) {
       if (!objectDragStarted && Math.hypot(mouse.x - originalClick.x, mouse.y - originalClick.y) <= 3) return;
       objectDragStarted = true;
       textEntryActive = false;
-      selectedObject.setAnchorPoint(mouse.x, mouse.y);
-      if (selectedObject instanceof Node) {
-        snapNode(selectedObject);
-        constrainNodeToMargins(selectedObject);
+      if (multiDragOffsets && multiDragOffsets.length > 1) {
+        multiDragOffsets.forEach(function (entry) {
+          entry.node.x = mouse.x + entry.dx;
+          entry.node.y = mouse.y + entry.dy;
+          constrainNodeToMargins(entry.node);
+        });
+      } else {
+        selectedObject.setAnchorPoint(mouse.x, mouse.y);
+        if (selectedObject instanceof Node) {
+          snapNode(selectedObject);
+          constrainNodeToMargins(selectedObject);
+        }
       }
       draw();
     }
@@ -715,6 +810,13 @@ window.onload = function () {
       linkGestureMoved = false;
       return;
     }
+    if (captionDrag != null) {
+      var capMoved = captionDrag.moved;
+      captionDrag = null;
+      draw();
+      if (capMoved) commitHistory();
+      return;
+    }
     if (curveHandleDrag != null) {
       curveHandleDrag = null;
       draw();
@@ -728,9 +830,23 @@ window.onload = function () {
       if (moved) commitHistory();
       return;
     }
+    if (marqueeStart != null) {
+      marqueeStart = null;
+      marqueeEnd = null;
+      if (selectedNodes.length === 1) {
+        selectedObject = selectedNodes[0];
+        textEntryActive = true;
+      } else {
+        selectedObject = null;
+        textEntryActive = false;
+      }
+      draw();
+      return;
+    }
     var didChange = objectDragStarted;
     movingObject = false;
     objectDragStarted = false;
+    multiDragOffsets = null;
 
     if (currentLink != null) {
       if (!(currentLink instanceof TemporaryLink)) {
@@ -751,6 +867,7 @@ window.onload = function () {
 
 var shift = false;
 var labelDrag = null; // active Alt+drag of a link label
+var captionDrag = null; // active drag of the optional alphabet/language caption
 var curveHandleDrag = null;
 var linkGestureSource = null;
 var linkGestureMoved = false;
@@ -759,24 +876,27 @@ var textEntryActive = false;
 var objectDragStarted = false;
 
 function deleteSelected() {
-  if (selectedObject == null) return;
+  if (selectedObject == null && selectedNodes.length === 0) return;
   flushHistory();
+  var victims = new Set(selectedNodes);
+  if (selectedObject instanceof Node) victims.add(selectedObject);
   for (var i = 0; i < nodes.length; i++) {
-    if (nodes[i] == selectedObject) {
+    if (victims.has(nodes[i])) {
       nodes.splice(i--, 1);
     }
   }
   for (var i = 0; i < links.length; i++) {
     if (
       links[i] == selectedObject ||
-      links[i].node == selectedObject ||
-      links[i].nodeA == selectedObject ||
-      links[i].nodeB == selectedObject
+      victims.has(links[i].node) ||
+      victims.has(links[i].nodeA) ||
+      victims.has(links[i].nodeB)
     ) {
       links.splice(i--, 1);
     }
   }
   selectedObject = null;
+  selectedNodes = [];
   commitHistory();
   draw();
 }
@@ -825,10 +945,15 @@ document.onkeydown = function (e) {
 
   if (key === 27 && !isEditableTarget(target)) {
     selectedObject = null;
+    selectedNodes = [];
+    marqueeStart = null;
+    marqueeEnd = null;
+    multiDragOffsets = null;
     currentLink = null;
     movingObject = false;
     objectDragStarted = false;
     labelDrag = null;
+    captionDrag = null;
     curveHandleDrag = null;
     linkGestureSource = null;
     linkGestureMoved = false;
@@ -871,6 +996,15 @@ document.onkeydown = function (e) {
     if (key === 89 || key === 121) {
       // Y / y
       performRedo();
+      e.preventDefault();
+      return false;
+    }
+    if ((key === 65 || key === 97) && canvasHasFocus() && nodes.length) {
+      // A / a -> select all states
+      selectedNodes = nodes.slice();
+      selectedObject = nodes.length === 1 ? nodes[0] : null;
+      textEntryActive = false;
+      draw();
       e.preventDefault();
       return false;
     }
@@ -1242,6 +1376,109 @@ function saveAsLean4() {
   return true;
 }
 
+
+function captionFontSize() {
+  return Math.max(10, Math.round(styleLinkFontSize * 0.85));
+}
+
+function measureCaptionBox(forCanvasPreview) {
+  if (typeof diagramCaptionLines !== "function") return null;
+  var lines = diagramCaptionLines(forCanvasPreview);
+  if (!lines.length) return null;
+  var pos = getCaptionPosition();
+  var fontSize = captionFontSize();
+  var lineHeight = fontSize * 1.3;
+  var maxW = 0;
+  if (typeof canvas !== "undefined" && canvas && canvas.getContext) {
+    var ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.font = styleFontCSS(fontSize);
+    lines.forEach(function (line) { maxW = Math.max(maxW, ctx.measureText(line).width); });
+    ctx.restore();
+  } else {
+    lines.forEach(function (line) { maxW = Math.max(maxW, line.length * fontSize * 0.6); });
+  }
+  var totalH = lines.length * lineHeight;
+  return { lines: lines, x: pos.x, y: pos.y, width: maxW, height: totalH, fontSize: fontSize, lineHeight: lineHeight };
+}
+
+function captionContainsPoint(x, y) {
+  var box = measureCaptionBox(true);
+  if (!box) return false;
+  var padX = 10, padY = 6;
+  return x >= box.x - box.width / 2 - padX && x <= box.x + box.width / 2 + padX &&
+    y >= box.y - box.height / 2 - padY && y <= box.y + box.height / 2 + padY;
+}
+
+function drawDiagramCaption(c, colors, editorContext) {
+  var box = measureCaptionBox(editorContext);
+  if (!box) return;
+  c.save();
+  c.fillStyle = colors.fg;
+  c.strokeStyle = colors.fg;
+  if (editorContext && captionDrag != null) {
+    c.save();
+    c.strokeStyle = colors.selected;
+    c.lineWidth = 1;
+    if (typeof c.setLineDash === "function") c.setLineDash([4, 3]);
+    c.strokeRect(box.x - box.width / 2 - 8, box.y - box.height / 2 - 5, box.width + 16, box.height + 10);
+    c.restore();
+  }
+  if (typeof c.fillCaptionText === "function") {
+    box.lines.forEach(function (line, i) {
+      var ly = box.y + (i - (box.lines.length - 1) / 2) * box.lineHeight;
+      c.fillCaptionText(line, box.x, ly, box.fontSize);
+    });
+  } else if (typeof c.fillText === "function") {
+    c.font = styleFontCSS(box.fontSize);
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    box.lines.forEach(function (line, i) {
+      var ly = box.y + (i - (box.lines.length - 1) / 2) * box.lineHeight;
+      c.fillText(line, box.x, ly);
+    });
+    c.textAlign = "left";
+    c.textBaseline = "alphabetic";
+  }
+  c.restore();
+}
+
+function saveAsDOT(style) {
+  style = style === "pyformlang" ? "pyformlang" : "pyfoma";
+  var type = automataSelectedType();
+  var model = automataBuildModel();
+  if (!model.nodes.length) {
+    showToast("Add at least one state before exporting DOT", "error");
+    return false;
+  }
+  var alphabet = automataAlphabet(model);
+  var captionLines = typeof diagramCaptionLines === "function" ? diagramCaptionLines() : [];
+  var source;
+  try {
+    source = new ExportAsDOT().toDOT(style, model, type, alphabet, captionLines, snapshotJSON());
+  } catch (error) {
+    showToast("Could not export DOT: " + error.message, "error");
+    return false;
+  }
+  var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
+  if (!shouldCopy && !shouldDownload) {
+    showToast("Select Copy export, Download export, or both", "error");
+    return false;
+  }
+  var suffix = style === "pyformlang" ? "-pyformlang.dot" : "-pyfoma.dot";
+  var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("dot").replace(/\.dot$/i, suffix), source, "text/vnd.graphviz;charset=utf-8");
+  Promise.resolve(shouldCopy ? copyToClipboard(source) : false).then(function (copied) {
+    var label = style === "pyformlang" ? "DOT (Pyformlang)" : "DOT (PyFoma)";
+    if (shouldDownload && downloaded && shouldCopy && copied) showToast(label + " downloaded and copied");
+    else if (shouldDownload && downloaded && shouldCopy) showToast(label + " downloaded; clipboard copy unavailable", "error");
+    else if (shouldDownload && downloaded) showToast(label + " downloaded");
+    else if (shouldDownload && shouldCopy && copied) showToast("Could not download " + label + "; source copied", "error");
+    else if (shouldDownload) showToast("Could not download " + label, "error");
+    else if (copied) showToast(label + " copied to clipboard");
+    else showToast("Could not copy " + label, "error");
+  });
+  return true;
+}
 
 function saveAsTypst() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();

@@ -36,13 +36,14 @@ function typstMathRun(text) {
   return out.join(" ");
 }
 
-// Subscripts become one _(...) attached to what came before, so they never nest.
+// Subscripts become _(...) and superscripts become ^(...) attached to what came before.
 function labelToTypstMath(text) {
   var segs = labelSegments(text);
   var out = "";
   for (var i = 0; i < segs.length; i++) {
     var body = typstMathRun(segs[i].t);
     if (segs[i].sub) out += (out === "" ? '""' : "") + "_(" + body + ")";
+    else if (segs[i].sup) out += (out === "" ? '""' : "") + "^(" + body + ")";
     else out += (out === "" ? "" : " ") + body;
   }
   return out;
@@ -73,7 +74,16 @@ function stripTypstMathDelimiters(text) {
 function labelToMiTeX(text) {
   return labelUnwrapMath(text)
     .replace(/Σ/g, "\\Sigma ")
-    .replace(/∖/g, "\\setminus ");
+    .replace(/∖/g, "\\setminus ")
+    .replace(/<->/g, "\\leftrightarrow ")
+    .replace(/<=>/g, "\\Leftrightarrow ")
+    .replace(/\|->/g, "\\mapsto ")
+    .replace(/->/g, "\\to ")
+    .replace(/<-/g, "\\leftarrow ")
+    .replace(/=>/g, "\\Rightarrow ")
+    .replace(/!=/g, "\\neq ")
+    .replace(/<=/g, "\\leq ")
+    .replace(/>=/g, "\\geq ");
 }
 
 function flowTextTypst(text) {
@@ -467,6 +477,18 @@ function ExportAsTypst() {
       ', anchor: "' +
       anchor +
       '")\n');
+  };
+
+  this.fillCaptionText = function (text, x, y, fontSize) {
+    if (!String(text || "").trim()) return;
+    var textSize = fixed(fontSize * 0.75, 2);
+    this._append(
+      "  content(" +
+      this._pt(x * this._scale, y * this._scale, 3) +
+      ", text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      "pt)[" + String(text).replace(/[\\#\[\]$*_`<>@]/g, "\\$&") +
+      '], anchor: "center")\n'
+    );
   };
 
   this.translate = this.save = this.restore = this.clearRect = function () {};

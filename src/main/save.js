@@ -12,7 +12,18 @@ function serializeState() {
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
     labelModeDefault: typeof labelModeDefault === "string" ? labelModeDefault : "latex",
+    caption: {
+      showAlphabet: typeof captionShowAlphabet !== "undefined" ? !!captionShowAlphabet : false,
+      showLanguage: typeof captionShowLanguage !== "undefined" ? !!captionShowLanguage : false,
+      languageText: typeof captionLanguageText === "string" ? captionLanguageText : "",
+      x: typeof captionX === "number" && isFinite(captionX) ? captionX : null,
+      y: typeof captionY === "number" && isFinite(captionY) ? captionY : null,
+    },
   };
+  var typeEl = typeof document !== "undefined" ? document.getElementById("automata-type") : null;
+  var alphaEl = typeof document !== "undefined" ? document.getElementById("automata-alphabet") : null;
+  if (typeEl) data.automataType = typeEl.value;
+  if (alphaEl) data.automataAlphabet = alphaEl.value;
   for (var i = 0; i < nodes.length; i++) {
     var node = nodes[i];
     data.nodes.push({
@@ -71,6 +82,7 @@ function deserializeState(data) {
   nodes.length = 0;
   links.length = 0;
   selectedObject = null;
+  if (typeof selectedNodes !== "undefined") selectedNodes = [];
   labelModeDefault = normalizeLabelMode(data && data.labelModeDefault);
   if (!data || !data.nodes) return;
   applyStyle(data.style, false);
@@ -81,6 +93,20 @@ function deserializeState(data) {
     restorePageMarginSettings(data.marginSettings || (data.margins && data.margins.mode ? data.margins : {}));
   }
   setConstrainToMargins(data.constrainToMargins !== false, false);
+  if (data.caption && typeof data.caption === "object") {
+    captionShowAlphabet = !!data.caption.showAlphabet;
+    captionShowLanguage = !!data.caption.showLanguage;
+    captionLanguageText = typeof data.caption.languageText === "string" ? data.caption.languageText : "";
+    captionX = typeof data.caption.x === "number" && isFinite(data.caption.x) ? data.caption.x : null;
+    captionY = typeof data.caption.y === "number" && isFinite(data.caption.y) ? data.caption.y : null;
+  } else {
+    captionShowAlphabet = false;
+    captionShowLanguage = false;
+    captionLanguageText = "";
+    captionX = null;
+    captionY = null;
+  }
+  if (typeof syncCaptionUI === "function") syncCaptionUI();
   if (typeof syncPagesUI === "function") syncPagesUI();
   if (typeof syncStyleInputs === "function") syncStyleInputs();
   for (var i = 0; i < data.nodes.length; i++) {
@@ -125,6 +151,20 @@ function deserializeState(data) {
     if (link) links.push(link);
   }
   if (constrainToMargins) nodes.forEach(function (node) { constrainNodeToMargins(node); });
+  if (typeof document !== "undefined" && data) {
+    var activeWs = typeof Workspace !== "undefined" ? Workspace.getActiveId() : null;
+    if (typeof data.automataType === "string") {
+      var typeEl = document.getElementById("automata-type");
+      if (typeEl) typeEl.value = data.automataType;
+      try { if (activeWs) localStorage.setItem("fsm-automata-type-" + activeWs, data.automataType); } catch (e) {}
+    }
+    if (typeof data.automataAlphabet === "string") {
+      var alphaEl = document.getElementById("automata-alphabet");
+      if (alphaEl) alphaEl.value = data.automataAlphabet;
+      try { if (activeWs) localStorage.setItem("fsm-automata-alphabet-" + activeWs, data.automataAlphabet); } catch (e) {}
+    }
+  }
+  if (typeof automataPanelSignature !== "undefined") automataPanelSignature = "";
   if (typeof draw === "function") draw();
 }
 

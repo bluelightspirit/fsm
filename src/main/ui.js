@@ -164,6 +164,8 @@ function wireUI() {
   bindExport(document.getElementById("btn-pyfoma"), saveAsPyFoma);
   bindExport(document.getElementById("btn-pyformlang"), saveAsPyformlang);
   bindExport(document.getElementById("btn-lean4"), saveAsLean4);
+  bindExport(document.getElementById("btn-dot-pyfoma"), function () { saveAsDOT("pyfoma"); });
+  bindExport(document.getElementById("btn-dot-pyformlang"), function () { saveAsDOT("pyformlang"); });
   if (typeof wireStyleUI === "function") wireStyleUI();
   if (typeof wireNamesUI === "function") wireNamesUI();
   allLabelModes = document.getElementById("select-all-label-mode");

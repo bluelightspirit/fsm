@@ -11,7 +11,56 @@ var exportPpi = 300;
 var exportFlowText = "";
 var exportFlowBeforeText = "";
 var exportDiagramGap = 0.25;
+var captionShowAlphabet = false;
+var captionShowLanguage = false;
+var captionLanguageText = "";
+var captionX = null;
+var captionY = null;
 function selectedExportPpi() { return exportPpi; }
+
+function diagramCaptionLines(forCanvasPreview) {
+  var lines = [];
+  if (captionShowAlphabet && typeof automataBuildModel === "function" && typeof automataAlphabet === "function") {
+    var alpha = automataAlphabet(automataBuildModel());
+    lines.push("Alphabet: Σ = " + (alpha.length ? "{" + alpha.join(", ") + "}" : "∅"));
+  }
+  if (captionShowLanguage) {
+    var lang = String(captionLanguageText || "").trim();
+    if (lang) lines.push("Language: " + lang);
+    else if (forCanvasPreview) lines.push("Language: (type in the caption box below)");
+  }
+  return lines;
+}
+
+function defaultCaptionPosition() {
+  var pw = typeof pageWidthPx === "function" ? pageWidthPx() : 816;
+  var ph = typeof pageHeightPx === "function" ? pageHeightPx() : 1056;
+  var totalPages = typeof pageCount === "number" ? pageCount : 1;
+  var lowest = 0;
+  if (typeof nodes !== "undefined") {
+    nodes.forEach(function (n) { lowest = Math.max(lowest, n.y + (typeof nodeRadius === "number" ? nodeRadius : 30)); });
+  }
+  var lastMargins = typeof marginsForPage === "function" ? marginsForPage(totalPages - 1) : { bottom: 1 };
+  var printableBottom = ph * totalPages - (lastMargins.bottom * (typeof PX_PER_INCH === "number" ? PX_PER_INCH : 96)) - 22;
+  var y = lowest > 0 ? Math.min(printableBottom, lowest + 42) : Math.round(ph * 0.5);
+  return { x: pw / 2, y: Math.max(24, y) };
+}
+
+function getCaptionPosition() {
+  if (typeof captionX === "number" && isFinite(captionX) && typeof captionY === "number" && isFinite(captionY)) {
+    return { x: captionX, y: captionY };
+  }
+  return defaultCaptionPosition();
+}
+
+function syncCaptionUI() {
+  var alphaBox = document.getElementById("caption-show-alphabet");
+  var langBox = document.getElementById("caption-show-language");
+  var langInput = document.getElementById("caption-language-text");
+  if (alphaBox) alphaBox.checked = !!captionShowAlphabet;
+  if (langBox) langBox.checked = !!captionShowLanguage;
+  if (langInput && document.activeElement !== langInput) langInput.value = captionLanguageText || "";
+}
 
 function exportPaged() { return !exportFlow() && exportLayoutMode === "paged"; }
 function exportFollowingText() { var el = document.getElementById("export-flow-text"); return el ? el.value : exportFlowText; }
@@ -237,6 +286,66 @@ function wireExportOptionsUI() {
 
   row.appendChild(checksRow);
   row.appendChild(settingsRow);
+
+  var captionRow = document.createElement("div");
+  captionRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding-top:4px;border-top:1px solid rgba(127,127,127,0.2);";
+  var alphaCapLabel = document.createElement("label");
+  alphaCapLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
+  alphaCapLabel.title = "Display the machine alphabet (Σ) as a draggable caption on the canvas and include it in PNG, SVG, LaTeX, Typst, and DOT exports.";
+  var alphaCapBox = document.createElement("input");
+  alphaCapBox.type = "checkbox";
+  alphaCapBox.id = "caption-show-alphabet";
+  alphaCapBox.checked = !!captionShowAlphabet;
+  alphaCapBox.addEventListener("change", function () {
+    captionShowAlphabet = alphaCapBox.checked;
+    if (typeof draw === "function") draw();
+    if (typeof commitHistory === "function") commitHistory();
+  });
+  alphaCapLabel.appendChild(alphaCapBox);
+  alphaCapLabel.appendChild(document.createTextNode("Show alphabet caption (draggable)"));
+  captionRow.appendChild(alphaCapLabel);
+
+  var langCapLabel = document.createElement("label");
+  langCapLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
+  langCapLabel.title = "Display a language / regex caption on the canvas and include it in PNG, SVG, LaTeX, Typst, and DOT exports.";
+  var langCapBox = document.createElement("input");
+  langCapBox.type = "checkbox";
+  langCapBox.id = "caption-show-language";
+  langCapBox.checked = !!captionShowLanguage;
+  langCapBox.addEventListener("change", function () {
+    captionShowLanguage = langCapBox.checked;
+    if (captionShowLanguage && !String(captionLanguageText || "").trim()) langCapInput.focus();
+    if (typeof draw === "function") draw();
+    if (typeof commitHistory === "function") commitHistory();
+  });
+  langCapLabel.appendChild(langCapBox);
+  langCapLabel.appendChild(document.createTextNode("Show language / regex caption"));
+  captionRow.appendChild(langCapLabel);
+
+  var langCapInput = document.createElement("input");
+  langCapInput.type = "text";
+  langCapInput.id = "caption-language-text";
+  langCapInput.placeholder = "e.g. (cl|n|s)?e(ve|a)r";
+  langCapInput.value = captionLanguageText || "";
+  langCapInput.style.cssText = "min-width:180px;max-width:320px;flex:1;";
+  langCapInput.addEventListener("input", function () {
+    captionLanguageText = langCapInput.value;
+    if (typeof draw === "function") draw();
+    if (typeof commitHistoryDebounced === "function") commitHistoryDebounced();
+  });
+  captionRow.appendChild(langCapInput);
+
+  var resetCapBtn = document.createElement("button");
+  resetCapBtn.type = "button";
+  resetCapBtn.textContent = "Reset caption position";
+  resetCapBtn.onclick = function () {
+    captionX = null;
+    captionY = null;
+    if (typeof draw === "function") draw();
+    if (typeof commitHistory === "function") commitHistory();
+  };
+  captionRow.appendChild(resetCapBtn);
+  row.appendChild(captionRow);
 
   var host = document.getElementById("export-formats");
   if (host && host.parentNode) host.parentNode.appendChild(row);

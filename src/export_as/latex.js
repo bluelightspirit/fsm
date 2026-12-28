@@ -62,6 +62,29 @@ function ExportAsLaTeX() {
       return "\\noindent " + escapePlainText(paragraph.replace(/\s*\n\s*/g, " "));
     }).join("\n\\par\n");
   }
+  function latexFontPreamble() {
+    var fontName = typeof styleFontName === "string" && styleFontName ? styleFontName : "Times New Roman";
+    var mathFontMap = {
+      "Times New Roman": "TeX Gyre Termes Math",
+      "Georgia": "TeX Gyre Termes Math",
+      "Palatino Linotype": "TeX Gyre Pagella Math",
+      "Cambria": "Cambria Math",
+      "New Computer Modern": "NewComputerModern Math",
+      "Arial": "TeX Gyre DejaVu Math",
+      "Helvetica": "TeX Gyre DejaVu Math",
+      "Verdana": "TeX Gyre DejaVu Math",
+      "Calibri": "TeX Gyre DejaVu Math",
+      "Trebuchet MS": "TeX Gyre DejaVu Math",
+      "Courier New": "TeX Gyre DejaVu Math",
+    };
+    var preferredMath = mathFontMap[fontName] || "Latin Modern Math";
+    var textFontLine = "\\IfFontExistsTF{" + fontName + "}{\\setmainfont{" + fontName + "}}{\\setmainfont{Latin Modern Roman}}\n";
+    var mathFontLine = preferredMath === "Latin Modern Math"
+      ? "\\setmathfont{Latin Modern Math}\n"
+      : "\\IfFontExistsTF{" + preferredMath + "}{\\setmathfont{" + preferredMath + "}}{\\setmathfont{Latin Modern Math}}\n";
+    return textFontLine + mathFontLine +
+      "% Selected text font: " + fontName + " (OpenType math companion: " + preferredMath + ", fallback: Latin Modern Math).\n";
+  }
   this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText) {
     var data = json ? "% fsm-data: " + String(json).replace(/[\r\n]+/g, " ") + "\n" : "";
     pages = Math.max(1, Math.min(20, Math.round(pages || 1)));
@@ -202,8 +225,8 @@ function ExportAsLaTeX() {
       return data +
         "\\documentclass{article}\n" +
         "\\usepackage[paperwidth=" + pageSize.w.toFixed(4) + "in,paperheight=" + pageSize.h.toFixed(4) + "in,top=" + pm0.top + "in,bottom=" + pm0.bottom + "in,left=" + pm0.left + "in,right=" + pm0.right + "in]{geometry}\n" +
-      "\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n\\usepackage{graphicx}\n\\usepackage{amsmath,amssymb}\n" +
-        "% OpenType math font: unicode-math loads a default font; optionally add \\setmathfont{Font Name}.\n" +
+        "\\usepackage{amsmath,amssymb}\n\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n\\usepackage{graphicx}\n" +
+        latexFontPreamble() +
         "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
         "\\begin{document}\n" + flowBody + "\\end{document}\n";
     }
@@ -249,8 +272,8 @@ function ExportAsLaTeX() {
     return (
       data +
       "\\documentclass[tikz,border=0pt]{standalone}\n" +
-      "\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n\\usepackage{amsmath,amssymb}\n" +
-      "% OpenType math font: unicode-math loads a default font; optionally add \\setmathfont{Font Name}.\n" +
+      "\\usepackage{amsmath,amssymb}\n\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n" +
+      latexFontPreamble() +
       "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
       "\n" +
       "\\begin{document}\n" +
@@ -407,6 +430,20 @@ function ExportAsLaTeX() {
         labelToLatexMath(originalText, labelMode) +
         "$};\n";
     }
+  };
+
+  this.fillCaptionText = function (text, x, y, fontSize) {
+    if (!String(text || "").trim()) return;
+    var pt = fixed(fontSize * 0.75, 2);
+    var lead = fixed(fontSize * 0.75 * 1.2, 2);
+    this._texData +=
+      "\\draw (" +
+      fixed(x * this._scale, 2) +
+      "," +
+      fixed(-y * this._scale, 2) +
+      ") node [font=\\fontsize{" + pt + "}{" + lead + "}\\selectfont] {" +
+      escapePlainText(text) +
+      "};\n";
   };
 
   this.translate = this.save = this.restore = this.clearRect = function () {};

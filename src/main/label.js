@@ -5,8 +5,145 @@
 //   \_       toggle subscript mode on/off:       s\_12\_
 //   \alpha, \Sigma ... Greek letters (also work inside subscripts)
 
-var SUB_SCALE = 0.7; // subscript font size relative to normal
+var SUB_SCALE = 0.7; // subscript/superscript font size relative to normal
 var SUB_DROP = 0.25; // how far subscripts sit below the baseline (fraction of font size)
+var SUP_RISE = 0.38; // how far superscripts sit above the baseline (fraction of font size)
+
+// Common LaTeX math commands -> [rawCmd, unicodeDisplay, latexOutput]
+// Ordered longest-first where prefixes overlap.
+var LABEL_LATEX_COMMANDS = [
+  ["\\leftrightarrow", "↔", "\\leftrightarrow "],
+  ["\\Leftrightarrow", "⇔", "\\Leftrightarrow "],
+  ["\\rightarrow", "→", "\\rightarrow "],
+  ["\\leftarrow", "←", "\\leftarrow "],
+  ["\\Rightarrow", "⇒", "\\Rightarrow "],
+  ["\\Leftarrow", "⇐", "\\Leftarrow "],
+  ["\\varepsilon", "ε", "\\varepsilon "],
+  ["\\varnothing", "∅", "\\varnothing "],
+  ["\\mathbb{N}", "ℕ", "\\mathbb{N}"],
+  ["\\mathbb{Z}", "ℤ", "\\mathbb{Z}"],
+  ["\\mathbb{Q}", "ℚ", "\\mathbb{Q}"],
+  ["\\mathbb{R}", "ℝ", "\\mathbb{R}"],
+  ["\\mathbb{C}", "ℂ", "\\mathbb{C}"],
+  ["\\subseteq", "⊆", "\\subseteq "],
+  ["\\supseteq", "⊇", "\\supseteq "],
+  ["\\setminus", "∖", "\\setminus "],
+  ["\\emptyset", "∅", "\\emptyset "],
+  ["\\varsigma", "ς", "\\varsigma "],
+  ["\\vartheta", "ϑ", "\\vartheta "],
+  ["\\epsilon", "ε", "\\epsilon "],
+  ["\\varphi", "φ", "\\varphi "],
+  ["\\varrho", "ϱ", "\\varrho "],
+  ["\\forall", "∀", "\\forall "],
+  ["\\exists", "∃", "\\exists "],
+  ["\\subset", "⊂", "\\subset "],
+  ["\\supset", "⊃", "\\supset "],
+  ["\\mapsto", "↦", "\\mapsto "],
+  ["\\otimes", "⊗", "\\otimes "],
+  ["\\approx", "≈", "\\approx "],
+  ["\\models", "⊨", "\\models "],
+  ["\\langle", "⟨", "\\langle "],
+  ["\\rangle", "⟩", "\\rangle "],
+  ["\\notin", "∉", "\\notin "],
+  ["\\times", "×", "\\times "],
+  ["\\equiv", "≡", "\\equiv "],
+  ["\\infty", "∞", "\\infty "],
+  ["\\oplus", "⊕", "\\oplus "],
+  ["\\vdash", "⊢", "\\vdash "],
+  ["\\cdot", "⋅", "\\cdot "],
+  ["\\circ", "∘", "\\circ "],
+  ["\\star", "⋆", "\\star "],
+  ["\\lnot", "¬", "\\lnot "],
+  ["\\land", "∧", "\\land "],
+  ["\\gets", "←", "\\gets "],
+  ["\\cup", "∪", "\\cup "],
+  ["\\cap", "∩", "\\cap "],
+  ["\\neg", "¬", "\\neg "],
+  ["\\lor", "∨", "\\lor "],
+  ["\\neq", "≠", "\\neq "],
+  ["\\leq", "≤", "\\leq "],
+  ["\\geq", "≥", "\\geq "],
+  ["\\top", "⊤", "\\top "],
+  ["\\bot", "⊥", "\\bot "],
+  ["\\ell", "ℓ", "\\ell "],
+  ["\\in", "∈", "\\in "],
+  ["\\ne", "≠", "\\ne "],
+  ["\\le", "≤", "\\le "],
+  ["\\ge", "≥", "\\ge "],
+  ["\\pm", "±", "\\pm "],
+  ["\\mp", "∓", "\\mp "],
+  ["\\to", "→", "\\to "],
+  ["\\{", "{", "\\{"],
+  ["\\}", "}", "\\}"],
+];
+
+// ASCII shorthand arrows/operators -> [raw, unicodeDisplay, latexOutput]
+var LABEL_ASCII_SHORTCUTS = [
+  ["<->", "↔", "\\leftrightarrow "],
+  ["<=>", "⇔", "\\Leftrightarrow "],
+  ["|->", "↦", "\\mapsto "],
+  ["->", "→", "\\to "],
+  ["<-", "←", "\\leftarrow "],
+  ["=>", "⇒", "\\Rightarrow "],
+  ["!=", "≠", "\\neq "],
+  ["<=", "≤", "\\leq "],
+  [">=", "≥", "\\geq "],
+];
+
+var UNICODE_TO_LATEX = {
+  "∖": "\\setminus ",
+  "ε": "\\varepsilon ",
+  "ϵ": "\\epsilon ",
+  "ς": "\\varsigma ",
+  "∅": "\\emptyset ",
+  "′": "'",
+  "→": "\\to ",
+  "←": "\\leftarrow ",
+  "↔": "\\leftrightarrow ",
+  "⇒": "\\Rightarrow ",
+  "⇐": "\\Leftarrow ",
+  "⇔": "\\Leftrightarrow ",
+  "↦": "\\mapsto ",
+  "∪": "\\cup ",
+  "∩": "\\cap ",
+  "⊆": "\\subseteq ",
+  "⊂": "\\subset ",
+  "⊇": "\\supseteq ",
+  "⊃": "\\supset ",
+  "∈": "\\in ",
+  "∉": "\\notin ",
+  "∀": "\\forall ",
+  "∃": "\\exists ",
+  "¬": "\\neg ",
+  "∧": "\\land ",
+  "∨": "\\lor ",
+  "×": "\\times ",
+  "⋅": "\\cdot ",
+  "∘": "\\circ ",
+  "⋆": "\\star ",
+  "⊕": "\\oplus ",
+  "⊗": "\\otimes ",
+  "∞": "\\infty ",
+  "≠": "\\neq ",
+  "≤": "\\leq ",
+  "≥": "\\geq ",
+  "≡": "\\equiv ",
+  "≈": "\\approx ",
+  "±": "\\pm ",
+  "∓": "\\mp ",
+  "⊤": "\\top ",
+  "⊥": "\\bot ",
+  "⊢": "\\vdash ",
+  "⊨": "\\models ",
+  "⟨": "\\langle ",
+  "⟩": "\\rangle ",
+  "ℓ": "\\ell ",
+  "ℕ": "\\mathbb{N}",
+  "ℤ": "\\mathbb{Z}",
+  "ℚ": "\\mathbb{Q}",
+  "ℝ": "\\mathbb{R}",
+  "ℂ": "\\mathbb{C}",
+};
 
 function greekAt(text, pos) {
   if (text.charAt(pos) !== "\\") return null;
@@ -59,13 +196,7 @@ function labelUnwrapMath(text, mode) {
 }
 
 function unicodeSymbolToLatex(ch) {
-  if (ch === "∖") return "\\setminus ";
-  if (ch === "ε") return "\\varepsilon ";
-  if (ch === "ϵ") return "\\epsilon ";
-  if (ch === "ς") return "\\varsigma ";
-  if (ch === "∅") return "\\emptyset ";
-  if (ch === "′") return "'";
-  if (ch === "→") return "\\to ";
+  if (Object.prototype.hasOwnProperty.call(UNICODE_TO_LATEX, ch)) return UNICODE_TO_LATEX[ch];
   var code = ch.charCodeAt(0);
   if (typeof greekLetterNames !== "undefined") {
     if (code >= 945 && code <= 969) {
@@ -83,11 +214,38 @@ function unicodeSymbolToLatex(ch) {
   return null;
 }
 
+function labelCommandAt(text, pos) {
+  for (var i = 0; i < LABEL_LATEX_COMMANDS.length; i++) {
+    var entry = LABEL_LATEX_COMMANDS[i];
+    var cmd = entry[0];
+    if (text.substr(pos, cmd.length) !== cmd) continue;
+    var endsAlpha = /[A-Za-z]$/.test(cmd);
+    if (endsAlpha && /[A-Za-z]/.test(text.charAt(pos + cmd.length))) continue;
+    return { raw: cmd, t: entry[1], latex: entry[2], len: cmd.length, greek: true };
+  }
+  return null;
+}
+
+function labelAsciiShortcutAt(text, pos) {
+  for (var i = 0; i < LABEL_ASCII_SHORTCUTS.length; i++) {
+    var entry = LABEL_ASCII_SHORTCUTS[i];
+    var raw = entry[0];
+    if (text.substr(pos, raw.length) === raw) {
+      return { raw: raw, t: entry[1], latex: entry[2], len: raw.length, greek: true };
+    }
+  }
+  return null;
+}
+
 function labelAtomAt(text, pos) {
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "_") return { raw: "_", t: "_", latex: "\\_", len: 2, greek: false };
-  if (text.substr(pos, 9) === "\\setminus") return { raw: "\\setminus", t: "∖", latex: "\\setminus ", len: 9, greek: true };
+  if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "^") return { raw: "^", t: "^", latex: "\\^{}", len: 2, greek: false };
+  var cmd = labelCommandAt(text, pos);
+  if (cmd) return cmd;
   var g = greekAt(text, pos);
   if (g) return g;
+  var shortcut = labelAsciiShortcutAt(text, pos);
+  if (shortcut) return shortcut;
   var ch = text.charAt(pos);
   var sym = unicodeSymbolToLatex(ch);
   if (sym !== null) return { raw: ch, t: ch, latex: sym, len: 1, greek: true };
@@ -95,8 +253,8 @@ function labelAtomAt(text, pos) {
   return { raw: ch, t: ch, latex: esc, len: 1, greek: false };
 }
 
-// Returns [{sub: bool, raw, t, atoms}]: raw = source text, t = display text
-// (Greek converted to unicode), atoms = the individual characters.
+// Returns [{sub: bool, sup: bool, raw, t, atoms}]: raw = source text, t = display text
+// (Greek & math shortcuts converted to unicode), atoms = the individual characters.
 function labelSegments(text, mode) {
   text = labelUnwrapMath(text, mode || "latex");
   var atoms = [];
@@ -104,14 +262,16 @@ function labelSegments(text, mode) {
   var a;
   while (i < text.length) {
     var ch = text.charAt(i);
-    if (ch === "_" && i + 1 < text.length) {
+    if ((ch === "_" || ch === "^") && i + 1 < text.length) {
+      var isSub = ch === "_";
       var open = text.charAt(i + 1);
       if (open === "{" || open === "(") {
         var close = open === "{" ? "}" : ")";
         i += 2;
         while (i < text.length && text.charAt(i) !== close) {
           a = labelAtomAt(text, i);
-          a.sub = true;
+          a.sub = isSub;
+          a.sup = !isSub;
           atoms.push(a);
           i += a.len;
         }
@@ -119,14 +279,16 @@ function labelSegments(text, mode) {
         continue;
       }
       a = labelAtomAt(text, i + 1);
-      a.sub = true;
+      a.sub = isSub;
+      a.sup = !isSub;
       atoms.push(a);
       i += 1 + a.len;
       continue;
     }
-    // (a trailing lone "_" falls through and shows as a literal underscore while typing)
+    // (a trailing lone "_" or "^" falls through and shows literally while typing)
     a = labelAtomAt(text, i);
     a.sub = false;
+    a.sup = false;
     atoms.push(a);
     i += a.len;
   }
@@ -134,12 +296,12 @@ function labelSegments(text, mode) {
   for (var k = 0; k < atoms.length; k++) {
     var at = atoms[k];
     var last = segs[segs.length - 1];
-    if (last && last.sub === at.sub) {
+    if (last && last.sub === at.sub && last.sup === at.sup) {
       last.raw += at.raw;
       last.t += at.t;
       last.atoms.push(at);
     } else {
-      segs.push({ sub: at.sub, raw: at.raw, t: at.t, atoms: [at] });
+      segs.push({ sub: at.sub, sup: at.sup, raw: at.raw, t: at.t, atoms: [at] });
     }
   }
   return segs;
@@ -148,7 +310,7 @@ function labelSegments(text, mode) {
 function richTextWidth(c, segs, fontSize) {
   var w = 0;
   for (var i = 0; i < segs.length; i++) {
-    c.font = styleFontCSS(segs[i].sub ? fontSize * SUB_SCALE : fontSize);
+    c.font = styleFontCSS(segs[i].sub || segs[i].sup ? fontSize * SUB_SCALE : fontSize);
     w += c.measureText(segs[i].t).width;
   }
   c.font = styleFontCSS(fontSize);
@@ -158,8 +320,9 @@ function richTextWidth(c, segs, fontSize) {
 function drawRichSegments(c, segs, x, baselineY, fontSize) {
   for (var i = 0; i < segs.length; i++) {
     var s = segs[i];
-    c.font = styleFontCSS(s.sub ? fontSize * SUB_SCALE : fontSize);
-    c.fillText(s.t, x, baselineY + (s.sub ? fontSize * SUB_DROP : 0));
+    c.font = styleFontCSS(s.sub || s.sup ? fontSize * SUB_SCALE : fontSize);
+    var dy = s.sub ? fontSize * SUB_DROP : (s.sup ? -fontSize * SUP_RISE : 0);
+    c.fillText(s.t, x, baselineY + dy);
     x += c.measureText(s.t).width;
   }
   c.font = styleFontCSS(fontSize);
@@ -196,12 +359,13 @@ function labelToLatexMath(text, mode) {
   for (var i = 0; i < segs.length; i++) {
     var body = latexOfAtoms(segs[i].atoms);
     if (segs[i].sub) out += (out === "" ? "{}" : "") + "_{" + body + "}";
+    else if (segs[i].sup) out += (out === "" ? "{}" : "") + "^{" + body + "}";
     else out += body;
   }
   return out;
 }
 
-// TikZ node options: anchor plus a font size matching the Typst export (text px * 0.55 = pt),
+// TikZ node options: anchor plus a font size matching the Typst export (96 CSS px/in -> 72 pt/in, so px * 0.75 = pt),
 // so labels no longer depend on the size of the document they are pasted into.
 function latexNodeParams(nodeParams, angleOrNull) {
   var size = angleOrNull == null ? styleStateFontSize : styleLinkFontSize;

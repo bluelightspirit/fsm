@@ -225,10 +225,11 @@ function refreshAutomataPanel(force) {
     force = true;
   }
   var model = automataBuildModel();
-  var signature = JSON.stringify({ nodes: model.nodes, starts: model.starts, edges: model.edges });
+  var mode = document.getElementById("automata-type").value;
+  var alphaInputEl = document.getElementById("automata-alphabet");
+  var signature = JSON.stringify({ nodes: model.nodes, starts: model.starts, edges: model.edges, mode: mode, alpha: alphaInputEl ? alphaInputEl.value : "" });
   if (!force && signature === automataPanelSignature) return;
   automataPanelSignature = signature;
-  var mode = document.getElementById("automata-type").value;
   var leanButton = document.getElementById("automata-lean");
   if (leanButton) {
     leanButton.disabled = false;
@@ -267,8 +268,26 @@ function refreshAutomataPanel(force) {
       ? "Export this validated " + mode.toUpperCase() + " as standalone Lean 4 source."
       : "Fix the listed machine property errors before exporting.";
   }
+  var dotPyfomaButton = document.getElementById("btn-dot-pyfoma");
+  if (dotPyfomaButton) {
+    dotPyfomaButton.hidden = !exportableType;
+    dotPyfomaButton.disabled = !model.nodes.length;
+    dotPyfomaButton.title = model.nodes.length
+      ? "Export this machine as PyFoma-style Graphviz DOT."
+      : "Add at least one state before exporting DOT.";
+  }
+  var dotPyformlangButton = document.getElementById("btn-dot-pyformlang");
+  if (dotPyformlangButton) {
+    dotPyformlangButton.hidden = !exportableType;
+    dotPyformlangButton.disabled = !model.nodes.length;
+    dotPyformlangButton.title = model.nodes.length
+      ? "Export this machine as Pyformlang / NetworkX-style Graphviz DOT."
+      : "Add at least one state before exporting DOT.";
+  }
   var summary = document.getElementById("automata-summary"), results = document.getElementById("automata-results");
-  summary.textContent = model.nodes.length + " states · " + model.edges.filter(function (edge) { return !!edge.symbol; }).length + " transitions · " + alpha.length + " symbols";
+  var alphaIsExplicit = !!(alphaInputEl && alphaInputEl.value.trim());
+  var alphaLabel = alpha.length ? "{" + alpha.join(", ") + "}" : "∅";
+  summary.textContent = model.nodes.length + " states · " + model.edges.filter(function (edge) { return !!edge.symbol; }).length + " transitions · " + alpha.length + " symbols · Alphabet" + (alphaIsExplicit ? ": " : " (inferred): ") + alphaLabel;
   while (results.firstChild) results.removeChild(results.firstChild);
   automataAddResult(results, "Validation: " + (report.valid ? "no structural errors" : report.errors.length + " error(s)"), report.valid ? "ok" : "error");
   report.errors.forEach(function (message) { automataAddResult(results, message, "error"); });
@@ -667,6 +686,10 @@ function automataCreateWorkspace(name, generated, alphabet) {
     constrainToMargins: constrainToMargins
   };
   Workspace.saveActive(data); deserializeState(data);
+  if (generated && generated.sourceRegex) {
+    captionLanguageText = generated.sourceRegex;
+    if (typeof syncCaptionUI === "function") syncCaptionUI();
+  }
   History.reset(snapshotJSON()); draw();
   var typeSelect = document.getElementById("automata-type"), alphabetInput = document.getElementById("automata-alphabet");
   if (typeSelect) typeSelect.value = generatedType;
@@ -686,8 +709,8 @@ function ensureRegexSyntaxSelect() {
   if (!modeSelect) return null;
   var select = document.createElement("select");
   select.id = "automata-regex-syntax";
-  select.title = "Choose Pyformlang-style, PyFoma-style, or formal-theory regex syntax. Each syntax supports ε-NFA, DFA, Moore, and Mealy output.";
-  [["python", "Pyformlang-style regex"], ["pyfoma", "PyFoma-style regex"], ["theory", "Formal (theory) regex (experimental)"]].forEach(function (pair) {
+  select.title = "Choose Pyformlang-style (Glushkov + PythonRegex fallback, non-textbook), PyFoma-style, or formal-theory regex syntax. Each syntax supports ε-NFA, DFA, Moore, and Mealy output.";
+  [["python", "Pyformlang-style (PythonRegex, non-textbook)"], ["pyfoma", "PyFoma-style regex"], ["theory", "Formal (theory) regex (experimental)"]].forEach(function (pair) {
     var opt = document.createElement("option");
     opt.value = pair[0]; opt.textContent = pair[1];
     select.appendChild(opt);
@@ -771,6 +794,7 @@ function automataGenerateRegex() {
   fetch("/api/automata/regex", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ regex: expression, mode: mode, syntax: syntax }) })
     .then(function (response) { return response.json().then(function (body) { if (!response.ok) throw new Error(body.error || "Regex conversion failed"); return body.automaton; }); })
     .then(function (generated) {
+      generated.sourceRegex = expression;
       var tag = generated.experimental ? " [experimental formal-theory]" : syntax === "pyfoma" ? " [PyFoma]" : " [Pyformlang-style]";
       automataCreateWorkspace("From regex: " + expression + tag, generated, generated.alphabet);
       if (generated.type === "mealy" && generated.emptyWordAccepted) {
@@ -782,7 +806,8 @@ function automataGenerateRegex() {
     .finally(function () { button.disabled = false; });
 }
 
-function automataShowRegularGrammar() {
+function automataShowRegularGrammar(format) {
+  format = format || "plain";
   var machineType = automataSelectedType(), model = automataBuildModel(), output = document.getElementById("automata-grammar");
   var grammarReport = automataAnalyze(model, machineType, automataAlphabet(model));
   if (machineType === "mealy") {
@@ -825,21 +850,83 @@ function automataShowRegularGrammar() {
   keptStates.sort(function (a, b) { return a - b; });
   keptStates = [grammar.start].concat(keptStates.filter(function (id) { return id !== grammar.start; }));
   var variableIds = new Map(keptStates.map(function (id, index) { return [id, index]; }));
-  var alternatives = keptStates.map(function () { return []; });
+  var structured = keptStates.map(function () { return []; });
   grammar.rules.forEach(function (rule) {
     if (!variableIds.has(rule.from)) return;
-    if (rule.to == null && !rule.symbol) alternatives[variableIds.get(rule.from)].push("ε");
+    if (rule.to == null && !rule.symbol) structured[variableIds.get(rule.from)].push({ sym: "", to: null });
     else if (rule.to != null && variableIds.has(rule.to)) {
-      alternatives[variableIds.get(rule.from)].push((rule.symbol ? rule.symbol + " " : "") + automataGrammarVariable(variableIds.get(rule.to)));
+      structured[variableIds.get(rule.from)].push({ sym: rule.symbol || "", to: variableIds.get(rule.to) });
     }
   });
-  output.textContent = alternatives.map(function (rules, i) { return automataGrammarVariable(i) + " → " + (rules.length ? rules.join(" | ") : "∅"); }).join("\n");
+  function qAscii(i) { return "Q" + i; }
+  function escStr(s) { return JSON.stringify(String(s == null ? "" : s)); }
+  var formatLabel = "right-linear grammar";
+  if (format === "pyformlang") {
+    formatLabel = "Pyformlang CFG";
+    var pflLines = structured.map(function (rules, i) {
+      if (!rules.length) return "# " + qAscii(i) + " has no generating productions";
+      var rhs = rules.map(function (r) {
+        if (r.to == null) return "epsilon";
+        return (r.sym ? r.sym + " " : "") + qAscii(r.to);
+      });
+      return qAscii(i) + " -> " + rhs.join(" | ");
+    });
+    output.textContent =
+      "from pyformlang.cfg import CFG, Variable\n\n" +
+      'cfg = CFG.from_text("""\n' +
+      pflLines.join("\n") +
+      '\n""", start_symbol=Variable("Q0"))\n';
+  } else if (format === "pyfoma") {
+    formatLabel = "PyFoma right-linear grammar (FST.rlg)";
+    var dictLines = structured.map(function (rules, i) {
+      var entries = rules.map(function (r) {
+        if (r.to == null) return '("", "#")';
+        return "(" + escStr(r.sym) + ", " + escStr(qAscii(r.to)) + ")";
+      });
+      return "    " + escStr(qAscii(i)) + ": [" + entries.join(", ") + "],";
+    });
+    output.textContent =
+      "from pyfoma import FST\n\n" +
+      "grammar = {\n" +
+      dictLines.join("\n") + "\n" +
+      "}\n" +
+      'fst = FST.rlg(grammar, "Q0")\n';
+  } else if (format === "lean4") {
+    formatLabel = "Lean 4 right-linear grammar";
+    var leanRules = [];
+    structured.forEach(function (rules, i) {
+      rules.forEach(function (r) {
+        if (r.to == null) leanRules.push("  Rule.fin " + escStr(qAscii(i)));
+        else leanRules.push("  Rule.step " + escStr(qAscii(i)) + " " + escStr(r.sym) + " " + escStr(qAscii(r.to)));
+      });
+    });
+    output.textContent =
+      "-- Right-linear grammar generated by FSM Designer (standalone Lean 4).\n" +
+      "namespace FSMGrammar\n\n" +
+      "inductive Rule where\n" +
+      "  | step (lhs : String) (sym : String) (rhs : String)\n" +
+      "  | fin (lhs : String)\n" +
+      "  deriving Repr, DecidableEq\n\n" +
+      'def startSymbol : String := "Q0"\n' +
+      "def rules : List Rule := [\n" +
+      leanRules.join(",\n") + (leanRules.length ? "\n" : "") +
+      "]\n\n" +
+      "end FSMGrammar\n";
+  } else {
+    output.textContent = structured.map(function (rules, i) {
+      var rendered = rules.map(function (r) {
+        if (r.to == null) return "ε";
+        return (r.sym ? r.sym + " " : "") + automataGrammarVariable(r.to);
+      });
+      return automataGrammarVariable(i) + " → " + (rendered.length ? rendered.join(" | ") : "∅");
+    }).join("\n");
+  }
   output.hidden = false;
-    automataStatusMessage = machineType === "mealy"
-    ? "Displayed the right-linear trace grammar; each Mealy terminal is an input/output pair. Convert to DFA to get the accepted input language over the original alphabet."
+  automataStatusMessage = machineType === "mealy"
+    ? "Displayed the " + formatLabel + " trace grammar; each Mealy terminal is an input/output pair. Convert to DFA to get the accepted input language over the original alphabet."
     : machineType === "moore"
-      ? "Displayed a right-linear grammar for the Moore machine's input language; states outputting 'accept' produce ε."
-      : "Displayed an equivalent right-linear grammar; each Q-state corresponds to a state in this FSM.";
+      ? "Displayed a " + formatLabel + " for the Moore machine's input language; states outputting 'accept' produce ε."
+      : "Displayed an equivalent " + formatLabel + "; each Q-state corresponds to a state in this FSM.";
   if (machineType === "dfa" && grammarReport.dead.length) {
     automataStatusMessage += " Removed nonaccepting dead state(s) " + grammarReport.dead.join(", ") + " and rules leading only to them; they cannot generate a terminal word.";
   }
@@ -865,7 +952,27 @@ function automataRegexStar(a) {
   if (a.k === "star") return a;
   return { k: "star", a: a };
 }
+function automataLeanCharLiteral(ch) {
+  if (ch === "\\") return "'\\\\'";
+  if (ch === "'") return "'\\''";
+  if (ch === "\n") return "'\\n'";
+  if (ch === "\r") return "'\\r'";
+  if (ch === "\t") return "'\\t'";
+  return "'" + ch + "'";
+}
 function automataRegexRender(ast, syntax, parent) {
+  if (syntax === "lean4") {
+    function leanArg(node) {
+      var body = automataRegexRender(node, "lean4", 0);
+      return node.k === "empty" || node.k === "eps" ? body : "(" + body + ")";
+    }
+    if (ast.k === "empty") return "Regex.empty";
+    if (ast.k === "eps") return "Regex.eps";
+    if (ast.k === "lit") return "Regex.char " + automataLeanCharLiteral(ast.s);
+    if (ast.k === "alt") return "Regex.alt " + leanArg(ast.a) + " " + leanArg(ast.b);
+    if (ast.k === "cat") return "Regex.seq " + leanArg(ast.a) + " " + leanArg(ast.b);
+    return "Regex.star " + leanArg(ast.a);
+  }
   parent = parent || 0;
   var prec = ast.k === "alt" ? 1 : ast.k === "cat" ? 2 : ast.k === "star" ? 3 : 4, s;
   if (ast.k === "empty") s = "∅";
@@ -994,8 +1101,19 @@ function automataShowRegex(syntax) {
     automataStatusMessage = "The equivalent regex exceeded 20,000 characters; simplify the FSM and try again.";
     refreshAutomataPanel(true); return;
   }
-  output.textContent = (syntax === "theory" ? "Formal theory regex: " : syntax === "pyfoma" ? "PyFoma-style regex: " : "Pyformlang-style regex: ") + expression;
-  output.hidden = false;
+  var labelMap = {
+    theory: "Formal theory regex: ",
+    pyfoma: "PyFoma-style regex: ",
+    lean4: "Lean 4 Regex (RegexNFA.Regex): ",
+    python: "Pyformlang-style regex: ",
+  };
+    output.textContent = (labelMap[syntax] || labelMap.python) + expression;
+    output.hidden = false;
+    if (syntax !== "lean4") {
+      captionLanguageText = expression;
+      var langInput = document.getElementById("caption-language-text");
+      if (langInput) langInput.value = expression;
+    }
   automataStatusMessage = "Converted the equivalent right-linear grammar to a regular expression by state elimination.";
   refreshAutomataPanel(true);
 }
@@ -1004,7 +1122,8 @@ function wireAutomataUI() {
   var mode = document.getElementById("automata-type"), alpha = document.getElementById("automata-alphabet");
   var validate = document.getElementById("automata-validate"), lean = document.getElementById("automata-lean"), convert = document.getElementById("automata-convert");
   var regexButton = document.getElementById("automata-regex-create"), grammarButton = document.getElementById("automata-to-grammar");
-  var pythonRegexButton = document.getElementById("automata-to-regex-python"), pyfomaRegexButton = document.getElementById("automata-to-regex-pyfoma"), theoryRegexButton = document.getElementById("automata-to-regex-theory");
+  var grammarPyformlangButton = document.getElementById("automata-to-grammar-pyformlang"), grammarPyfomaButton = document.getElementById("automata-to-grammar-pyfoma"), grammarLean4Button = document.getElementById("automata-to-grammar-lean4");
+  var pythonRegexButton = document.getElementById("automata-to-regex-python"), pyfomaRegexButton = document.getElementById("automata-to-regex-pyfoma"), theoryRegexButton = document.getElementById("automata-to-regex-theory"), lean4RegexButton = document.getElementById("automata-to-regex-lean4");
   if (!mode || mode.dataset.wired) return;
   mode.dataset.wired = "1";
   function saveSettings() {
@@ -1065,9 +1184,13 @@ function wireAutomataUI() {
   });
   ensureRegexSyntaxSelect();
   regexButton.addEventListener("click", automataGenerateRegex);
-  grammarButton.addEventListener("click", automataShowRegularGrammar);
+  grammarButton.addEventListener("click", function () { automataShowRegularGrammar("plain"); });
+  if (grammarPyformlangButton) grammarPyformlangButton.addEventListener("click", function () { automataShowRegularGrammar("pyformlang"); });
+  if (grammarPyfomaButton) grammarPyfomaButton.addEventListener("click", function () { automataShowRegularGrammar("pyfoma"); });
+  if (grammarLean4Button) grammarLean4Button.addEventListener("click", function () { automataShowRegularGrammar("lean4"); });
   pythonRegexButton.addEventListener("click", function () { automataShowRegex("python"); });
   if (pyfomaRegexButton) pyfomaRegexButton.addEventListener("click", function () { automataShowRegex("pyfoma"); });
   theoryRegexButton.addEventListener("click", function () { automataShowRegex("theory"); });
+  if (lean4RegexButton) lean4RegexButton.addEventListener("click", function () { automataShowRegex("lean4"); });
   refreshAutomataPanel(true);
 }

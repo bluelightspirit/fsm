@@ -34,8 +34,8 @@ var STYLE_DEFAULTS = {
 
 // [key, label, min, max, step]
 var STYLE_FIELDS = [
-  ["stateFontSize", "State text", 8, 72, 1],
-  ["linkFontSize", "Line text", 8, 72, 1],
+  ["stateFontSize", "State text (px)", 8, 72, 1],
+  ["linkFontSize", "Line text (px)", 8, 72, 1],
   ["nodeRadius", "State radius", 12, 120, 1],
   ["stateLineWidth", "State outline", 0.5, 8, 0.5],
   ["lineWidth", "Line width", 0.5, 8, 0.5],
@@ -110,6 +110,12 @@ function syncStyleInputs() {
   }
   var sel = document.getElementById("style-fontName");
   if (sel) sel.value = s.fontName;
+  var ptHint = document.getElementById("style-pt-hint");
+  if (ptHint) {
+    var stPt = (Math.round(s.stateFontSize * 0.75 * 100) / 100);
+    var lkPt = (Math.round(s.linkFontSize * 0.75 * 100) / 100);
+    ptHint.textContent = "Export size (96 px = 72 pt): state " + stPt + " pt, line " + lkPt + " pt";
+  }
 }
 
 function readStyleInputs() {
@@ -132,6 +138,12 @@ function wireStyleUI() {
 
   function onLive() {
     applyStyle(readStyleInputs(), true);
+    var ptHint = document.getElementById("style-pt-hint");
+    if (ptHint) {
+      var stPt = (Math.round(styleStateFontSize * 0.75 * 100) / 100);
+      var lkPt = (Math.round(styleLinkFontSize * 0.75 * 100) / 100);
+      ptHint.textContent = "Export size (96 px = 72 pt): state " + stPt + " pt, line " + lkPt + " pt";
+    }
     draw();
   }
   function onCommit() {
@@ -183,6 +195,12 @@ function wireStyleUI() {
     commitHistory();
   };
   panel.appendChild(reset);
+
+  var ptHint = document.createElement("span");
+  ptHint.id = "style-pt-hint";
+  ptHint.style.cssText = "opacity:0.75;font-size:0.8rem;";
+  ptHint.title = "Editor sizes are in CSS pixels at 96 px/in. LaTeX and Typst export at physical size: 1 px = 0.75 pt (so 20 px = 15 pt).";
+  panel.appendChild(ptHint);
 
   var anchorBtn = document.getElementById("btn-typst") || document.getElementById("btn-latex");
   var host = anchorBtn ? anchorBtn.parentNode : null;
