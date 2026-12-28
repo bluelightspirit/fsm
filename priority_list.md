@@ -40,6 +40,8 @@ new: pyformlang has PythonRegex (not textbook-based) and Regex (textbook-based),
 
 new: do we want to add cubic complexity and SCFG stuff at https://www.openfst.org/twiki/pub/FST/PdtExtension/ciaa12.pdf as part of pynini???
 
+new: XState is the most starred FSM repository and seems to have SCXML compatability alongside actors/spawning/inspection tooling per https://github.com/ifandelse/machina.js#machina-vs-xstate and https://github.com/topics/fsm as of Dec 27, 2026. The other special ones I see have async or support robotics stuff or go into different state machines like HFSMs. However, hierarchial state machines aren't type 3 grammar... XD. HFSMs are though. I don't see the point of trying to switch off PyFoma/Pyformlang EXCEPT for XState (mega famous) or for other state machines like HSMs that much.
+
 H> new: importing files seems to not change the alphabet at the top right of machine properties. can this be fixed?
 
 >>>
