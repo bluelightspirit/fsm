@@ -18,15 +18,31 @@ furthermore, for showing CFGs, i think pyfoma and pyformlang have their own ways
 
 (this was WIP then got yoinked by running out of antigravity credits above)
 
-new: \setmathfont{} in LaTeX export is not used even though the exporter lets you select a text font? can you fix that?
+"H>" = high priority and likely easy for some LLM or me to do
+
+H> new: \setmathfont{} in LaTeX export is not used even though the exporter lets you select a text font? can you fix that?
 
 new: convert cfg to regex and dfa/nfa/mealy/moore option investigate?
 
 new: could you put the lean 4 test cases you did in the tests folder please? it's pypantograph-based right? just making sure.
 
-new: text font size seems to be broken. it's 15 in exports even though it says 20 by default...?
+H> new: text font size seems to be broken. it's 15 in exports even though it says 20 by default...?
 
 new: we use tylax and its not in requirements.txt. also pypantograph i feel should be i requirements.txt also now.
+
+new: weighted option on export should disable or note pyformlang and other python-regular grammar based exports that isn't pyfoma won't be weighted? it depends if pynini/pyformlang/automata_lib support them (i don't think they do)
+
+H> new: shouldn't $'s be mandated in latex and typst for symbols?
+
+new: shouldn't we use [pylatexenc](https://github.com/phfaist/pylatexenc) to convert latex to unicode? we should have typst to latex set up fine through tylax already. then, we convert that to respective backends of pynini/pyfoma/pyformlang/lean 4/automata-lib? not sure if through native latex or typst itself is best instead though. i believe latex/typst has ways to get the unicode out natively of all symbols too alternatively?
+
+new: pyformlang has PythonRegex (not textbook-based) and Regex (textbook-based), yet we don't note this when importing/exporting regex??? https://pyformlang.readthedocs.io/en/latest/modules/regular_expression.html
+
+new: do we want to add cubic complexity and SCFG stuff at https://www.openfst.org/twiki/pub/FST/PdtExtension/ciaa12.pdf as part of pynini???
+
+new: XState is the most starred FSM repository and seems to have SCXML compatability alongside actors/spawning/inspection tooling per https://github.com/ifandelse/machina.js#machina-vs-xstate and https://github.com/topics/fsm as of Dec 27, 2026. The other special ones I see have async or support robotics stuff or go into different state machines like HFSMs. However, hierarchial state machines aren't type 3 grammar... XD. HFSMs are though. I don't see the point of trying to switch off PyFoma/Pyformlang EXCEPT for XState (mega famous) or for other state machines like HSMs that much.
+
+H> new: importing files seems to not change the alphabet at the top right of machine properties. can this be fixed?
 
 >>>
 
@@ -119,6 +135,8 @@ redo/undo (prob have already - on testing yep. idk if in instructions tho - nvm 
 
 custom canvas size (already have kinda)
 	https://github.com/fauzikliman/fsm to https://fauzikliman.github.io/fsm/
+	the main part here is to have support for presentation sizes - going left-to-right option rather than up-to-down like this is.
+	presentations have more rules though - IEEE based is 28 size text font.
 
 bidirectional arrows? when 2 states connect obth ways second arrow auto cruves to stay distinct
 	https://github.com/jaysprogram/fsm
@@ -130,6 +148,8 @@ we prob want typst/latex/lean 4 label options for the fsm gen
 macos delete action (later)
 	https://github.com/Ehsan200/fsmNinja
 	https://github.com/Ehsan200/fsmNinja/commit/a7e9219e48b5513638160ef30b4e81246dd5d6e5
+
+citing dependencies IEEE/chicago styles mixed in with sample FSA and FST in typst and latex for example stuff? (later)
 
 wsl
 cd ~/formlang-lean-bridge-expanded/formlang-lean-bridge
