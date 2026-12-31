@@ -3,7 +3,7 @@
 //   // fsm-data: {...} (Typst)  % fsm-data: {...} (LaTeX)  # fsm-data: {...} (Python)  -- fsm-data: {...} (Lean 4)
 
 function extractFsmData(text) {
-  var m = /^[ \t]*(?:\/\/|%|#|--)[ \t]*fsm-data:[ \t]*(\{.*\})[ \t]*$/m.exec(text);
+  var m = /^[ \t]*(?:\/\/|%|#|--|;|<!--)[ \t]*fsm-data:[ \t]*(\{.*\})(?:[ \t]*-->)?[ \t]*$/m.exec(text);
   return m ? m[1] : null;
 }
 
@@ -80,7 +80,7 @@ function wireImportUI() {
   box.style.cssText = "margin:8px 0;font-size:0.9rem;";
   var importButton = document.createElement("button");
   importButton.type = "button";
-  importButton.textContent = "Import diagram (.typ / .tex / .py / .lean / .dot)";
+  importButton.textContent = "Import diagram (.typ / .tex / .py / .lean / .dot / .smt2 / .jff)";
   importButton.title = "Choose a .typ, .tex, Python, Lean 4, or Graphviz DOT source file exported from this tool";
   box.appendChild(importButton);
 
@@ -91,7 +91,7 @@ function wireImportUI() {
 
   var file = document.createElement("input");
   file.type = "file";
-  file.accept = ".typ,.tex,.py,.lean,.dot,.txt";
+  file.accept = ".typ,.tex,.py,.lean,.dot,.smt2,.jff,.txt";
   file.hidden = true;
   importButton.addEventListener("click", function () { file.click(); });
   file.addEventListener("change", function () {
@@ -106,7 +106,7 @@ function wireImportUI() {
   pasteDetails.appendChild(pasteSummary);
   var area = document.createElement("textarea");
   area.rows = 4;
-  area.placeholder = "Paste the .typ / .tex / .py / .lean / .dot text here";
+  area.placeholder = "Paste the .typ / .tex / .py / .lean / .dot / .smt2 / .jff text here";
   area.style.cssText = "display:block;width:100%;box-sizing:border-box;margin:6px 0;font-family:monospace;";
   pasteDetails.appendChild(area);
 

@@ -237,7 +237,7 @@ function refreshAutomataPanel(force) {
       ? "Lean directly checks Mealy transition outputs, determinism, completeness, and endpoints."
       : mode === "moore"
         ? "Lean directly checks Moore state outputs, determinism, completeness, and endpoints."
-      : "Check the current machine's structural invariants with Lean.";
+        : "Check the current machine's structural invariants with Lean.";
   }
   var alpha = automataAlphabet(model);
   var report = automataAnalyze(model, mode, alpha);
@@ -266,6 +266,22 @@ function refreshAutomataPanel(force) {
     lean4FormatButton.disabled = !report.valid;
     lean4FormatButton.title = report.valid
       ? "Export this validated " + mode.toUpperCase() + " as standalone Lean 4 source."
+      : "Fix the listed machine property errors before exporting.";
+  }
+  var smt2FormatButton = document.getElementById("btn-smt2");
+  if (smt2FormatButton) {
+    smt2FormatButton.hidden = !exportableType;
+    smt2FormatButton.disabled = !report.valid;
+    smt2FormatButton.title = report.valid
+      ? "Export this validated " + mode.toUpperCase() + " as SMT-LIB2 (Z3 / cvc5)."
+      : "Fix the listed machine property errors before exporting.";
+  }
+  var jffFormatButton = document.getElementById("btn-jff");
+  if (jffFormatButton) {
+    jffFormatButton.hidden = !exportableType;
+    jffFormatButton.disabled = !report.valid;
+    jffFormatButton.title = report.valid
+      ? "Export this validated " + mode.toUpperCase() + " as JFLAP (.jff) XML."
       : "Fix the listed machine property errors before exporting.";
   }
   var dotPyfomaButton = document.getElementById("btn-dot-pyfoma");
@@ -361,9 +377,11 @@ function automataAcceptorFromModel(model, type, alphabet) {
       });
       cursor++;
     }
-    return { nodes: states.map(function (state, id) { return { id: id, name: state.name, accepting: state.accepting }; }),
+    return {
+      nodes: states.map(function (state, id) { return { id: id, name: state.name, accepting: state.accepting }; }),
       starts: [initial], accepts: states.map(function (state, id) { return state.accepting ? id : -1; }).filter(function (id) { return id >= 0; }),
-      edges: edgesOut, alphabet: alphabet };
+      edges: edgesOut, alphabet: alphabet
+    };
   }
 
   var nodes = model.nodes.map(function (node, id) {
@@ -371,11 +389,15 @@ function automataAcceptorFromModel(model, type, alphabet) {
     return { id: id, name: node.name, accepting: accepting };
   });
   if (type === "moore") {
-    return { nodes: nodes, starts: model.starts.slice(), accepts: nodes.filter(function (node) { return node.accepting; }).map(function (node) { return node.id; }),
-      edges: transitions.map(function (edge) { return { from: edge.from, to: edge.to, symbol: edge.symbol }; }), alphabet: alphabet };
+    return {
+      nodes: nodes, starts: model.starts.slice(), accepts: nodes.filter(function (node) { return node.accepting; }).map(function (node) { return node.id; }),
+      edges: transitions.map(function (edge) { return { from: edge.from, to: edge.to, symbol: edge.symbol }; }), alphabet: alphabet
+    };
   }
-  return { nodes: nodes, starts: model.starts.slice(), accepts: model.accepts.slice(),
-    edges: transitions.map(function (edge) { return { from: edge.from, to: edge.to, symbol: edge.symbol }; }), alphabet: alphabet };
+  return {
+    nodes: nodes, starts: model.starts.slice(), accepts: model.accepts.slice(),
+    edges: transitions.map(function (edge) { return { from: edge.from, to: edge.to, symbol: edge.symbol }; }), alphabet: alphabet
+  };
 }
 
 // Shared right-linear grammar representation. Moore outputs mark accepting
@@ -460,8 +482,10 @@ function automataMooreToMealy(model, alphabet) {
     var parts = automataTransitionParts(edge.symbol, "moore");
     return { from: edge.from, to: edge.to, symbol: parts.symbol + "/" + model.nodes[edge.to].output };
   });
-  return { nodes: model.nodes.map(function (node) { return { id: node.id, name: node.name, accepting: false }; }),
-    starts: model.starts.slice(), accepts: [], edges: edges, alphabet: alphabet };
+  return {
+    nodes: model.nodes.map(function (node) { return { id: node.id, name: node.name, accepting: false }; }),
+    starts: model.starts.slice(), accepts: [], edges: edges, alphabet: alphabet
+  };
 }
 
 function automataConvertMachine() {
@@ -486,12 +510,16 @@ function automataConvertMachine() {
     emptyWordAccepted = acceptor.accepts.indexOf(acceptor.starts[0]) >= 0;
     if (target === "nfa" || target === "dfa") result = acceptor;
     else if (target === "moore") {
-      result = { nodes: acceptor.nodes.map(function (node) { return { id: node.id, name: node.name + " / " + (node.accepting ? "accept" : "reject"), accepting: false }; }),
-        starts: acceptor.starts, accepts: [], edges: acceptor.edges, alphabet: alphabet };
+      result = {
+        nodes: acceptor.nodes.map(function (node) { return { id: node.id, name: node.name + " / " + (node.accepting ? "accept" : "reject"), accepting: false }; }),
+        starts: acceptor.starts, accepts: [], edges: acceptor.edges, alphabet: alphabet
+      };
     } else {
-      result = { nodes: acceptor.nodes.map(function (node) { return { id: node.id, name: node.name, accepting: false }; }),
+      result = {
+        nodes: acceptor.nodes.map(function (node) { return { id: node.id, name: node.name, accepting: false }; }),
         starts: acceptor.starts, accepts: [],
-        edges: acceptor.edges.map(function (edge) { var dest = acceptor.nodes[edge.to]; return { from: edge.from, to: edge.to, symbol: edge.symbol + "/" + (dest.accepting ? "accept" : "reject") }; }), alphabet: alphabet };
+        edges: acceptor.edges.map(function (edge) { var dest = acceptor.nodes[edge.to]; return { from: edge.from, to: edge.to, symbol: edge.symbol + "/" + (dest.accepting ? "accept" : "reject") }; }), alphabet: alphabet
+      };
     }
   }
   result.type = target;
@@ -561,8 +589,10 @@ function automataCreateWorkspace(name, generated, alphabet) {
     var y = page * height + (actualRows <= 1
       ? (minY + maxY) / 2
       : minY + (maxY - minY) * row / (actualRows - 1));
-    return { text: displayGeneratedStateName(node.name, i), isAcceptState: !!node.accepting,
-      x: x, y: y };
+    return {
+      text: displayGeneratedStateName(node.name, i), isAcceptState: !!node.accepting,
+      x: x, y: y
+    };
   });
   var generatedLinks = [];
   (generated.starts || []).forEach(function (i) { generatedLinks.push({ type: "StartLink", node: i, text: "", deltaX: 0, deltaY: -Math.max(50, nodeRadius * 2) }); });
@@ -664,8 +694,10 @@ function automataCreateWorkspace(name, generated, alphabet) {
   grouped.forEach(function (edge) {
     var label = automataFormatSymbolSet(edge.symbols, generatedAlphabet);
     if (edge.from === edge.to) generatedLinks.push({ type: "SelfLink", node: edge.from, text: label, anchorAngle: -Math.PI / 2 });
-    else generatedLinks.push({ type: "Link", nodeA: edge.from, nodeB: edge.to, text: label, parallelPart: 0.5,
-      perpendicularPart: curveOffsetFor(edge.from, edge.to, curveIndex++), curvePoints: null });
+    else generatedLinks.push({
+      type: "Link", nodeA: edge.from, nodeB: edge.to, text: label, parallelPart: 0.5,
+      perpendicularPart: curveOffsetFor(edge.from, edge.to, curveIndex++), curvePoints: null
+    });
   });
   flushHistory(); saveBackup();
   var newId = Workspace.create(name);
@@ -673,7 +705,7 @@ function automataCreateWorkspace(name, generated, alphabet) {
   try {
     localStorage.setItem("fsm-automata-type-" + newId, generatedType);
     localStorage.setItem("fsm-automata-alphabet-" + newId, generatedAlphabet.join(", "));
-  } catch (e) {}
+  } catch (e) { }
   Workspace.switchTo(newId);
   var data = {
     nodes: generatedNodes,
@@ -1107,13 +1139,13 @@ function automataShowRegex(syntax) {
     lean4: "Lean 4 Regex (RegexNFA.Regex): ",
     python: "Pyformlang-style regex: ",
   };
-    output.textContent = (labelMap[syntax] || labelMap.python) + expression;
-    output.hidden = false;
-    if (syntax !== "lean4") {
-      captionLanguageText = expression;
-      var langInput = document.getElementById("caption-language-text");
-      if (langInput) langInput.value = expression;
-    }
+  output.textContent = (labelMap[syntax] || labelMap.python) + expression;
+  output.hidden = false;
+  if (syntax !== "lean4") {
+    captionLanguageText = expression;
+    var langInput = document.getElementById("caption-language-text");
+    if (langInput) langInput.value = expression;
+  }
   automataStatusMessage = "Converted the equivalent right-linear grammar to a regular expression by state elimination.";
   refreshAutomataPanel(true);
 }
@@ -1128,7 +1160,7 @@ function wireAutomataUI() {
   mode.dataset.wired = "1";
   function saveSettings() {
     var id = Workspace.getActiveId();
-    try { localStorage.setItem("fsm-automata-type-" + id, mode.value); localStorage.setItem("fsm-automata-alphabet-" + id, alpha.value); } catch (e) {}
+    try { localStorage.setItem("fsm-automata-type-" + id, mode.value); localStorage.setItem("fsm-automata-alphabet-" + id, alpha.value); } catch (e) { }
     automataStatusMessage = "";
     refreshAutomataPanel(true);
   }

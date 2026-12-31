@@ -410,9 +410,11 @@ function flowExportOptions(beforeText, afterText, ppi) {
   var scale = (ppi || 96) / 96;
   var contentWidth = bounds.width || Math.max(1, pageWidthPx() - (margins.left + margins.right) * PX_PER_INCH);
   var beforeLines = flowTextLines(beforeText, contentWidth), afterLines = flowTextLines(afterText, contentWidth);
-  function textHeight(lines) { return lines.reduce(function (sum, line, index) {
-    return sum + line.lineHeight + (index && lines[index - 1].paragraphEnd ? line.lineHeight * 0.5 : 0);
-  }, 0); }
+  function textHeight(lines) {
+    return lines.reduce(function (sum, line, index) {
+      return sum + line.lineHeight + (index && lines[index - 1].paragraphEnd ? line.lineHeight * 0.5 : 0);
+    }, 0);
+  }
   var beforeHeight = textHeight(beforeLines), afterHeight = textHeight(afterLines);
   var left = margins.left * PX_PER_INCH, right = margins.right * PX_PER_INCH;
   var top = margins.top * PX_PER_INCH, bottom = margins.bottom * PX_PER_INCH;
@@ -1099,8 +1101,8 @@ function crossBrowserMousePos(e) {
     x:
       e.pageX ||
       e.clientX +
-        document.body.scrollLeft +
-        document.documentElement.scrollLeft,
+      document.body.scrollLeft +
+      document.documentElement.scrollLeft,
     y:
       e.pageY ||
       e.clientY + document.body.scrollTop + document.documentElement.scrollTop,
@@ -1187,6 +1189,72 @@ function saveAsPNG() {
   });
   else if (shouldDownload && ok) showToast(pageCount > 1 ? pageCount + " PNG pages downloaded" : "PNG downloaded");
   else if (shouldDownload) showToast("Could not download PNG", "error");
+}
+
+function saveAsWebP() {
+  var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
+  if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
+  var oldSelectedObject = selectedObject;
+  selectedObject = null;
+  var exportScale = (typeof selectedExportPpi === "function" ? selectedExportPpi() : 96) / 96;
+  var ok = true;
+  if (exportFlow()) {
+    var flowCanvas = renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96));
+    selectedObject = oldSelectedObject;
+    draw();
+    var flowOk = !shouldDownload || downloadDataURL(activeFSMFileName("webp"), flowCanvas.toDataURL("image/webp", 0.95));
+    if (shouldCopy) copyPNGCanvasToClipboard(flowCanvas).then(function (copied) {
+      if (shouldDownload && flowOk && copied) showToast("Fit-content WebP downloaded; image copied");
+      else if (shouldDownload && flowOk) showToast("Fit-content WebP downloaded; clipboard copy unavailable");
+      else if (copied) showToast("Fit-content image copied");
+      else showToast("Could not copy image", "error");
+    });
+    else if (flowOk) showToast("Fit-content WebP downloaded"); else showToast("Could not download WebP", "error");
+    return;
+  }
+  if (!exportPaged()) {
+    var fullCanvas = document.createElement("canvas");
+    fullCanvas.width = Math.round(pageWidthPx() * exportScale); fullCanvas.height = Math.round(pageHeightPx() * pageCount * exportScale);
+    var wasLocked = constrainToMargins; constrainToMargins = false;
+    var fullCtx = fullCanvas.getContext("2d"); fullCtx.scale(exportScale, exportScale);
+    drawUsing(fullCtx, EXPORT_COLORS, true);
+    constrainToMargins = wasLocked;
+    selectedObject = oldSelectedObject;
+    draw();
+    var fullOk = !shouldDownload || downloadDataURL(activeFSMFileName("webp"), fullCanvas.toDataURL("image/webp", 0.95));
+    if (shouldCopy) copyPNGCanvasToClipboard(fullCanvas).then(function (copied) {
+      if (shouldDownload && fullOk && copied) showToast("Full diagram WebP downloaded; image copied");
+      else if (shouldDownload && fullOk) showToast("Full diagram WebP downloaded; clipboard copy unavailable");
+      else if (copied) showToast("Full diagram image copied");
+      else showToast("Could not copy image", "error");
+    });
+    else if (fullOk) showToast("Full diagram WebP downloaded"); else showToast("Could not download WebP", "error");
+    return;
+  }
+  var firstPageCanvas = null;
+  for (var p = 0; p < pageCount; p++) {
+    var pageCanvas = document.createElement("canvas");
+    pageCanvas.width = Math.round(pageWidthPx() * exportScale);
+    pageCanvas.height = Math.round(pageHeightPx() * exportScale);
+    var ctx = pageCanvas.getContext("2d");
+    ctx.scale(exportScale, exportScale);
+    ctx.translate(0, -p * pageHeightPx());
+    // The paper edge clips exports; margin guides do not clip connector paths.
+    drawUsing(ctx, EXPORT_COLORS, false);
+    var suffix = pageCount > 1 ? "-" + (p + 1) : "";
+    if (p === 0) firstPageCanvas = pageCanvas;
+    if (shouldDownload) ok = downloadDataURL(activeFSMFileName("webp").replace(/\.webp$/i, suffix + ".webp"), pageCanvas.toDataURL("image/webp", 0.95)) && ok;
+  }
+  selectedObject = oldSelectedObject;
+  draw();
+  if (shouldCopy) copyPNGCanvasToClipboard(firstPageCanvas).then(function (copied) {
+    if (shouldDownload && ok && copied) showToast(pageCount > 1 ? pageCount + " WebP pages downloaded; page 1 image copied" : "WebP downloaded; image copied");
+    else if (shouldDownload && ok) showToast(pageCount > 1 ? pageCount + " WebP pages downloaded; clipboard copy unavailable" : "WebP downloaded; clipboard copy unavailable");
+    else if (copied) showToast(pageCount > 1 ? "Page 1 image copied" : "Image copied");
+    else showToast("Could not copy image", "error");
+  });
+  else if (shouldDownload && ok) showToast(pageCount > 1 ? pageCount + " WebP pages downloaded" : "WebP downloaded");
+  else if (shouldDownload) showToast("Could not download WebP", "error");
 }
 
 function saveAsSVG() {
@@ -1376,6 +1444,77 @@ function saveAsLean4() {
   return true;
 }
 
+function saveAsSmt2() {
+  var type = automataSelectedType();
+  if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
+    showToast("Select NFA, DFA, Moore, or Mealy in Machine properties for SMT-LIB2 export", "error");
+    return false;
+  }
+  var model = automataBuildModel(), alphabet = automataAlphabet(model), report = automataAnalyze(model, type, alphabet);
+  if (!report.valid) {
+    showToast("Fix the machine property errors before SMT-LIB2 export", "error");
+    return false;
+  }
+  var source;
+  try {
+    source = new ExportAsSmt2().toSmt2(model, type, alphabet, snapshotJSON());
+  } catch (error) {
+    showToast("Could not export SMT-LIB2 source: " + error.message, "error");
+    return false;
+  }
+  var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
+  if (!shouldCopy && !shouldDownload) {
+    showToast("Select Copy export, Download export, or both", "error");
+    return false;
+  }
+  var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("smt2"), source, "text/plain;charset=utf-8");
+  Promise.resolve(shouldCopy ? copyToClipboard(source) : false).then(function (copied) {
+    if (shouldDownload && downloaded && shouldCopy && copied) showToast("SMT-LIB2 file downloaded and copied");
+    else if (shouldDownload && downloaded && shouldCopy) showToast("SMT-LIB2 file downloaded; clipboard copy unavailable", "error");
+    else if (shouldDownload && downloaded) showToast("SMT-LIB2 file downloaded");
+    else if (shouldDownload && shouldCopy && copied) showToast("Could not download SMT-LIB2 file; source copied", "error");
+    else if (shouldDownload) showToast("Could not download SMT-LIB2 file", "error");
+    else if (copied) showToast("SMT-LIB2 source copied to clipboard");
+    else showToast("Could not copy SMT-LIB2 source", "error");
+  });
+  return true;
+}
+
+function saveAsJff() {
+  var type = automataSelectedType();
+  if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
+    showToast("Select NFA, DFA, Moore, or Mealy in Machine properties for JFLAP (.jff) export", "error");
+    return false;
+  }
+  var model = automataBuildModel(), alphabet = automataAlphabet(model), report = automataAnalyze(model, type, alphabet);
+  if (!report.valid) {
+    showToast("Fix the machine property errors before JFLAP (.jff) export", "error");
+    return false;
+  }
+  var source;
+  try {
+    source = new ExportAsJff().toJff(model, type, alphabet, snapshotJSON());
+  } catch (error) {
+    showToast("Could not export JFLAP (.jff) source: " + error.message, "error");
+    return false;
+  }
+  var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
+  if (!shouldCopy && !shouldDownload) {
+    showToast("Select Copy export, Download export, or both", "error");
+    return false;
+  }
+  var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("jff"), source, "application/xml;charset=utf-8");
+  Promise.resolve(shouldCopy ? copyToClipboard(source) : false).then(function (copied) {
+    if (shouldDownload && downloaded && shouldCopy && copied) showToast("JFLAP (.jff) file downloaded and copied");
+    else if (shouldDownload && downloaded && shouldCopy) showToast("JFLAP (.jff) file downloaded; clipboard copy unavailable", "error");
+    else if (shouldDownload && downloaded) showToast("JFLAP (.jff) file downloaded");
+    else if (shouldDownload && shouldCopy && copied) showToast("Could not download JFLAP (.jff) file; source copied", "error");
+    else if (shouldDownload) showToast("Could not download JFLAP (.jff) file", "error");
+    else if (copied) showToast("JFLAP (.jff) source copied to clipboard");
+    else showToast("Could not copy JFLAP (.jff) source", "error");
+  });
+  return true;
+}
 
 function captionFontSize() {
   return Math.max(10, Math.round(styleLinkFontSize * 0.85));

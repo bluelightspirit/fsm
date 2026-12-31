@@ -8,6 +8,7 @@ function wireUI() {
   var redoBtn = document.getElementById("btn-redo");
   var clearBtn = document.getElementById("btn-clear");
   var pngBtn = document.getElementById("btn-png");
+  var webpBtn = document.getElementById("btn-webp");
   var svgBtn = document.getElementById("btn-svg");
   var latexBtn = document.getElementById("btn-latex");
   var titleEl = document.getElementById("current-fsm-name");
@@ -59,14 +60,14 @@ function wireUI() {
       if (dialog.returnValue !== "delete") return;
       // The sidebar may have changed while the confirmation was open.
       if (!Workspace.list().some(function (item) { return item.id === fsm.id; })) return;
-    var wasActive = fsm.id === Workspace.getActiveId();
-    Workspace.remove(fsm.id);
-    if (wasActive) {
-      restoreBackup();
-      History.reset(snapshotJSON());
-      draw();
-    }
-    updateTitle();
+      var wasActive = fsm.id === Workspace.getActiveId();
+      Workspace.remove(fsm.id);
+      if (wasActive) {
+        restoreBackup();
+        History.reset(snapshotJSON());
+        draw();
+      }
+      updateTitle();
     };
     dialog.showModal();
   }
@@ -159,11 +160,14 @@ function wireUI() {
     };
   }
   bindExport(pngBtn, saveAsPNG);
+  bindExport(webpBtn, saveAsWebP);
   bindExport(svgBtn, saveAsSVG);
   bindExport(latexBtn, saveAsLaTeX);
   bindExport(document.getElementById("btn-pyfoma"), saveAsPyFoma);
   bindExport(document.getElementById("btn-pyformlang"), saveAsPyformlang);
   bindExport(document.getElementById("btn-lean4"), saveAsLean4);
+  bindExport(document.getElementById("btn-smt2"), saveAsSmt2);
+  bindExport(document.getElementById("btn-jff"), saveAsJff);
   bindExport(document.getElementById("btn-dot-pyfoma"), function () { saveAsDOT("pyfoma"); });
   bindExport(document.getElementById("btn-dot-pyformlang"), function () { saveAsDOT("pyformlang"); });
   if (typeof wireStyleUI === "function") wireStyleUI();
