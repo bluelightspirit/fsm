@@ -139,3 +139,15 @@ var FSM_REGEX_EXAMPLES = [
   { name: "Integer 2 through 36", regex: "[2-9]|[12]\\d|3[0-6]", mode: "dfa", states: 28, transitions: 280 },
   { name: "Decimal with two fractional digits", regex: "\\d+(\\.\\d\\d)?", mode: "dfa", states: 43, transitions: 473 },
 ];
+
+function fsmExampleDataWithLabelMode(example, labelMode) {
+  var data = JSON.parse(JSON.stringify(example.data));
+  data.labelModeDefault = labelMode;
+  data.nodes.forEach(function (node) { node.labelMode = labelMode; });
+  data.links.forEach(function (link) { link.labelMode = labelMode; });
+  return data;
+}
+
+function fsmRegexExampleOutputMode(example, selection) {
+  return selection === "nfa" || selection === "dfa" ? selection : example.mode || "nfa";
+}

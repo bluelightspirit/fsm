@@ -13,13 +13,68 @@ function Link(a, b) {
   this.curvePoints = null; // optional route handles for the whole link
 }
 
+function autoCurveBidirectionalLink(link, existingLinks, radius) {
+  if (link.nodeA == null || link.nodeB == null || link.nodeA === link.nodeB) return;
+  var reverse = existingLinks.filter(function (other) {
+    return other.nodeA === link.nodeB && other.nodeB === link.nodeA;
+  });
+  if (!reverse.length) return;
+
+  function hasCurve(arrow) {
+    return !!arrow.perpendicularPart || (Array.isArray(arrow.curvePoints) && arrow.curvePoints.length > 0);
+  }
+  function curveDirection(arrow) {
+    if (Array.isArray(arrow.curvePoints) && arrow.curvePoints.length) {
+      var offsets = [];
+      arrow.curvePoints.forEach(function (point) {
+        if (typeof point.perpendicular === "number") offsets.push(point.perpendicular);
+        else {
+          if (point.c1 && typeof point.c1.perpendicular === "number") offsets.push(point.c1.perpendicular);
+          if (point.c2 && typeof point.c2.perpendicular === "number") offsets.push(point.c2.perpendicular);
+        }
+      });
+      var total = offsets.reduce(function (sum, offset) { return sum + offset; }, 0);
+      if (total) return Math.sign(total);
+      var first = offsets.find(function (offset) { return offset !== 0; });
+      if (first) return Math.sign(first);
+    }
+    return Math.sign(arrow.perpendicularPart || 0);
+  }
+  var reference = reverse.find(hasCurve) || (hasCurve(link) ? link : null);
+  var direction = reference ? curveDirection(reference) || 1 : 1;
+  var offset = direction * Math.max(24, (Number(radius) || 30) * 1.2);
+  if (!hasCurve(link)) link.perpendicularPart = offset;
+  reverse.forEach(function (arrow) {
+    if (!hasCurve(arrow)) arrow.perpendicularPart = offset;
+  });
+}
+
+function linkPageIndex(x, y) {
+  return typeof pageIndexForPosition === "function"
+    ? pageIndexForPosition(x, y)
+    : Math.max(0, Math.min(pageCount - 1, Math.floor(y / pageHeightPx())));
+}
+
+function linkCanvasWidth() {
+  return typeof canvasWidthPx === "function" ? canvasWidthPx() : pageWidthPx();
+}
+
+function linkCanvasHeight() {
+  return typeof canvasHeightPx === "function" ? canvasHeightPx() : pageHeightPx() * pageCount;
+}
+
 Link.prototype._curvePageBreaks = function (start, end) {
-  var ph = typeof pageHeightPx === "function" ? pageHeightPx() : 1056;
-  var lo = Math.min(start.y, end.y), hi = Math.max(start.y, end.y);
+  var horizontal = typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally();
+  var dimension = horizontal
+    ? (typeof pageWidthPx === "function" ? pageWidthPx() : 816)
+    : (typeof pageHeightPx === "function" ? pageHeightPx() : 1056);
+  var startPosition = horizontal ? start.x : start.y;
+  var endPosition = horizontal ? end.x : end.y;
+  var lo = Math.min(startPosition, endPosition), hi = Math.max(startPosition, endPosition);
   var breaks = [0, 1];
-  if (Math.abs(end.y - start.y) > 1e-6) {
-    for (var y = (Math.floor(lo / ph) + 1) * ph; y < hi - 1e-6; y += ph) {
-      var t = (y - start.y) / (end.y - start.y);
+  if (Math.abs(endPosition - startPosition) > 1e-6) {
+    for (var position = (Math.floor(lo / dimension) + 1) * dimension; position < hi - 1e-6; position += dimension) {
+      var t = (position - startPosition) / (endPosition - startPosition);
       if (t > 1e-6 && t < 1 - 1e-6) breaks.push(t);
     }
   }
@@ -28,33 +83,51 @@ Link.prototype._curvePageBreaks = function (start, end) {
 };
 
 Link.prototype._linkCenters = function () {
-  var ph = pageHeightPx(), gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
+  var horizontal = typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally();
+  var pageW = pageWidthPx(), pageH = pageHeightPx();
   var reach = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
   function candidates(node) {
     var out = [];
-    function addAt(y) {
-      var page = Math.max(0, Math.min(pageCount - 1, Math.floor(y / ph)));
+    function addAt(x, y) {
+      var page = linkPageIndex(x, y);
       var margins = typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins;
-      var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(node, page, margins) : [node.x];
-      centers.forEach(function (x) { out.push({ x: x, y: y }); });
+      var positionedNode = { x: x, y: y, text: node.text, labelMode: node.labelMode };
+      var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(positionedNode, page, margins) : [x];
+      centers.forEach(function (centerX) { out.push({ x: centerX, y: y }); });
     }
-    addAt(node.y);
-    for (var p = 0; p + 1 < pageCount; p++) {
-      var nextTop = (p + 1) * ph + pageMargins.top * PX_PER_INCH;
-      var priorBottom = (p + 1) * ph - pageMargins.bottom * PX_PER_INCH;
-      if (Math.abs(node.y - nextTop) <= reach) addAt(node.y - gap);
-      if (Math.abs(node.y - priorBottom) <= reach) addAt(node.y + gap);
+    addAt(node.x, node.y);
+    if (horizontal) {
+      for (var hp = 0; hp + 1 < pageCount; hp++) {
+        var priorMargins = marginsForPage(hp), nextMargins = marginsForPage(hp + 1);
+        var nextLeft = (hp + 1) * pageW + nextMargins.left * PX_PER_INCH;
+        var priorRight = (hp + 1) * pageW - priorMargins.right * PX_PER_INCH;
+        var gap = (priorMargins.right + nextMargins.left) * PX_PER_INCH;
+        if (Math.abs(node.x - nextLeft) <= reach) addAt(node.x - gap, node.y);
+        if (Math.abs(node.x - priorRight) <= reach) addAt(node.x + gap, node.y);
+      }
+    } else {
+      var gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
+      for (var p = 0; p + 1 < pageCount; p++) {
+        var nextTop = (p + 1) * pageH + pageMargins.top * PX_PER_INCH;
+        var priorBottom = (p + 1) * pageH - pageMargins.bottom * PX_PER_INCH;
+        if (Math.abs(node.y - nextTop) <= reach) addAt(node.x, node.y - gap);
+        if (Math.abs(node.y - priorBottom) <= reach) addAt(node.x, node.y + gap);
+      }
     }
     return out;
   }
-  function choose(node, highY, towardX) {
+  function choose(node, high, toward) {
     var list = candidates(node), best = list[0];
     for (var i = 1; i < list.length; i++) {
-      if (highY ? list[i].y > best.y : list[i].y < best.y) best = list[i];
-      else if (list[i].y === best.y) {
-        if (towardX > node.x && list[i].x > best.x) best = list[i];
-        else if (towardX < node.x && list[i].x < best.x) best = list[i];
-        else if (towardX === node.x && Math.abs(list[i].x - node.x) < Math.abs(best.x - node.x)) best = list[i];
+      var position = horizontal ? list[i].x : list[i].y;
+      var bestPosition = horizontal ? best.x : best.y;
+      if (high ? position > bestPosition : position < bestPosition) best = list[i];
+      else if (position === bestPosition) {
+        if (!horizontal && toward.x > node.x && list[i].x > best.x) best = list[i];
+        else if (!horizontal && toward.x < node.x && list[i].x < best.x) best = list[i];
+        else if (!horizontal && toward.x === node.x && Math.abs(list[i].x - node.x) < Math.abs(best.x - node.x)) best = list[i];
+        else if (horizontal && toward.y > node.y && list[i].y > best.y) best = list[i];
+        else if (horizontal && toward.y < node.y && list[i].y < best.y) best = list[i];
       }
     }
     return best;
@@ -62,8 +135,8 @@ Link.prototype._linkCenters = function () {
   // When either state straddles a page seam, route from the fragment on the
   // source side toward the fragment on the destination side. This lets the
   // curve continue across the printable-area gap instead of ending in it.
-  var down = this.nodeB.y >= this.nodeA.y;
-  var a = choose(this.nodeA, !down, this.nodeB.x), b = choose(this.nodeB, down, this.nodeA.x);
+  var forward = horizontal ? this.nodeB.x >= this.nodeA.x : this.nodeB.y >= this.nodeA.y;
+  var a = choose(this.nodeA, !forward, this.nodeB), b = choose(this.nodeB, forward, this.nodeA);
   return { a: a, b: b };
 };
 
@@ -74,39 +147,54 @@ Link.prototype._visibleCirclePoint = function (node, center, toward, inset, pref
     var vl = Math.sqrt(vx * vx + vy * vy) || 1;
     return { x: center.x + vx / vl * radius, y: center.y + vy / vl * radius };
   }
-  var ph = pageHeightPx();
+  var horizontal = typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally();
+  var pageW = pageWidthPx(), pageH = pageHeightPx();
   var pad = Math.max(0, inset || 0) + Math.max(1, styleLineWidth || 1);
-  var left = pageMargins.left * PX_PER_INCH + pad;
-  var right = pageWidthPx() - pageMargins.right * PX_PER_INCH - pad;
   var reach = Math.max(radius, styleStateFontSize * 0.75) + 2;
-  var gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
   var circleCenters = [];
-  function addCircleCenters(y) {
-    var page = Math.max(0, Math.min(pageCount - 1, Math.floor(y / ph)));
+  function addCircleCenters(x, y) {
+    var page = linkPageIndex(x, y);
     var margins = typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins;
-    var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(node, page, margins) : [node.x];
-    centers.forEach(function (x) { circleCenters.push({ x: x, y: y }); });
+    var positionedNode = { x: x, y: y, text: node.text, labelMode: node.labelMode };
+    var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(positionedNode, page, margins) : [x];
+    centers.forEach(function (centerX) { circleCenters.push({ x: centerX, y: y }); });
   }
-  addCircleCenters(node.y);
-  for (var p = 0; p + 1 < pageCount; p++) {
-    var nextTop = (p + 1) * ph + pageMargins.top * PX_PER_INCH;
-    var priorBottom = (p + 1) * ph - pageMargins.bottom * PX_PER_INCH;
-    if (Math.abs(node.y - nextTop) <= reach) addCircleCenters(node.y - gap);
-    if (Math.abs(node.y - priorBottom) <= reach) addCircleCenters(node.y + gap);
+  addCircleCenters(node.x, node.y);
+  if (horizontal) {
+    for (var hp = 0; hp + 1 < pageCount; hp++) {
+      var priorMargins = marginsForPage(hp), nextMargins = marginsForPage(hp + 1);
+      var nextLeft = (hp + 1) * pageW + nextMargins.left * PX_PER_INCH;
+      var priorRight = (hp + 1) * pageW - priorMargins.right * PX_PER_INCH;
+      var gap = (priorMargins.right + nextMargins.left) * PX_PER_INCH;
+      if (Math.abs(node.x - nextLeft) <= reach) addCircleCenters(node.x - gap, node.y);
+      if (Math.abs(node.x - priorRight) <= reach) addCircleCenters(node.x + gap, node.y);
+    }
+  } else {
+    var gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
+    for (var p = 0; p + 1 < pageCount; p++) {
+      var nextTop = (p + 1) * pageH + pageMargins.top * PX_PER_INCH;
+      var priorBottom = (p + 1) * pageH - pageMargins.bottom * PX_PER_INCH;
+      if (Math.abs(node.y - nextTop) <= reach) addCircleCenters(node.x, node.y - gap);
+      if (Math.abs(node.y - priorBottom) <= reach) addCircleCenters(node.x, node.y + gap);
+    }
   }
   preferredPage = preferredPage == null
-    ? Math.max(0, Math.min(pageCount - 1, Math.floor(node.y / ph)))
+    ? linkPageIndex(node.x, node.y)
     : Math.max(0, Math.min(pageCount - 1, preferredPage));
   var best = null, bestScore = Infinity;
   // Check every rendered fragment of a split state, preferring the fragment
   // at the state's actual page position. That lets an arrow from page 2 attach
   // to the visible page 1 arc instead of being stuck on its duplicate.
   circleCenters.forEach(function (circleCenter) {
-    var page = Math.max(0, Math.min(pageCount - 1, Math.floor(circleCenter.y / ph)));
-    var top = page * ph + pageMargins.top * PX_PER_INCH + pad;
-    var bottom = (page + 1) * ph - pageMargins.bottom * PX_PER_INCH - pad;
+    var page = linkPageIndex(circleCenter.x, circleCenter.y);
+    var origin = typeof pageOrigin === "function" ? pageOrigin(page) : { x: 0, y: page * pageH };
+    var margins = typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins;
+    var left = origin.x + margins.left * PX_PER_INCH + pad;
+    var right = origin.x + pageW - margins.right * PX_PER_INCH - pad;
+    var top = origin.y + margins.top * PX_PER_INCH + pad;
+    var bottom = origin.y + pageH - margins.bottom * PX_PER_INCH - pad;
     var columns = typeof printableColumnRects === "function"
-      ? printableColumnRects(page, typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins)
+      ? printableColumnRects(page, margins)
       : [];
     var column = null;
     if (columns.length === 2) {
@@ -223,14 +311,15 @@ Link.prototype.moveCurveHandle = function (handleIndex, x, y) {
   var dx = centers.b.x - centers.a.x, dy = centers.b.y - centers.a.y;
   var length2 = dx * dx + dy * dy || 1;
   if (typeof pageHeightPx === "function") {
-    x = Math.max(2, Math.min(pageWidthPx() - 2, x));
-    y = Math.max(2, Math.min(pageCount * pageHeightPx() - 2, y));
+    x = Math.max(2, Math.min(linkCanvasWidth() - 2, x));
+    y = Math.max(2, Math.min(linkCanvasHeight() - 2, y));
   }
   var parallel = ((x - centers.a.x) * dx + (y - centers.a.y) * dy) / length2;
   var perpendicular = (dx * (y - centers.a.y) - dy * (x - centers.a.x)) / Math.sqrt(length2);
   var spec = this.curvePoints[handle.segment];
   spec.t = Math.max(-0.5, Math.min(1.5, parallel));
-  spec.perpendicular = Math.max(-pageHeightPx(), Math.min(pageHeightPx(), perpendicular));
+  var routeLimit = Math.max(pageWidthPx(), pageHeightPx());
+  spec.perpendicular = Math.max(-routeLimit, Math.min(routeLimit, perpendicular));
   this.perpendicularPart = Math.abs(spec.perpendicular) > 0.5 ? this.perpendicularPart || 1 : this.perpendicularPart;
 };
 
@@ -248,9 +337,9 @@ Link.prototype.getAnchorPoint = function () {
     dy * this.parallelPart +
     (dx * this.perpendicularPart) / scale;
   var padding = Math.max(2, styleLineWidth || 1);
-  var maxX = typeof pageWidthPx === "function" ? pageWidthPx() - padding : Infinity;
+  var maxX = typeof pageWidthPx === "function" ? linkCanvasWidth() - padding : Infinity;
   var maxY = typeof pageHeightPx === "function" && typeof pageCount !== "undefined"
-    ? pageHeightPx() * pageCount - padding
+    ? linkCanvasHeight() - padding
     : Infinity;
   return {
     x: Math.max(padding, Math.min(maxX, x)),
@@ -265,8 +354,8 @@ Link.prototype.setAnchorPoint = function (x, y) {
   var scale = Math.sqrt(dx * dx + dy * dy);
   if (scale < 1e-6) return;
   if (typeof pageWidthPx === "function" && typeof pageHeightPx === "function") {
-    x = Math.max(2, Math.min(pageWidthPx() - 2, x));
-    y = Math.max(2, Math.min(pageHeightPx() * pageCount - 2, y));
+    x = Math.max(2, Math.min(linkCanvasWidth() - 2, x));
+    y = Math.max(2, Math.min(linkCanvasHeight() - 2, y));
   }
   this.parallelPart =
     (dx * (x - this.nodeA.x) + dy * (y - this.nodeA.y)) / (scale * scale);
@@ -292,8 +381,8 @@ Link.prototype.setAnchorPoint = function (x, y) {
 Link.prototype.getEndPointsAndCircle = function () {
   if (this.perpendicularPart == 0 && !this.curvePoints) {
     var centers = this._linkCenters();
-    var sourcePage = Math.max(0, Math.min(pageCount - 1, Math.floor(centers.a.y / pageHeightPx())));
-    var targetPage = Math.max(0, Math.min(pageCount - 1, Math.floor(centers.b.y / pageHeightPx())));
+    var sourcePage = linkPageIndex(centers.a.x, centers.a.y);
+    var targetPage = linkPageIndex(centers.b.x, centers.b.y);
     var start = this._visibleCirclePoint(this.nodeA, centers.a, centers.b, 0, sourcePage);
     var end = this._visibleCirclePoint(this.nodeB, centers.b, centers.a, styleArrowSize || 0, targetPage);
     return {
@@ -317,12 +406,12 @@ Link.prototype.getEndPointsAndCircle = function () {
   var al = Math.sqrt(ax * ax + ay * ay), bl = Math.sqrt(bx * bx + by * by);
   if (al < 1e-6) { ax = b.x - a.x; ay = b.y - a.y; al = Math.sqrt(ax * ax + ay * ay) || 1; }
   if (bl < 1e-6) { bx = b.x - a.x; by = b.y - a.y; bl = Math.sqrt(bx * bx + by * by) || 1; }
-  var sourcePage = Math.max(0, Math.min(pageCount - 1, Math.floor(a.y / pageHeightPx())));
+  var sourcePage = linkPageIndex(a.x, a.y);
   var start = this._visibleCirclePoint(this.nodeA, a, { x: a.x + ax, y: a.y + ay }, 0, sourcePage);
   // The final route handle selects which visible copy of a split destination
   // receives the arrowhead. Dragging that handle across a page break switches
   // between the page fragments instead of locking the tip to the source page.
-  var targetPage = Math.max(0, Math.min(pageCount - 1, Math.floor(last.y / pageHeightPx())));
+  var targetPage = linkPageIndex(last.x, last.y);
   var end = this._visibleCirclePoint(this.nodeB, b, { x: b.x - bx, y: b.y - by }, styleArrowSize || 0, targetPage);
   var startX = start.x, startY = start.y;
   var endX = end.x, endY = end.y;

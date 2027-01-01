@@ -1,6 +1,5 @@
-// Page-sized canvas at 96 px per inch, growing downward one page at a time.
-// State x positions stay within the outer page margins. Y remains continuous
-// across pages; rendering clips states and transitions to printable columns.
+// Page-sized canvas at 96 px per inch. Portrait pages stack vertically; landscape
+// and presentation slides share a row. Rendering clips to printable areas.
 
 var PX_PER_INCH = 96;
 var PAGE_MARGIN_PRESETS = {
@@ -52,7 +51,16 @@ var constrainToMargins = true; // serialized as before; now locks state and labe
 var showCurveHandles = true;
 var includeCurveHandlesInExports = false;
 var MAX_PAGES = 20;
-var PAGE_SIZES = { letter: { label: "US Letter", w: 8.5, h: 11 }, a4: { label: "A4", w: 210 / 25.4, h: 297 / 25.4 } };
+var PAGE_SIZES = {
+  letter: { label: "US Letter", w: 8.5, h: 11, paper: "us-letter" },
+  a4: { label: "A4", w: 210 / 25.4, h: 297 / 25.4, paper: "a4" },
+  "letter-landscape": { label: "US Letter landscape", w: 11, h: 8.5 },
+  "a4-landscape": { label: "A4 landscape", w: 297 / 25.4, h: 210 / 25.4 },
+  "slide-16-9": { label: "Presentation 16:9", w: 13 + 1 / 3, h: 7.5 },
+  "slide-ieee": { label: "IEEE presentation 16:9 (28 pt text)", w: 13 + 1 / 3, h: 7.5 },
+  "slide-16-10": { label: "Presentation 16:10", w: 12, h: 7.5 },
+  "slide-4-3": { label: "Presentation 4:3", w: 10, h: 7.5 },
+};
 var pageSizeKey = "letter";
 var pageCount = 1;
 var __pagesLast = "";
@@ -64,6 +72,105 @@ function editorPixelRatio() { return Math.max(1, Number(window.devicePixelRatio)
 
 function pageHeightPx() {
   return Math.round(PAGE_SIZES[pageSizeKey].h * PX_PER_INCH);
+}
+
+function pagesLayOutHorizontally(key) {
+  key = key || pageSizeKey;
+  return key === "letter-landscape" || key === "a4-landscape" ||
+    key === "slide-16-9" || key === "slide-ieee" || key === "slide-16-10" || key === "slide-4-3";
+}
+
+function pageOrigin(page) {
+  return pagesLayOutHorizontally()
+    ? { x: page * pageWidthPx(), y: 0 }
+    : { x: 0, y: page * pageHeightPx() };
+}
+
+function canvasWidthPx() {
+  return pageWidthPx() * (pagesLayOutHorizontally() ? pageCount : 1);
+}
+
+function canvasHeightPx() {
+  return pageHeightPx() * (pagesLayOutHorizontally() ? 1 : pageCount);
+}
+
+function pageIndexForPosition(x, y) {
+  var coordinate = pagesLayOutHorizontally() ? x / pageWidthPx() : y / pageHeightPx();
+  return Math.max(0, Math.min(Math.max(1, pageCount) - 1, Math.floor(coordinate)));
+}
+
+function remapDiagramForPageSize(oldKey, newKey) {
+  var oldHorizontal = pagesLayOutHorizontally(oldKey);
+  var newHorizontal = pagesLayOutHorizontally(newKey);
+  if (oldHorizontal === newHorizontal && !(oldHorizontal && oldKey !== newKey)) return;
+  var oldSize = PAGE_SIZES[oldKey], newSize = PAGE_SIZES[newKey];
+  var oldWidth = Math.round(oldSize.w * PX_PER_INCH), oldHeight = Math.round(oldSize.h * PX_PER_INCH);
+  var newWidth = Math.round(newSize.w * PX_PER_INCH), newHeight = Math.round(newSize.h * PX_PER_INCH);
+  function remap(point) {
+    if (oldHorizontal && newHorizontal) {
+      var page = Math.max(0, Math.floor(point.x / oldWidth));
+      return {
+        x: page * newWidth + (point.x - page * oldWidth) * newWidth / oldWidth,
+        y: point.y * newHeight / oldHeight,
+      };
+    }
+    if (oldHorizontal) {
+      var page = Math.max(0, Math.floor(point.x / oldWidth));
+      var localX = point.x - page * oldWidth;
+      return {
+        x: point.y * newWidth / oldHeight,
+        y: page * newHeight + localX * newHeight / oldWidth,
+      };
+    }
+    var page = Math.max(0, Math.floor(point.y / oldHeight));
+    var localY = point.y - page * oldHeight;
+    return {
+      x: page * newWidth + localY * newWidth / oldHeight,
+      y: point.x * newHeight / oldWidth,
+    };
+  }
+  if (typeof nodes !== "undefined") nodes.forEach(function (node) {
+    var point = remap(node);
+    node.x = point.x;
+    node.y = point.y;
+  });
+  if (oldHorizontal !== newHorizontal && typeof links !== "undefined") {
+    function transposeCurveHandles(point) {
+      if (!point || typeof point !== "object") return;
+      Object.keys(point).forEach(function (key) {
+        if (key === "perpendicular" && typeof point[key] === "number") point[key] = -point[key];
+        else if (point[key] && typeof point[key] === "object") transposeCurveHandles(point[key]);
+      });
+    }
+    var linksToTranspose = links.slice();
+    if (typeof currentLink !== "undefined" && currentLink && linksToTranspose.indexOf(currentLink) < 0) {
+      linksToTranspose.push(currentLink);
+    }
+    linksToTranspose.forEach(function (link) {
+      if (!link) return;
+      var labelDx = link.labelDx;
+      link.labelDx = link.labelDy;
+      link.labelDy = labelDx;
+      if (typeof link.deltaX === "number" && typeof link.deltaY === "number") {
+        var deltaX = link.deltaX;
+        link.deltaX = link.deltaY;
+        link.deltaY = deltaX;
+      }
+      if (typeof link.anchorAngle === "number") link.anchorAngle = Math.PI / 2 - link.anchorAngle;
+      if (typeof link.perpendicularPart === "number") link.perpendicularPart = -link.perpendicularPart;
+      transposeCurveHandles(link.curvePoints);
+    });
+  }
+  [
+    ["captionX", "captionY"],
+    ["captionAlphabetX", "captionAlphabetY"],
+    ["captionLanguageX", "captionLanguageY"],
+  ].forEach(function (pair) {
+    if (typeof window === "undefined" || typeof window[pair[0]] !== "number" || typeof window[pair[1]] !== "number") return;
+    var point = remap({ x: window[pair[0]], y: window[pair[1]] });
+    window[pair[0]] = point.x;
+    window[pair[1]] = point.y;
+  });
 }
 
 // ---- per-page margins ------------------------------------------------------------------------
@@ -187,7 +294,7 @@ function marginsAt(margins, p) {
 }
 
 function pageIndexForY(y) {
-  return Math.max(0, Math.min(Math.max(1, pageCount) - 1, Math.floor(y / pageHeightPx())));
+  return pageIndexForPosition(0, y);
 }
 
 function afterMarginChange(redraw) {
@@ -270,6 +377,7 @@ function setPageMargins(margins, redraw) {
 }
 
 function setPageSize(key, redraw) {
+  if (PAGE_SIZES[key] && key !== pageSizeKey) remapDiagramForPageSize(pageSizeKey, key);
   pageSizeKey = PAGE_SIZES[key] ? key : "letter";
   if (pageMargins.preset !== "custom" && pageMargins.preset !== "custom2") {
     var preset = marginPresetValues(pageMargins.preset, pageSizeKey);
@@ -286,6 +394,18 @@ function setPageSize(key, redraw) {
   if (redraw && typeof draw === "function") draw();
 }
 
+function selectPageSize(key) {
+  if (key === "slide-ieee") {
+    var fontSize = Math.ceil((28 / 0.75 / styleDiagramScale) * 1000) / 1000;
+    applyStyle({ stateFontSize: fontSize, linkFontSize: fontSize }, true);
+    syncStyleInputs();
+    clearPageMarginOverrides();
+    pageMarginMode = "all";
+    setPageMargins({ preset: "custom", top: 0, bottom: 0, left: 0, right: 0 }, false);
+  }
+  setPageSize(key, true);
+}
+
 // The plain fields are the effective outer margins. .base preserves the selected
 // profile margins so two-column exports can keep edge/per-column overrides local.
 function pageMarginsForExport() {
@@ -299,12 +419,13 @@ function pageMarginsForExport() {
 }
 
 function printableColumnRects(page, margins) {
+  var origin = pageOrigin(page);
   var base = margins && margins.base ? margins.base : pageMargins;
   if (pageColumnCount() !== 2) {
     var pageMargin = marginsForColumn(page, 0);
-    var left = pageMargin.left * PX_PER_INCH;
-    var right = pageWidthPx() - pageMargin.right * PX_PER_INCH;
-    var top = page * pageHeightPx() + pageMargin.top * PX_PER_INCH;
+    var left = origin.x + pageMargin.left * PX_PER_INCH;
+    var right = origin.x + pageWidthPx() - pageMargin.right * PX_PER_INCH;
+    var top = origin.y + pageMargin.top * PX_PER_INCH;
     var height = Math.max(0, pageHeightPx() - (pageMargin.top + pageMargin.bottom) * PX_PER_INCH);
     return [{ x: left, y: top, width: Math.max(0, right - left), height: height }];
   }
@@ -318,8 +439,8 @@ function printableColumnRects(page, margins) {
   function rect(column) {
     var cm = columnMargins[column];
     return {
-      x: left + column * (columnWidth + gutter) + (cm.left - base.left) * PX_PER_INCH,
-      y: page * pageHeightPx() + cm.top * PX_PER_INCH,
+      x: origin.x + left + column * (columnWidth + gutter) + (cm.left - base.left) * PX_PER_INCH,
+      y: origin.y + cm.top * PX_PER_INCH,
       width: Math.max(0, columnWidth - ((cm.left - base.left) + (cm.right - base.right)) * PX_PER_INCH),
       height: Math.max(0, pageHeightPx() - (cm.top + cm.bottom) * PX_PER_INCH),
     };
@@ -338,8 +459,11 @@ function nodeColumnCopies(node, page, margins) {
   if (!constrainToMargins || pageColumnCount() !== 2) return [{ x: node.x, columnIndex: null }];
   var columns = printableColumnRects(page, margins);
   if (columns.length !== 2) return [{ x: node.x, columnIndex: null }];
+  var localX = node.x - pageOrigin(page).x;
   var leftEdge = columns[0].x + columns[0].width;
   var rightEdge = columns[1].x;
+  leftEdge -= pageOrigin(page).x;
+  rightEdge -= pageOrigin(page).x;
   var gap = rightEdge - leftEdge;
   if (gap <= 0) return [{ x: node.x, columnIndex: null }];
   var textWidth = 0;
@@ -347,16 +471,17 @@ function nodeColumnCopies(node, page, margins) {
     textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || "", node.labelMode), styleStateFontSize);
   }
   var reach = Math.max(nodeRadius, textWidth / 2) + 2;
-  if (node.x >= leftEdge && node.x <= rightEdge) {
-    return [{ x: leftEdge, columnIndex: 0 }, { x: rightEdge, columnIndex: 1 }];
+  var offsetX = pageOrigin(page).x;
+  if (localX >= leftEdge && localX <= rightEdge) {
+    return [{ x: offsetX + leftEdge, columnIndex: 0 }, { x: offsetX + rightEdge, columnIndex: 1 }];
   }
-  if (node.x < leftEdge && leftEdge - node.x <= reach) {
+  if (localX < leftEdge && leftEdge - localX <= reach) {
     return [{ x: node.x, columnIndex: 0 }, { x: node.x + gap, columnIndex: 1 }];
   }
-  if (node.x > rightEdge && node.x - rightEdge <= reach) {
+  if (localX > rightEdge && localX - rightEdge <= reach) {
     return [{ x: node.x - gap, columnIndex: 0 }, { x: node.x, columnIndex: 1 }];
   }
-  return [{ x: node.x, columnIndex: node.x > rightEdge ? 1 : 0 }];
+  return [{ x: node.x, columnIndex: localX > rightEdge ? 1 : 0 }];
 }
 
 function nodeColumnCenters(node, page, margins) {
@@ -372,7 +497,8 @@ function pageFitLayout(margins) {
   var width = pageWidthPx(), height = pageHeightPx();
   var innerW = width - (margins.left + margins.right) * PX_PER_INCH;
   var innerH = height - (margins.top + margins.bottom) * PX_PER_INCH;
-  var safe = Math.max(nodeRadius + styleLinkFontSize + styleArrowSize, styleStateFontSize * 3);
+  var scale = typeof styleDiagramScale === "number" && isFinite(styleDiagramScale) ? styleDiagramScale : 1;
+  var safe = Math.max((nodeRadius + styleLinkFontSize + styleArrowSize) * scale, styleStateFontSize * 3 * scale);
   safe = Math.min(safe, Math.max(0, Math.min(innerW, innerH) / 2 - 2));
   var scale = Math.max(0.01, Math.min((innerW - safe * 2) / width, (innerH - safe * 2) / height));
   return {
@@ -405,43 +531,50 @@ function setPageColumnGapInches(value, redraw) {
 function clampToPrintable(x, y, insetX, insetY) {
   insetX = Math.max(0, Number(insetX) || 0);
   insetY = Math.max(0, Number(insetY == null ? insetX : insetY) || 0);
-  var h = pageHeightPx();
-  var p = 0, bestDistance = Infinity, bestY = y;
+  var best = null;
   for (var candidate = 0; candidate < pageCount; candidate++) {
     var cm = marginsForPage(candidate);
-    var candidateMin = candidate * h + cm.top * PX_PER_INCH + insetY;
-    var candidateMax = (candidate + 1) * h - cm.bottom * PX_PER_INCH - insetY;
-    if (candidateMax < candidateMin) candidateMin = candidateMax = candidate * h + h / 2;
-    var candidateY = Math.max(candidateMin, Math.min(candidateMax, y));
-    var distance = Math.abs(candidateY - y);
-    if (distance < bestDistance) { bestDistance = distance; p = candidate; bestY = candidateY; }
+    var origin = pageOrigin(candidate);
+    var minX = origin.x + cm.left * PX_PER_INCH + insetX;
+    var maxX = origin.x + pageWidthPx() - cm.right * PX_PER_INCH - insetX;
+    var minY = origin.y + cm.top * PX_PER_INCH + insetY;
+    var maxY = origin.y + pageHeightPx() - cm.bottom * PX_PER_INCH - insetY;
+    if (maxX < minX) minX = maxX = origin.x + pageWidthPx() / 2;
+    if (maxY < minY) minY = maxY = origin.y + pageHeightPx() / 2;
+    var candidateX = Math.max(minX, Math.min(maxX, x));
+    var candidateY = Math.max(minY, Math.min(maxY, y));
+    var dx = candidateX - x, dy = candidateY - y;
+    var distance = dx * dx + dy * dy;
+    if (!best || distance < best.distance) best = { x: candidateX, y: candidateY, page: candidate, distance: distance };
   }
-  var pm = marginsForPage(p);
-  var minX = pm.left * PX_PER_INCH + insetX;
-  var maxX = pageWidthPx() - pm.right * PX_PER_INCH - insetX;
-  var minY = p * h + pm.top * PX_PER_INCH + insetY;
-  var maxY = (p + 1) * h - pm.bottom * PX_PER_INCH - insetY;
-  if (maxX < minX) minX = maxX = w / 2;
-  if (maxY < minY) minY = maxY = p * h + h / 2;
-  return { x: Math.max(minX, Math.min(maxX, x)), y: bestY, page: p };
+  return best;
 }
 
 function constrainNodeToMargins(node) {
   if (!constrainToMargins || !node) return;
+  var scale = typeof styleDiagramScale === "number" && isFinite(styleDiagramScale) ? styleDiagramScale : 1;
   var textWidth = 0;
   if (canvas && typeof labelSegments === "function") {
     textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || "", node.labelMode), styleStateFontSize);
   }
-  var insetX = Math.max(nodeRadius, textWidth / 2) + 2;
-  var insetY = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
-  var pm = marginsForPage(pageIndexForY(node.y));       // left/right come from the page the state sits on
-  var minX = pm.left * PX_PER_INCH + insetX;
-  var maxX = pageWidthPx() - pm.right * PX_PER_INCH - insetX;
-  if (maxX < minX) minX = maxX = w / 2;
+  var insetX = Math.max(nodeRadius, textWidth / 2) * scale + 2;
+  var insetY = Math.max(nodeRadius, styleStateFontSize * 0.75) * scale + 2;
+  var page = pageIndexForPosition(node.x, node.y);
+  var origin = pageOrigin(page);
+  var pm = marginsForPage(page);       // left/right come from the page the state sits on
+  var minX = origin.x + pm.left * PX_PER_INCH + insetX;
+  var maxX = origin.x + pageWidthPx() - pm.right * PX_PER_INCH - insetX;
+  if (maxX < minX) minX = maxX = origin.x + pageWidthPx() / 2;
   node.x = Math.max(minX, Math.min(maxX, node.x));
-  // Keep the first page's top boundary, but let states cross every lower
-  // page seam. Rendering projects the crossing fragment into the next page.
-  node.y = Math.max(marginsForPage(0).top * PX_PER_INCH + insetY, node.y);
+  if (pagesLayOutHorizontally()) {
+    var minY = origin.y + pm.top * PX_PER_INCH + insetY;
+    var maxY = origin.y + pageHeightPx() - pm.bottom * PX_PER_INCH - insetY;
+    if (maxY < minY) minY = maxY = origin.y + pageHeightPx() / 2;
+    node.y = Math.max(minY, Math.min(maxY, node.y));
+  } else {
+    // In paper layout, states may cross lower page seams; rendering projects them onto both pages.
+    node.y = Math.max(marginsForPage(0).top * PX_PER_INCH + insetY, node.y);
+  }
 }
 
 function clampNodePosition(x, y) {
@@ -451,9 +584,55 @@ function clampNodePosition(x, y) {
 }
 
 function lowestContentY() {
-  var y = 0;
-  for (var i = 0; i < nodes.length; i++) y = Math.max(y, nodes[i].y + nodeRadius);
-  return y;
+  var edge = 0;
+  var scale = typeof styleDiagramScale === "number" && isFinite(styleDiagramScale) ? styleDiagramScale : 1;
+  for (var i = 0; i < nodes.length; i++) {
+    var coordinate = pagesLayOutHorizontally() ? nodes[i].x : nodes[i].y;
+    edge = Math.max(edge, coordinate + nodeRadius * scale);
+  }
+  return edge;
+}
+
+function lastPageStartCoordinate() {
+  return (pageCount - 1) * (pagesLayOutHorizontally() ? pageWidthPx() : pageHeightPx());
+}
+
+function syncCanvasScroll() {
+  var controls = document.getElementById("canvas-scroll-controls");
+  var wrap = document.getElementById("canvas-wrap");
+  var scrollbar = document.getElementById("canvas-scrollbar");
+  if (!controls || !wrap || !scrollbar) return;
+  var overflow = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+  controls.hidden = overflow <= 1;
+  if (controls.hidden) return;
+  scrollbar.firstElementChild.style.width = (scrollbar.clientWidth + overflow) + "px";
+  scrollbar.scrollLeft = wrap.scrollLeft;
+}
+
+function wireCanvasScroll() {
+  var wrap = document.getElementById("canvas-wrap");
+  var scrollbar = document.getElementById("canvas-scrollbar");
+  var left = document.getElementById("canvas-scroll-left");
+  var right = document.getElementById("canvas-scroll-right");
+  if (!wrap || !scrollbar || !left || !right) return;
+  wrap.addEventListener("scroll", function () { scrollbar.scrollLeft = wrap.scrollLeft; });
+  scrollbar.addEventListener("scroll", function () { wrap.scrollLeft = scrollbar.scrollLeft; });
+  scrollbar.addEventListener("wheel", function (event) {
+    if (!event.deltaY || event.ctrlKey) return;
+    var before = scrollbar.scrollLeft;
+    scrollbar.scrollLeft += event.deltaY;
+    if (scrollbar.scrollLeft !== before) event.preventDefault();
+  }, { passive: false });
+  left.addEventListener("click", function () { wrap.scrollLeft -= wrap.clientWidth * 0.8; });
+  right.addEventListener("click", function () { wrap.scrollLeft += wrap.clientWidth * 0.8; });
+  if (typeof ResizeObserver === "function") {
+    var observer = new ResizeObserver(syncCanvasScroll);
+    observer.observe(wrap);
+    observer.observe(canvas);
+  } else {
+    window.addEventListener("resize", syncCanvasScroll);
+  }
+  syncCanvasScroll();
 }
 
 function setPageCount(n) {
@@ -462,15 +641,22 @@ function setPageCount(n) {
   if (n > MAX_PAGES) n = MAX_PAGES;
   pageCount = n;
   if (typeof canvas !== "undefined" && canvas) {
-    var w = pageWidthPx();
-    var h = pageHeightPx() * n;
+    var w = canvasWidthPx();
+    var h = canvasHeightPx();
     var ratio = editorPixelRatio();
     if (canvas.width !== Math.round(w * ratio)) canvas.width = Math.round(w * ratio);
     if (canvas.height !== Math.round(h * ratio)) canvas.height = Math.round(h * ratio);
-    canvas.style.width = "100%";
-    canvas.style.maxWidth = w + "px";
+    var zoom = typeof editorZoom === "number" && isFinite(editorZoom) ? editorZoom : 1;
+    if (pagesLayOutHorizontally() && n > 1) {
+      canvas.style.width = (w * zoom) + "px";
+      canvas.style.maxWidth = "none";
+    } else {
+      canvas.style.width = (100 * zoom) + "%";
+      canvas.style.maxWidth = (pageWidthPx() * zoom) + "px";
+    }
     canvas.style.height = "auto";
   }
+  syncCanvasScroll();
   __pagesLast = "";
   syncPagesUI();
 }
@@ -487,11 +673,11 @@ function drawPageGuides(c) {
   c.fillStyle = fg;
   c.lineWidth = 1;
   for (var p = 0; p < pageCount; p++) {
-    var top = p * h;
+    var origin = pageOrigin(p);
     var pm = marginsForPage(p);
     c.globalAlpha = 0.35;
     c.setLineDash([]);
-    c.strokeRect(0.5, top + 0.5, w - 1, h - 1);
+    c.strokeRect(origin.x + 0.5, origin.y + 0.5, w - 1, h - 1);
     c.globalAlpha = 0.18;
     c.setLineDash([6, 6]);
     printableColumnRects(p, pm).forEach(function (rect) {
@@ -500,7 +686,7 @@ function drawPageGuides(c) {
     c.globalAlpha = 0.45;
     c.setLineDash([]);
     c.font = "12px sans-serif";
-    c.fillText("Page " + (p + 1), 8, top + 16);
+    c.fillText("Page " + (p + 1), origin.x + 8, origin.y + 16);
   }
   c.restore();
 }
@@ -514,7 +700,7 @@ function addPage() {
 }
 
 function removeLastPage() {
-  if (pageCount <= 1 || lowestContentY() > (pageCount - 1) * pageHeightPx()) return;
+  if (pageCount <= 1 || lowestContentY() > lastPageStartCoordinate()) return;
   flushHistory();
   setPageCount(pageCount - 1);
   draw();
@@ -527,7 +713,7 @@ function syncPagesUI() {
   var add = document.getElementById("pages-add");
   var remove = document.getElementById("pages-remove");
   if (!info || !add || !remove) return;
-  var canRemove = pageCount > 1 && lowestContentY() <= (pageCount - 1) * pageHeightPx();
+  var canRemove = pageCount > 1 && lowestContentY() <= lastPageStartCoordinate();
   var key = pageCount + "|" + canRemove + "|" + JSON.stringify(pageMargins) + "|" + constrainToMargins + "|" + pageSizeKey;
   if (key === __pagesLast) return;
   __pagesLast = key;
@@ -536,6 +722,9 @@ function syncPagesUI() {
     pageCount + (pageCount === 1 ? " page" : " pages") + " \u00b7 " + size.label + " " +
     size.w.toFixed(2) + "\u00d7" + size.h.toFixed(2) + " in \u00b7 " + PAGE_MARGIN_PRESETS[pageMargins.preset].label +
     " margins (T " + pageMargins.top + ' in, B ' + pageMargins.bottom + ' in, L ' + pageMargins.left + ' in, R ' + pageMargins.right + " in)" +
+    (pagesLayOutHorizontally()
+      ? " \u00b7 FSM flow left to right" + (pageCount > 1 ? " \u00b7 slides arranged left to right" : "")
+      : "") +
     (pageColumnCount() === 2 ? " \u00b7 each paper page has left and right columns" : "") + marginModeSummary();
   remove.disabled = !canRemove;
   remove.title = canRemove || pageCount === 1 ? "" : "Move everything off the last page first";
@@ -759,6 +948,7 @@ function wirePageMarginModes(anchor) {
 
 function wirePagesUI() {
   if (document.getElementById("pages-row")) return;
+  wireCanvasScroll();
   var row = document.createElement("div");
   row.id = "pages-row";
   row.style.cssText =
@@ -798,7 +988,7 @@ function wirePagesUI() {
     sizeSelect.appendChild(option);
   });
   sizeSelect.value = pageSizeKey;
-  sizeSelect.addEventListener("change", function () { setPageSize(sizeSelect.value, true); preset.value = pageMargins.preset; syncPagesUI(); commitHistory(); });
+  sizeSelect.addEventListener("change", function () { selectPageSize(sizeSelect.value); preset.value = pageMargins.preset; syncPagesUI(); commitHistory(); });
   settings.appendChild(sizeSelect);
   settings.appendChild(preset);
   var columnGapLabel = document.createElement("label");
@@ -861,10 +1051,17 @@ function wirePagesUI() {
     commitHistory();
   });
   row.appendChild(info);
-  canvas.parentNode.insertBefore(row, canvas.nextSibling); // directly under the diagram
-  canvas.parentNode.insertBefore(settings, row.nextSibling);
+  var canvasWrap = canvas.parentNode;
+  var canvasArea = canvasWrap.parentNode;
+  canvasArea.insertBefore(row, canvasWrap.nextSibling);
+  canvasArea.insertBefore(settings, row.nextSibling);
   setPageCount(pageCount); // size the canvas even when nothing was loaded
   wirePageMarginModes(settings);
+  var standardsGuide = document.getElementById("standards-guide");
+  if (standardsGuide) {
+    var marginControls = document.getElementById("page-margin-modes") || settings;
+    canvasArea.insertBefore(standardsGuide, marginControls.nextSibling);
+  }
   wireTypstHelp(document.getElementById("typst-compile-help-slot") || document.getElementById("page-margin-modes") || settings);
 }
 

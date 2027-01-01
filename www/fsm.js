@@ -237,8 +237,18 @@ function ExportAsLaTeX() {
   this._texData = "";
   this.lineWidth = 1; // set by drawUsing()
   this.strokeStyle = "black";
+  this.fillStyle = "black";
   this._opts = function () {
-    return this.strokeStyle + ", line width=" + fixed(this.lineWidth * 0.75, 2) + "pt";
+    var color = this.strokeStyle === styleStateColor && styleStateColor ? "fsmStateColor"
+      : this.strokeStyle === styleArrowColor && styleArrowColor ? "fsmArrowColor"
+        : this.strokeStyle || "black";
+    return "draw=" + color + ", line width=" + fixed(this.lineWidth * 0.75, 2) + "pt";
+  };
+  this._fillOpts = function () {
+    var color = this.fillStyle === styleStateColor && styleStateColor ? "fsmStateColor"
+      : this.fillStyle === styleArrowColor && styleArrowColor ? "fsmArrowColor"
+        : this.fillStyle || "black";
+    return "fill=" + color;
   };
   // Clip edges are pulled inward by CLIP_INSET picture units (1 unit = 10 px), and in standalone
   // mode the page is trimmed from the top/right by ~1.37e-5 of its size (see patch_latex_trim_final.py).
@@ -246,9 +256,16 @@ function ExportAsLaTeX() {
   // Real paper size in px. The editor's pageW/pageH are rounded to a whole-pixel grid; margins must be
   // measured from the real paper edges (see patch_latex_a4_margins.py).
   function paperPx(ppi) { var s = PAGE_SIZES[pageSizeKey]; return { w: s.w * ppi, h: s.h * ppi }; }
+  function latexColorDefinitions() {
+    var state = styleStateColor || "#000000";
+    var arrow = styleArrowColor || state;
+    return "\\definecolor{fsmStateColor}{HTML}{" + state.replace(/^#/, "").toUpperCase() + "}\n" +
+      "\\definecolor{fsmArrowColor}{HTML}{" + arrow.replace(/^#/, "").toUpperCase() + "}\n";
+  }
   this.beginNodeClip = function (page, margins, ppi, pageW, pageH) {
+    var origin = typeof pageOrigin === "function" ? pageOrigin(page) : { x: 0, y: page * pageH };
     var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
-    if (!rects.length) rects = [{ x: margins.left * ppi, y: page * pageH + margins.top * ppi,
+    if (!rects.length) rects = [{ x: origin.x + margins.left * ppi, y: origin.y + margins.top * ppi,
       width: paperPx(ppi).w - (margins.left + margins.right) * ppi, height: paperPx(ppi).h - (margins.top + margins.bottom) * ppi }];
     this._texData += "\\begin{scope}\n\\clip ";
     this._texData += rects.map(function (rect) {
@@ -269,10 +286,11 @@ function ExportAsLaTeX() {
   this.beginArrowClip = function (pages, margins, ppi, pageW, pageH) {
     this._texData += "\\begin{scope}\n\\clip ";
     for (var p = 0; p < pages; p++) {
+      var origin = typeof pageOrigin === "function" ? pageOrigin(p) : { x: 0, y: p * pageH };
       var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(p, margins) : [];
       if (!rects.length) {
         var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
-        rects = [{ x: pm.left * ppi, y: p * pageH + pm.top * ppi,
+        rects = [{ x: origin.x + pm.left * ppi, y: origin.y + pm.top * ppi,
           width: paperPx(ppi).w - (pm.left + pm.right) * ppi, height: paperPx(ppi).h - (pm.top + pm.bottom) * ppi }];
       }
       if (p) this._texData += " ";
@@ -340,24 +358,24 @@ function ExportAsLaTeX() {
     return textFontLine + mathFontLine +
       "% Selected text font: " + fontName + " (OpenType math companion: " + preferredMath + ", fallback: Latin Modern Math).\n";
   }
-  this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText) {
+  this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText, presentation) {
     var data = json ? "% fsm-data: " + String(json).replace(/[\r\n]+/g, " ") + "\n" : "";
     pages = Math.max(1, Math.min(20, Math.round(pages || 1)));
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var paged = "";
     var pageSize = PAGE_SIZES[pageSizeKey];
     var exportProfile = margins.preset || (pageMargins && pageMargins.preset) || "apa";
-    var ieeeTwoColumn = exportProfile === "ieee2";
-    var customTwoColumn = exportProfile === "custom2";
+    var ieeeTwoColumn = exportProfile === "ieee2" && !!pageSize.paper;
+    var customTwoColumn = exportProfile === "custom2" || (exportProfile === "ieee2" && !pageSize.paper);
     var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
     function marginFor(p) {
       return typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages && margins.pages.length ? margins.pages[Math.max(0, Math.min(margins.pages.length - 1, p))] : margins);
     }
     function shiftPageData(texData, p) {
       if (!p) return texData;
-      var dy = p * pageHeightPx() * 0.1;
+      var origin = pageOrigin(p), dx = origin.x * 0.1, dy = origin.y * 0.1;
       return texData.replace(/\((-?[0-9.]+),(-?[0-9.]+)\)/g, function (m, x, y) {
-        return "(" + x + "," + fixed(Number(y) + dy, 4) + ")";
+        return "(" + fixed(Number(x) - dx, 4) + "," + fixed(Number(y) + dy, 4) + ")";
       });
     }
     function texCoordBounds(texData, yMinLimit, yMaxLimit) {
@@ -417,11 +435,30 @@ function ExportAsLaTeX() {
         clipLeft = boxLeft; clipRight = boxRight; clipTop = boxTop; clipBottom = boxBottom;
       }
       return "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm]\n" +
+        latexColorDefinitions() +
         "\\path[use as bounding box] (" + boxLeft.toFixed(4) + "," + boxTop.toFixed(4) + ") rectangle (" + boxRight.toFixed(4) + "," + boxBottom.toFixed(4) + ");\n" +
         "\\clip (" + clipLeft.toFixed(4) + "," + clipTop.toFixed(4) + ") rectangle (" + clipRight.toFixed(4) + "," + clipBottom.toFixed(4) + ");\n" +
         "\\tikzstyle{every node}+=[inner sep=0pt]\n" +
         pageData +
         "\\end{tikzpicture}\n";
+    }
+    if (presentation) {
+      var frames = "";
+      for (var slide = 0; slide < pages; slide++) {
+        frames += "\\begin{frame}[plain]\n" +
+          "\\begin{tikzpicture}[remember picture,overlay]\n" +
+          "\\begin{scope}[shift={(current page.north west)}]\n" +
+          "\\begin{scope}[x=0.264583cm,y=0.264583cm]\n" +
+          "\\clip (0,0) rectangle (" + (pageSize.w * 9.6).toFixed(3) + "," + (-pageSize.h * 9.6).toFixed(3) + ");\n" +
+          "\\tikzstyle{every node}+=[inner sep=0pt]\n" +
+          latexColorDefinitions() + shiftPageData(this._texData, slide) +
+          "\\end{scope}\n\\end{scope}\n\\end{tikzpicture}\n\\end{frame}\n";
+      }
+      return data + "\\documentclass{beamer}\n" +
+        "\\geometry{paperwidth=" + pageSize.w.toFixed(5) + "in,paperheight=" + pageSize.h.toFixed(5) + "in}\n" +
+        "\\usepackage{amsmath,amssymb}\n\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n" +
+        latexFontPreamble() + "\\setbeamertemplate{navigation symbols}{}\n" +
+        "\\begin{document}\n" + frames + "\\end{document}\n";
     }
     if (pageMode === "flow") {
       var pwPx = paperPx(96).w, phPx = paperPx(96).h;
@@ -453,9 +490,10 @@ function ExportAsLaTeX() {
         var rect = rects[column];
         if (!rect) return "";
         var pageData = shiftPageData(this._texData, page);
-        var rectTop = rect.y - page * pageHeightPx();
+        var origin = pageOrigin(page);
+        var rectLeft = rect.x - origin.x, rectTop = rect.y - origin.y;
         pageData = pageData.replace(/\((-?[0-9.]+),(-?[0-9.]+)\)/g, function (match, x, y) {
-          return "(" + fixed(Number(x) - rect.x * 0.1, 4) + "," + fixed(Number(y) + rectTop * 0.1, 4) + ")";
+          return "(" + fixed(Number(x) - rectLeft * 0.1, 4) + "," + fixed(Number(y) + rectTop * 0.1, 4) + ")";
         });
         return flowPagePicture(pageData, { left: 0, right: 0, top: 0, bottom: 0 },
           Math.max(1, rect.width), Math.max(1, rect.height), constrainMargins, false, null);
@@ -547,10 +585,14 @@ function ExportAsLaTeX() {
     var outputPages = pageMode === false ? 1 : pages;
     var trimW = standalone ? width * PAGE_TRIM_RATIO_W : 0;
     var trimH = standalone ? height * PAGE_TRIM_RATIO_H : 0;
-    if (pageMode === false) height *= pages;
+    if (pageMode === false) {
+      if (typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally()) width *= pages;
+      else height *= pages;
+    }
     for (var p = 0; p < outputPages; p++) {
       if (p && !standalone) paged += "\\FSMPageBreak\n";
       var pageData = pageMode !== false ? shiftPageData(this._texData, p) : this._texData;
+      pageData = latexColorDefinitions() + pageData;
       var picture =
         "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm]\n" +
         "\\path[use as bounding box] (0," + (-trimH).toFixed(6) + ") rectangle (" + (width - trimW).toFixed(6) + "," + (-height).toFixed(3) + ");\n" +
@@ -696,7 +738,7 @@ function ExportAsLaTeX() {
   };
   this.fill = function () {
     if (this._points.length == 0) return;
-    this._texData += "\\fill [" + this._opts() + "]";
+    this._texData += "\\fill [" + this._fillOpts() + "]";
     for (var i = 0; i < this._points.length; i++) {
       var p = this._points[i];
       this._texData +=
@@ -1421,9 +1463,10 @@ function ExportAsSVG() {
   this._transY = 0;
   this._columnClipId = 0;
   this.beginNodeClip = function (page, margins, ppi, pageW, pageH) {
+    var origin = typeof pageOrigin === "function" ? pageOrigin(page) : { x: 0, y: page * pageH };
     var clipId = "fsm-node-page-" + page;
     var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
-    if (!rects.length) rects = [{ x: margins.left * ppi, y: page * pageH + margins.top * ppi,
+    if (!rects.length) rects = [{ x: origin.x + margins.left * ppi, y: origin.y + margins.top * ppi,
       width: pageW - (margins.left + margins.right) * ppi, height: pageH - (margins.top + margins.bottom) * ppi }];
     this._svgData += '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse">' +
       rects.map(function (rect) { return '<rect x="' + rect.x + '" y="' + rect.y + '" width="' + rect.width + '" height="' + rect.height + '"/>'; }).join("") +
@@ -1441,10 +1484,11 @@ function ExportAsSVG() {
   this.beginArrowClip = function (pages, margins, ppi, pageW, pageH) {
     var rects = [];
     for (var p = 0; p < pages; p++) {
+      var origin = typeof pageOrigin === "function" ? pageOrigin(p) : { x: 0, y: p * pageH };
       var pageRects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(p, margins) : [];
       if (!pageRects.length) {
         var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
-        pageRects = [{ x: pm.left * ppi, y: p * pageH + pm.top * ppi,
+        pageRects = [{ x: origin.x + pm.left * ppi, y: origin.y + pm.top * ppi,
           width: pageW - (pm.left + pm.right) * ppi, height: pageH - (pm.top + pm.bottom) * ppi }];
       }
       pageRects.forEach(function (rect) { rects.push('<rect x="' + rect.x + '" y="' + rect.y + '" width="' + rect.width + '" height="' + rect.height + '"/>'); });
@@ -1492,14 +1536,16 @@ function ExportAsSVG() {
       return '<?xml version="1.0" standalone="no"?>\n' +
         '<svg width="' + fixed(cw, 3) + '" height="' + fixed(ch, 3) + '" viewBox="0 0 ' + fixed(cw, 3) + ' ' + fixed(ch, 3) + '" version="1.1" xmlns="http://www.w3.org/2000/svg">\n' + bodyFit + '</svg>\n';
     }
-    var top = paged ? (pageIndex || 0) * pageH : 0;
+    var origin = typeof pageOrigin === "function"
+      ? pageOrigin(paged ? (pageIndex || 0) : 0)
+      : { x: 0, y: paged ? (pageIndex || 0) * pageH : 0 };
     var cropRect = paged && columnIndex != null && typeof pageColumnRectsForExport === "function"
       ? pageColumnRectsForExport(pageIndex || 0, margins)[columnIndex]
       : null;
-    var outW = cropRect ? cropRect.width : pageW;
-    var outH = cropRect ? cropRect.height : (paged ? pageH : pageH * pages);
+    var outW = cropRect ? cropRect.width : (paged ? pageW : (typeof canvasWidthPx === "function" ? canvasWidthPx() : pageW));
+    var outH = cropRect ? cropRect.height : (paged ? pageH : (typeof canvasHeightPx === "function" ? canvasHeightPx() : pageH * pages));
     var body = paged
-      ? '<g transform="translate(' + (cropRect ? -cropRect.x : 0) + ' ' + (cropRect ? -cropRect.y : -top) + ')">\n' + this._svgData + "</g>\n"
+      ? '<g transform="translate(' + (cropRect ? -cropRect.x : -origin.x) + ' ' + (cropRect ? -cropRect.y : -origin.y) + ')">\n' + this._svgData + "</g>\n"
       : this._svgData;
     if (paged && constrainMargins) {
       var clipId = "fsm-printable-page";
@@ -1507,11 +1553,11 @@ function ExportAsSVG() {
         : (typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(pageIndex || 0, margins) : []);
       if (!pageRects.length) {
         var pm = typeof marginsAt === "function" ? marginsAt(margins, pageIndex || 0) : (margins && margins.pages ? margins.pages[pageIndex || 0] : margins);
-        pageRects = [{ x: pm.left * PX_PER_INCH, y: pm.top * PX_PER_INCH,
+        pageRects = [{ x: origin.x + pm.left * PX_PER_INCH, y: origin.y + pm.top * PX_PER_INCH,
           width: pageW - (pm.left + pm.right) * PX_PER_INCH, height: pageH - (pm.top + pm.bottom) * PX_PER_INCH }];
       }
       var clip = '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse">' +
-        pageRects.map(function (rect) { return '<rect x="' + rect.x + '" y="' + (cropRect ? rect.y : rect.y - top) + '" width="' + rect.width + '" height="' + rect.height + '"/>'; }).join("") +
+        pageRects.map(function (rect) { return '<rect x="' + (cropRect ? rect.x : rect.x - origin.x) + '" y="' + (cropRect ? rect.y : rect.y - origin.y) + '" width="' + rect.width + '" height="' + rect.height + '"/>'; }).join("") +
         '</clipPath></defs>\n';
       body = clip + '<g clip-path="url(#' + clipId + ')">\n' + body + '</g>\n';
     }
@@ -1709,7 +1755,7 @@ function stripTypstMathDelimiters(text) {
 
 function labelToMiTeX(text, labelMode) {
   if (labelMode === "lean4") return labelToLatexMath(text, "lean4").replace(/\\mbox\{ \}/g, " ");
-  return labelUnwrapMath(text, labelMode)
+  return labelSymbolsToUnicode(labelUnwrapMath(text, labelMode))
     .replace(/Σ/g, "\\Sigma ")
     .replace(/∖/g, "\\setminus ")
     .replace(/<->/g, "\\leftrightarrow ")
@@ -1728,6 +1774,24 @@ function flowTextTypst(text) {
     var escaped = paragraph.replace(/\s*\n\s*/g, " ").replace(/[\\"]/g, "\\$&");
     return '#text("' + escaped + '")';
   }).join("\n\n");
+}
+
+function typstColor(value) {
+  var match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(value || ""));
+  if (!match) return value || "black";
+  return "rgb(" + match.slice(1).map(function (channel) {
+    return fixed(parseInt(channel, 16) / 255 * 100, 2) + "%";
+  }).join(", ") + ")";
+}
+
+function typstStroke(value, width) {
+  return "(paint: " + typstColor(value) + ", thickness: " + fixed(width * 0.75, 2) + "pt)";
+}
+
+function typstPageSpec(size) {
+  return size.paper
+    ? 'paper: "' + size.paper + '"'
+    : "width: " + size.w.toFixed(4) + "in, height: " + size.h.toFixed(4) + "in";
 }
 
 function ExportAsTypst() {
@@ -1757,7 +1821,7 @@ function ExportAsTypst() {
 
   // json: optional snapshot string, embedded as a comment so the diagram
   // can be restored later from the .typ file itself.
-  this.toTypst = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText) {
+  this.toTypst = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText, presentation) {
     var header = json
       ? "// fsm-data: " + String(json).replace(/[\r\n]+/g, " ") + "\n"
       : "";
@@ -1766,11 +1830,16 @@ function ExportAsTypst() {
     var pageSize = PAGE_SIZES[pageSizeKey], pw = pageSize.w, ph = pageSize.h;
     var pwCm = pw * 2.54, phCm = ph * 2.54;
     var exportProfile = margins.preset || (pageMargins && pageMargins.preset) || "apa";
-    var ieeeTwoColumn = exportProfile === "ieee2";
-    var customTwoColumn = exportProfile === "custom2";
+    var ieeeTwoColumn = exportProfile === "ieee2" && !!pageSize.paper;
+    var customTwoColumn = exportProfile === "custom2" || (exportProfile === "ieee2" && !pageSize.paper);
     var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
     var out = header + '#import "@preview/cetz:0.4.2"\n';
     if (this._usesMiTeX) out += '#import "@preview/mitex:0.2.8": mi\n';
+    if (presentation) {
+      out += '#import "@preview/touying:0.8.1": *\n#import themes.simple: *\n';
+      out += "#show: simple-theme.with(config-page(width: " + pw.toFixed(4) + "in, height: " + ph.toFixed(4) + "in, margin: 0pt), subslide-preamble: none)\n";
+      pageMode = true;
+    }
     // With no prose to flow around the FSM, "Fit to content" should still
     // preserve the editor's paper pages. The auto-height flow page below turns
     // a multi-page diagram into one unusually tall PDF page.
@@ -1781,11 +1850,11 @@ function ExportAsTypst() {
       if (twoColumnProfile && flowOptions) {
         var gutter = pageColumnGapInches(exportProfile).toFixed(4);
         var flowGap = (flowOptions.gap / 96).toFixed(4);
-        var paperName = pageSizeKey === "a4" ? "a4" : "us-letter";
+        var paperName = pageSize.paper || "us-letter";
         var fontName = typeof styleFontName === "string" ? styleFontName : "Times New Roman";
         var beforeBody = flowTextTypst(precedingText), afterBody = flowTextTypst(followingText);
         if (ieeeTwoColumn) {
-          if (standalone) {
+                if (standalone) {
             out += '#import "@preview/charged-ieee:0.1.4": ieee\n';
             out += '#show: ieee.with(title: [], authors: (), paper-size: "' + paperName + '")\n';
           } else {
@@ -1794,7 +1863,7 @@ function ExportAsTypst() {
         } else {
           if (standalone) {
             var pageSetupMargins = customTwoColumn && margins.base ? margins.base : margins;
-            out += '#set page(paper: "' + paperName + '", margin: (top: ' + pageSetupMargins.top + 'in, bottom: ' + pageSetupMargins.bottom + 'in, left: ' + pageSetupMargins.left + 'in, right: ' + pageSetupMargins.right + 'in))\n';
+            out += '#set page(' + typstPageSpec(pageSize) + ', margin: (top: ' + pageSetupMargins.top + 'in, bottom: ' + pageSetupMargins.bottom + 'in, left: ' + pageSetupMargins.left + 'in, right: ' + pageSetupMargins.right + 'in))\n';
           } else {
             out += "// Column region using the selected page size, margins, and " + gutter + "in gutter.\n";
           }
@@ -1803,9 +1872,10 @@ function ExportAsTypst() {
         }
         if (beforeBody) out += beforeBody + '\n#v(' + flowGap + 'in)\n';
         function shiftPageData(data, page) {
-          var yOffset = page * phCm;
+          var origin = pageOrigin(page);
+          var xOffset = origin.x * (2.54 / 96), yOffset = origin.y * (2.54 / 96);
           return String(data || "").replace(/\((-?[0-9.]+),\s*(-?[0-9.]+)\)/g, function (match, x, y) {
-            return "(" + x + ", " + fixed(Number(y) + yOffset, 3) + ")";
+            return "(" + fixed(Number(x) - xOffset, 3) + ", " + fixed(Number(y) + yOffset, 3) + ")";
           });
         }
         for (var cp = 0; cp < pages; cp++) {
@@ -1822,8 +1892,9 @@ function ExportAsTypst() {
             var pageBoxName = "fsmColumnBox" + cp + "x" + column;
             var widthIn = Math.max(0.01, rect.width / 96);
             var heightIn = Math.max(0.01, rect.height / 96);
-            var xIn = rect.x / 96;
-            var yIn = (rect.y - cp * ph * 96) / 96;
+            var pageOriginHere = pageOrigin(cp);
+            var xIn = (rect.x - pageOriginHere.x) / 96;
+            var yIn = (rect.y - pageOriginHere.y) / 96;
             out += "#let " + pageBoxName + " = box(width: " + widthIn.toFixed(4) + "in, height: " + heightIn.toFixed(4) + "in, clip: true)[\n";
             out += "  #place(top + left, dx: -" + xIn.toFixed(4) + "in, dy: -" + yIn.toFixed(4) + "in)[#" + pageCanvasName + "]\n]\n";
             out += "#block(width: 100%)[\n#layout(size => {\n";
@@ -1890,9 +1961,9 @@ function ExportAsTypst() {
         }
         return out;
       }
-      var flowPaper = pageSizeKey === "a4" ? "a4" : "us-letter";
+      var flowPaper = typstPageSpec(pageSize);
       if (standalone) {
-        out += '#set page(paper: "' + flowPaper + '", margin: (top: ' + margins.top + 'in, bottom: ' + margins.bottom + 'in, left: ' + margins.left + 'in, right: ' + margins.right + 'in))\n';
+        out += '#set page(' + flowPaper + ', margin: (top: ' + margins.top + 'in, bottom: ' + margins.bottom + 'in, left: ' + margins.left + 'in, right: ' + margins.right + 'in))\n';
       } else {
         out += "// Host page margins: top " + margins.top + "in, bottom " + margins.bottom + "in, left " + margins.left + "in, right " + margins.right + "in.\n";
       }
@@ -1902,13 +1973,17 @@ function ExportAsTypst() {
       return out + "\n";
     }
     var pagedMode = pageMode !== false;
-    var totalHeight = ph * pages;
-    var paperName = pageSizeKey === "a4" ? "a4" : "us-letter";
+    var horizontalPages = typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally();
+    var totalWidth = pw * (horizontalPages ? pages : 1);
+    var totalHeight = ph * (horizontalPages ? 1 : pages);
+    var paperName = typstPageSpec(pageSize);
     var pm0 = typeof marginsAt === "function" ? marginsAt(margins, 0) : (margins && margins.pages ? margins.pages[0] : margins);
     var pageSetup = pagedMode
-      ? "#set page(paper: \"" + paperName + "\", margin: (top: " + pm0.top + "in, bottom: " + pm0.bottom + "in, left: " + pm0.left + "in, right: " + pm0.right + "in))\n"
-      : "#set page(width: " + pw.toFixed(4) + "in, height: " + totalHeight.toFixed(4) + "in, margin: 0pt)\n";
-    if (standalone) {
+      ? "#set page(" + paperName + ", margin: (top: " + pm0.top + "in, bottom: " + pm0.bottom + "in, left: " + pm0.left + "in, right: " + pm0.right + "in))\n"
+      : "#set page(width: " + totalWidth.toFixed(4) + "in, height: " + totalHeight.toFixed(4) + "in, margin: 0pt)\n";
+    if (presentation) {
+      // The Touying theme supplies the slide page size.
+    } else if (standalone) {
       out += pageSetup;
     } else {
       out += "// Host document page setup: " + pageSetup.replace(/\n/g, " ") + "\n";
@@ -1923,21 +1998,22 @@ function ExportAsTypst() {
       }
     }
     if (!pagedMode) {
-      out += "#place(top + left)[\n  #box(width: " + pw.toFixed(4) + "in, height: " + totalHeight.toFixed(4) + "in, clip: true)[\n";
+      out += "#place(top + left)[\n  #box(width: " + totalWidth.toFixed(4) + "in, height: " + totalHeight.toFixed(4) + "in, clip: true)[\n";
       out += "    #cetz.canvas({\n      import cetz.draw: *\n";
-      out += "      line((0, 0), (" + pwCm.toFixed(3) + ", -" + (phCm * pages).toFixed(3) + "), stroke: rgb(0%, 0%, 0%, 0%))\n";
+      out += "      line((0, 0), (" + (pwCm * (horizontalPages ? pages : 1)).toFixed(3) + ", -" + (phCm * (horizontalPages ? 1 : pages)).toFixed(3) + "), stroke: rgb(0%, 0%, 0%, 0%))\n";
       out += this._data.replace(/\n/g, "\n      ");
       return out + "    })\n  ]\n]\n";
     }
     for (var p = 0; p < pages; p++) {
       var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
-      if (p) {
+      if (p && !presentation) {
         out += "#pagebreak()\n";
         if (standalone && margins && margins.pages && margins.pages.length > 1) {
           out += "#set page(margin: (top: " + pm.top + "in, bottom: " + pm.bottom + "in, left: " + pm.left + "in, right: " + pm.right + "in))\n";
         }
       }
-      out += "#place(top + left, dx: -" + pm.left + "in, dy: -" + pm.top + "in)[\n";
+      if (presentation) out += "#centered-slide[\n";
+      out += presentation ? "#place(top + left)[\n" : "#place(top + left, dx: -" + pm.left + "in, dy: -" + pm.top + "in)[\n";
       out += "  #box(width: " + pw.toFixed(4) + "in, height: " + ph.toFixed(4) + "in, clip: true)[\n";
       function canvasCode(data) {
         return "#cetz.canvas({\n        import cetz.draw: *\n" +
@@ -1995,7 +2071,8 @@ function ExportAsTypst() {
           var origin = canvasOrigin(pageDiagramData);
           var dxAdjust = origin.minX < 0 ? " - " + fixed(-origin.minX, 3) + "cm" : (origin.minX > 0 ? " + " + fixed(origin.minX, 3) + "cm" : "");
           var dyAdjust = origin.maxY < 0 ? " + " + fixed(-origin.maxY, 3) + "cm" : (origin.maxY > 0 ? " - " + fixed(origin.maxY, 3) + "cm" : "");
-          out += "        #place(top + left, dx: -" + pm.left + "in" + dxAdjust + ", dy: -" + (p * ph + pm.top) + "in" + dyAdjust + ")[" + canvasCode(pageDiagramData) + "]\n";
+          var pageOriginHere = pageOrigin(p);
+          out += "        #place(top + left, dx: -" + (pageOriginHere.x / 96 + pm.left).toFixed(4) + "in" + dxAdjust + ", dy: -" + (pageOriginHere.y / 96 + pm.top).toFixed(4) + "in" + dyAdjust + ")[" + canvasCode(pageDiagramData) + "]\n";
         }
         out += "      ]\n    ]\n";
       } else {
@@ -2004,10 +2081,12 @@ function ExportAsTypst() {
           var fullOrigin = canvasOrigin(fullPageData);
           var fullDxAdjust = fixed(fullOrigin.minX, 3) + "cm";
           var fullDyAdjust = fullOrigin.maxY < 0 ? " + " + fixed(-fullOrigin.maxY, 3) + "cm" : (fullOrigin.maxY > 0 ? " - " + fixed(fullOrigin.maxY, 3) + "cm" : "");
-          out += "    #place(top + left, dx: " + fullDxAdjust + ", dy: -" + (p * ph) + "in" + fullDyAdjust + ")[" + canvasCode(fullPageData) + "]\n";
+          var pageOriginHere = pageOrigin(p);
+          out += "    #place(top + left, dx: -" + (pageOriginHere.x / 96).toFixed(4) + "in + " + fullDxAdjust + ", dy: -" + (pageOriginHere.y / 96).toFixed(4) + "in" + fullDyAdjust + ")[" + canvasCode(fullPageData) + "]\n";
         }
       }
       out += "  ]\n]\n";
+      if (presentation) out += "]\n";
     }
     return out;
   };
@@ -2032,8 +2111,8 @@ function ExportAsTypst() {
         ", radius: " +
         fixed(radius, 3) +
         ", stroke: " +
-        fixed(this.lineWidth * 0.75, 2) +
-        "pt)\n");
+        typstStroke(this.strokeStyle, this.lineWidth) +
+        ")\n");
       return;
     }
     if (isReversed) {
@@ -2068,8 +2147,8 @@ function ExportAsTypst() {
       "deg, radius: " +
       fixed(radius, 3) +
       ", stroke: " +
-      fixed(this.lineWidth * 0.75, 2) +
-      "pt)\n");
+      typstStroke(this.strokeStyle, this.lineWidth) +
+      ")\n");
   };
 
   this.moveTo = this.lineTo = function (x, y) {
@@ -2097,7 +2176,7 @@ function ExportAsTypst() {
       var previous = this._points[0];
       for (var ci = 1; ci < this._points.length; ci++) {
         var curvePoint = this._points[ci];
-        if (curvePoint.c1) this._append("  bezier(" + this._pt(previous.x, previous.y, 3) + ", " + this._pt(curvePoint.x, curvePoint.y, 3) + ", " + this._pt(curvePoint.c1.x, curvePoint.c1.y, 3) + ", " + this._pt(curvePoint.c2.x, curvePoint.c2.y, 3) + ", stroke: " + fixed(this.lineWidth * 0.75, 2) + "pt)\n");
+        if (curvePoint.c1) this._append("  bezier(" + this._pt(previous.x, previous.y, 3) + ", " + this._pt(curvePoint.x, curvePoint.y, 3) + ", " + this._pt(curvePoint.c1.x, curvePoint.c1.y, 3) + ", " + this._pt(curvePoint.c2.x, curvePoint.c2.y, 3) + ", stroke: " + typstStroke(this.strokeStyle, this.lineWidth) + ")\n");
         previous = curvePoint;
       }
       return;
@@ -2106,15 +2185,15 @@ function ExportAsTypst() {
       var a = this._points[0], b = this._points[this._points.length - 1], q = this._quadratic;
       var c1 = { x: a.x + (2 / 3) * (q.x - a.x), y: a.y + (2 / 3) * (q.y - a.y) };
       var c2 = { x: b.x + (2 / 3) * (q.x - b.x), y: b.y + (2 / 3) * (q.y - b.y) };
-      this._append("  bezier(" + this._pt(a.x, a.y, 3) + ", " + this._pt(b.x, b.y, 3) + ", " + this._pt(c1.x, c1.y, 3) + ", " + this._pt(c2.x, c2.y, 3) + ", stroke: " + fixed(this.lineWidth * 0.75, 2) + "pt)\n");
+      this._append("  bezier(" + this._pt(a.x, a.y, 3) + ", " + this._pt(b.x, b.y, 3) + ", " + this._pt(c1.x, c1.y, 3) + ", " + this._pt(c2.x, c2.y, 3) + ", stroke: " + typstStroke(this.strokeStyle, this.lineWidth) + ")\n");
       return;
     }
     this._append(
       "  line(" +
       this._pointList() +
       ", stroke: " +
-      fixed(this.lineWidth * 0.75, 2) +
-      "pt)\n");
+      typstStroke(this.strokeStyle, this.lineWidth) +
+      ")\n");
   };
 
   // only used for arrowheads
@@ -2123,7 +2202,7 @@ function ExportAsTypst() {
     this._append(
       "  line(" +
       this._pointList() +
-      ", close: true, fill: black, stroke: none)\n");
+      ", close: true, fill: " + typstColor(this.fillStyle) + ", stroke: none)\n");
   };
 
   this.measureText = function (text) {
@@ -2950,10 +3029,12 @@ function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) 
 
     var nodesOnPage = Math.min(count - page * perPage, perPage);
     var actualRows = Math.ceil(nodesOnPage / columns);
-    var x = minX + (columns === 1 ? 0 : (maxX - minX) * col / (columns - 1));
-    var y = page * height + (actualRows <= 1
+    var pageOffset = typeof pageOrigin === "function" ? pageOrigin(page) : { x: 0, y: page * height };
+    var localY = actualRows <= 1
       ? (minY + maxY) / 2
-      : minY + (maxY - minY) * row / (actualRows - 1));
+      : minY + (maxY - minY) * row / (actualRows - 1);
+    var x = pageOffset.x + minX + (columns === 1 ? 0 : (maxX - minX) * col / (columns - 1));
+    var y = pageOffset.y + localY;
     var generatedNode = {
       text: displayGeneratedStateName(node.name, i), isAcceptState: !!node.accepting,
       x: x, y: y
@@ -3068,6 +3149,7 @@ function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) 
       perpendicularPart: curveOffsetFor(edge.from, edge.to, curveIndex++), curvePoints: null
     };
     if (generatedLabelMode) generatedLink.labelMode = generatedLabelMode;
+    if (generatedLink.type === "Link") autoCurveBidirectionalLink(generatedLink, generatedLinks, radius);
     generatedLinks.push(generatedLink);
   });
   flushHistory(); saveBackup();
@@ -3083,6 +3165,7 @@ function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) 
     style: getStyle(),
     pages: generatedPages,
     pageSize: pageSizeKey,
+    pageLayout: pagesLayOutHorizontally() ? "horizontal" : "vertical",
     margins: typeof pageBaseMarginsForSave === "function" ? pageBaseMarginsForSave() : pageMarginsForExport(),
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
@@ -3187,14 +3270,26 @@ function automataVerifyRegexWithLean() {
     });
 }
 
-function automataGenerateRegex(nameOverride) {
+function automataGenerateRegex(nameOverride, options) {
+  options = options || {};
   var input = document.getElementById("automata-regex");
-  var mode = document.getElementById("automata-regex-mode").value;
+  var modeSelect = document.getElementById("automata-regex-mode");
+  var mode = options.mode || (modeSelect ? modeSelect.value : "nfa");
   var syntaxSelect = ensureRegexSyntaxSelect();
-  var syntax = syntaxSelect ? syntaxSelect.value : "theory";
-  var button = document.getElementById("automata-regex-create");
-  var expression = input.value.trim();
+  var syntax = options.syntax || (syntaxSelect ? syntaxSelect.value : "theory");
+  var button = options.button || document.getElementById("automata-regex-create");
+  var labelModeSelect = document.getElementById("automata-regex-label-mode");
+  if (!input || !button) {
+    automataStatusMessage = "Regex generation controls are unavailable.";
+    refreshAutomataPanel(true);
+    return;
+  }
+  var expression = typeof options.regex === "string" ? options.regex.trim() : input.value.trim();
   if (!expression) { automataStatusMessage = "Enter a regular expression first."; refreshAutomataPanel(true); return; }
+  input.value = expression;
+  if (modeSelect) modeSelect.value = mode;
+  if (syntaxSelect) syntaxSelect.value = syntax;
+  if (labelModeSelect && options.labelMode) labelModeSelect.value = options.labelMode;
   button.disabled = true;
   var engineLabel = syntax === "theory" ? "the experimental formal-theory engine"
     : syntax === "pyfoma" ? "the PyFoma-style regex engine"
@@ -3210,8 +3305,7 @@ function automataGenerateRegex(nameOverride) {
         : syntax === "pyfoma" ? " [PyFoma]"
           : syntax === "pyformlang" ? " [Pyformlang Regex]"
             : " [Pyformlang PythonRegex]";
-      var labelModeSelect = document.getElementById("automata-regex-label-mode");
-      var generatedLabelMode = labelModeSelect ? labelModeSelect.value : "latex";
+      var generatedLabelMode = options.labelMode || (labelModeSelect ? labelModeSelect.value : "latex");
       var workspaceName = typeof nameOverride === "string" && nameOverride
         ? nameOverride
         : "From regex: " + expression + tag;
@@ -3221,7 +3315,11 @@ function automataGenerateRegex(nameOverride) {
         refreshAutomataPanel(true);
       }
     })
-    .catch(function (error) { automataStatusMessage = error.message; refreshAutomataPanel(true); })
+    .catch(function (error) {
+      automataStatusMessage = error.message;
+      refreshAutomataPanel(true);
+      if (typeof options.onError === "function") options.onError(error);
+    })
     .finally(function () { button.disabled = false; });
 }
 
@@ -3797,6 +3895,18 @@ var FSM_REGEX_EXAMPLES = [
   { name: "Decimal with two fractional digits", regex: "\\d+(\\.\\d\\d)?", mode: "dfa", states: 43, transitions: 473 },
 ];
 
+function fsmExampleDataWithLabelMode(example, labelMode) {
+  var data = JSON.parse(JSON.stringify(example.data));
+  data.labelModeDefault = labelMode;
+  data.nodes.forEach(function (node) { node.labelMode = labelMode; });
+  data.links.forEach(function (link) { link.labelMode = labelMode; });
+  return data;
+}
+
+function fsmRegexExampleOutputMode(example, selection) {
+  return selection === "nfa" || selection === "dfa" ? selection : example.mode || "nfa";
+}
+
 // Export options row (under the export buttons).
 var EXPORT_STANDALONE_KEY = "fsm-export-standalone";
 var EXPORT_LAYOUT_KEY = "fsm-export-layout";
@@ -3914,15 +4024,21 @@ function defaultCaptionPosition(type) {
   var pw = typeof pageWidthPx === "function" ? pageWidthPx() : 816;
   var ph = typeof pageHeightPx === "function" ? pageHeightPx() : 1056;
   var totalPages = typeof pageCount === "number" ? pageCount : 1;
+  var horizontal = typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally();
   var lowest = 0;
   if (typeof nodes !== "undefined") {
-    nodes.forEach(function (n) { lowest = Math.max(lowest, n.y + (typeof nodeRadius === "number" ? nodeRadius : 30)); });
+    nodes.forEach(function (n) {
+      if (!horizontal || (typeof pageIndexForPosition === "function" && pageIndexForPosition(n.x, n.y) === totalPages - 1)) {
+        lowest = Math.max(lowest, n.y + (typeof nodeRadius === "number" ? nodeRadius : 30));
+      }
+    });
   }
   var lastMargins = typeof marginsForPage === "function" ? marginsForPage(totalPages - 1) : { bottom: 1 };
-  var printableBottom = ph * totalPages - (lastMargins.bottom * (typeof PX_PER_INCH === "number" ? PX_PER_INCH : 96)) - 22;
-  var y = lowest > 0 ? Math.min(printableBottom, lowest + 42) : Math.round(ph * 0.5);
+  var origin = typeof pageOrigin === "function" ? pageOrigin(totalPages - 1) : { x: 0, y: ph * (totalPages - 1) };
+  var printableBottom = origin.y + ph - (lastMargins.bottom * (typeof PX_PER_INCH === "number" ? PX_PER_INCH : 96)) - 22;
+  var y = lowest > 0 ? Math.min(printableBottom, lowest + 42) : origin.y + Math.round(ph * 0.5);
   if (type === "language" && captionShowAlphabet) y += Math.max(24, Math.round(styleStateFontSize * 1.5));
-  return { x: pw / 2, y: Math.max(24, y) };
+  return { x: origin.x + pw / 2, y: Math.max(origin.y + 24, y) };
 }
 
 function getCaptionPosition(type) {
@@ -3971,6 +4087,7 @@ function exportFlow() { return exportLayoutMode === "flow" || !!String(exportFol
 function exportDiagramGapInches() { return exportDiagramGap; }
 function exportCopyEnabled() { var el = document.getElementById("export-copy"); return el ? el.checked : true; }
 function exportDownloadEnabled() { var el = document.getElementById("export-download"); return el ? el.checked : true; }
+function exportPresentation() { var el = document.getElementById("export-presentation"); return !!(el && el.checked); }
 
 // true: full page-sized LaTeX document / Typst document.
 // false: only the drawing code, ready to paste into your own file.
@@ -3985,7 +4102,10 @@ function wireExportOptionsUI() {
   row.id = "export-options";
   row.style.cssText = "margin:8px 0;font-size:0.9rem;display:flex;flex-direction:column;gap:8px;";
   var checksRow = document.createElement("div");
-  checksRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;";
+  checksRow.className = "export-checks";
+  var checksTitle = document.createElement("strong");
+  checksTitle.textContent = "Canvas & export options";
+  checksRow.appendChild(checksTitle);
   var settingsRow = document.createElement("div");
   settingsRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;";
   var documentSettingsRow = document.createElement("div");
@@ -4121,12 +4241,26 @@ function wireExportOptionsUI() {
   layoutLabel.appendChild(layout);
   documentSettingsRow.appendChild(layoutLabel);
 
+  var presentationLabel = document.createElement("label");
+  presentationLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
+  presentationLabel.title = "Export a complete Beamer (LaTeX) or Touying (Typst) document with one editor page per slide. Overrides document layout and standalone settings; surrounding text is not supported.";
+  var presentationBox = document.createElement("input");
+  presentationBox.type = "checkbox";
+  presentationBox.id = "export-presentation";
+  presentationLabel.appendChild(presentationBox);
+  presentationLabel.appendChild(document.createTextNode("Presentation document (Beamer / Touying; one page per slide)"));
+  documentSettingsRow.appendChild(presentationLabel);
+  var presentationHelp = document.createElement("span");
+  presentationHelp.style.cssText = "font-size:0.85rem;opacity:0.8;flex-basis:100%;";
+  presentationHelp.textContent = "Presentation documents override document layout and standalone settings. Clear surrounding text first; Touying presentations currently require a one-column margin profile.";
+  documentSettingsRow.appendChild(presentationHelp);
+
   var imageModeLabel = document.createElement("label");
   imageModeLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
   imageModeLabel.appendChild(document.createTextNode("Image layout"));
   var imageMode = document.createElement("select");
   imageMode.id = "export-image-mode";
-  imageMode.title = "Controls PNG, SVG, and WebP only. Document layout is set separately below.";
+  imageMode.title = "Controls image exports only. Document layout is set separately below.";
   [["pages", "Paper pages (one image per page)"], ["region", "One printable page / column"], ["full", "Full canvas (all margins and gutters)"], ["flow", "Fit to content (FSM + text)"]].forEach(function (item) {
     var option = document.createElement("option");
     option.value = item[0];
@@ -4171,9 +4305,9 @@ function wireExportOptionsUI() {
   });
   syncImageExportUI();
   var imageHelp = document.createElement("div");
-  imageHelp.textContent = "Paper pages follow the canvas page size and printable-area clipping. One printable area crops to the selected page or column. Full canvas keeps all pages, margins, and gutters. PPI applies only to PNG and WebP.";
+  imageHelp.textContent = "Paper pages follow the canvas page size and printable-area clipping. One printable area crops to the selected page or column. Full canvas keeps all pages, margins, and gutters. Raster resolution applies to raster formats; ICO is fitted to 256×256 pixels.";
   imageHelp.style.cssText = "font-size:0.85rem;opacity:0.8;margin-top:4px;";
-  var imageGroup = settingsGroup("image-export-settings", "Image exports · PNG / SVG / WebP",
+  var imageGroup = settingsGroup("image-export-settings", "Image exports",
     "Choose image output extent and resolution. These settings do not change LaTeX or Typst.", settingsRow);
   imageGroup.insertBefore(imageHelp, settingsRow);
 
@@ -4242,10 +4376,10 @@ function wireExportOptionsUI() {
 
   var ppiLabel = document.createElement("label");
   ppiLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
-  ppiLabel.appendChild(document.createTextNode("PNG / WebP resolution"));
+  ppiLabel.appendChild(document.createTextNode("Raster resolution"));
   var ppi = document.createElement("select");
   ppi.id = "export-ppi";
-  ppi.title = "Raster export resolution for PNG and WebP.";
+  ppi.title = "Raster export resolution; ICO is fitted to 256×256 pixels.";
   [[96, "96 PPI (screen)"], [144, "144 PPI"], [300, "300 PPI (print)"], [600, "600 PPI"], ["custom", "Custom…"]].forEach(function (item) {
     var option = document.createElement("option"); option.value = item[0]; option.textContent = item[1]; ppi.appendChild(option);
   });
@@ -4523,19 +4657,21 @@ function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode, int
     var halfLabelWidth = width / 2 + 3;
     var halfLabelHeight = Math.max(fontSize / 2, lines.length * fontSize * 0.575) + 3;
     var firstPageMargins = marginsForPage(0);
-    var printableLeft = firstPageMargins.left * PX_PER_INCH;
-    var printableRight = pageWidthPx() - firstPageMargins.right * PX_PER_INCH;
+    var firstPageOrigin = pageOrigin(0);
+    var printableLeft = firstPageOrigin.x + firstPageMargins.left * PX_PER_INCH;
+    var printableRight = firstPageOrigin.x + pageWidthPx() - firstPageMargins.right * PX_PER_INCH;
     var printableWidth = Math.max(0, printableRight - printableLeft);
     var clampedHalfWidth = Math.min(halfLabelWidth, printableWidth / 2);
     var bestLabel = null;
     for (var page = 0; page < pageCount; page++) {
       var pageMarginsHere = marginsForPage(page);            // each page can have its own margins
-      printableLeft = pageMarginsHere.left * PX_PER_INCH;
-      printableRight = pageWidthPx() - pageMarginsHere.right * PX_PER_INCH;
+      var pageOriginHere = pageOrigin(page);
+      printableLeft = pageOriginHere.x + pageMarginsHere.left * PX_PER_INCH;
+      printableRight = pageOriginHere.x + pageWidthPx() - pageMarginsHere.right * PX_PER_INCH;
       printableWidth = Math.max(0, printableRight - printableLeft);
       clampedHalfWidth = Math.min(halfLabelWidth, printableWidth / 2);
-      var top = page * pageHeightPx() + pageMarginsHere.top * PX_PER_INCH;
-      var bottom = (page + 1) * pageHeightPx() - pageMarginsHere.bottom * PX_PER_INCH;
+      var top = pageOriginHere.y + pageMarginsHere.top * PX_PER_INCH;
+      var bottom = pageOriginHere.y + pageHeightPx() - pageMarginsHere.bottom * PX_PER_INCH;
       var availableHeight = Math.max(0, bottom - top);
       var clampedHalfHeight = Math.min(halfLabelHeight, availableHeight / 2);
       var minX = printableLeft + clampedHalfWidth;
@@ -4603,6 +4739,7 @@ var snapToPadding = 6; // pixels
 var hitTargetPadding = 6; // pixels
 var selectedObject = null; // either a Link or a Node
 var selectedNodes = []; // multi-selected Node objects (marquee drag / Ctrl+A)
+var selectedLinks = [];
 var marqueeStart = null;
 var marqueeEnd = null;
 var multiDragOffsets = null;
@@ -4614,20 +4751,171 @@ function isNodeSelected(node) {
   return node == selectedObject || (selectedNodes.length > 0 && selectedNodes.indexOf(node) >= 0);
 }
 
+function isDiagramObjectSelected(obj) {
+  return obj === selectedObject || selectedNodes.indexOf(obj) >= 0 || selectedLinks.indexOf(obj) >= 0;
+}
+
+function selectDiagramObject(obj, additive) {
+  var items = additive ? selectedNodes.concat(selectedLinks) : [];
+  if (additive && selectedObject && items.indexOf(selectedObject) < 0) items.push(selectedObject);
+  var index = items.indexOf(obj);
+  if (additive && index >= 0) items.splice(index, 1);
+  else if (obj) items.push(obj);
+  selectedNodes = items.filter(function (item) { return item instanceof Node; });
+  selectedLinks = items.filter(function (item) { return !(item instanceof Node); });
+  selectedObject = items.length ? items[items.length - 1] : null;
+  selectedCaption = null;
+  textEntryActive = false;
+}
+
 function getDrawColors() {
   try {
     var s = getComputedStyle(document.body);
     var fg = (s.getPropertyValue("--canvas-fg") || "").trim();
     var sel = (s.getPropertyValue("--canvas-selected") || "").trim();
-    return { fg: fg || "black", selected: sel || "blue" };
+    var state = styleStateColor || fg || "black";
+    return { fg: state, state: state, arrow: styleArrowColor || state, selected: sel || "blue" };
   } catch (e) {
-    return { fg: "black", selected: "blue" };
+    var fallback = styleStateColor || "black";
+    return { fg: fallback, state: fallback, arrow: styleArrowColor || fallback, selected: "blue" };
   }
 }
 
-var EXPORT_COLORS = { fg: "black", selected: "black" };
+function getExportColors() {
+  var state = styleStateColor || "black";
+  return { fg: state, state: state, arrow: styleArrowColor || state, selected: "black" };
+}
+
+function diagramScalePoint(x, y, factor) {
+  var centerX = canvasWidthPx() / 2;
+  var centerY = canvasHeightPx() / 2;
+  return {
+    x: centerX + (x - centerX) * factor,
+    y: centerY + (y - centerY) * factor,
+  };
+}
+
+function scaledCurvePoint(point, factor) {
+  if (!point || typeof point !== "object") return point;
+  var scaled = {};
+  Object.keys(point).forEach(function (key) {
+    var value = point[key];
+    if (key === "perpendicular" && typeof value === "number") scaled[key] = value * factor;
+    else if (value && typeof value === "object") scaled[key] = scaledCurvePoint(value, factor);
+    else scaled[key] = value;
+  });
+  return scaled;
+}
+
+function withDiagramScale(callback) {
+  var factor = typeof styleDiagramScale === "number" && isFinite(styleDiagramScale) ? styleDiagramScale : 1;
+  if (factor === 1) return callback();
+
+  var originalNodes = nodes.map(function (node) { return { node: node, x: node.x, y: node.y }; });
+  var originalLinks = links.concat(currentLink ? [currentLink] : []).map(function (link) {
+    if (link && typeof link._ensureCurvePoints === "function" && (link.curvePoints || link.perpendicularPart)) link._ensureCurvePoints();
+    return {
+      link: link,
+      labelDx: link && link.labelDx,
+      labelDy: link && link.labelDy,
+      deltaX: link && link.deltaX,
+      deltaY: link && link.deltaY,
+      perpendicularPart: link && link.perpendicularPart,
+      curvePoints: link && link.curvePoints,
+      from: link && link.from,
+      to: link && link.to,
+    };
+  });
+  var originalCaptions = {};
+  ["captionX", "captionY", "captionAlphabetX", "captionAlphabetY", "captionLanguageX", "captionLanguageY"].forEach(function (key) {
+    if (typeof window !== "undefined" && typeof window[key] === "number") originalCaptions[key] = window[key];
+  });
+  var originalMarquee = {
+    start: marqueeStart,
+    end: marqueeEnd,
+  };
+  var sizes = {
+    nodeRadius: nodeRadius,
+    stateFont: styleStateFontSize,
+    linkFont: styleLinkFontSize,
+    stateLine: styleStateLineWidth,
+    line: styleLineWidth,
+    arrow: styleArrowSize,
+  };
+  try {
+    originalNodes.forEach(function (entry) {
+      var point = diagramScalePoint(entry.x, entry.y, factor);
+      entry.node.x = point.x;
+      entry.node.y = point.y;
+    });
+    originalLinks.forEach(function (entry) {
+      var link = entry.link;
+      if (!link) return;
+      if (typeof entry.labelDx === "number") link.labelDx = entry.labelDx * factor;
+      if (typeof entry.labelDy === "number") link.labelDy = entry.labelDy * factor;
+      if (typeof entry.deltaX === "number") link.deltaX = entry.deltaX * factor;
+      if (typeof entry.deltaY === "number") link.deltaY = entry.deltaY * factor;
+      if (typeof entry.perpendicularPart === "number") link.perpendicularPart = entry.perpendicularPart * factor;
+      if (Array.isArray(entry.curvePoints)) link.curvePoints = entry.curvePoints.map(function (point) { return scaledCurvePoint(point, factor); });
+      if (entry.from && typeof entry.from.x === "number" && typeof entry.from.y === "number") {
+        link.from = diagramScalePoint(entry.from.x, entry.from.y, factor);
+      }
+      if (entry.to && typeof entry.to.x === "number" && typeof entry.to.y === "number") {
+        link.to = diagramScalePoint(entry.to.x, entry.to.y, factor);
+      }
+    });
+    [
+      ["captionX", "captionY"],
+      ["captionAlphabetX", "captionAlphabetY"],
+      ["captionLanguageX", "captionLanguageY"],
+    ].forEach(function (pair) {
+      if (typeof window[pair[0]] !== "number" || typeof window[pair[1]] !== "number") return;
+      var point = diagramScalePoint(window[pair[0]], window[pair[1]], factor);
+      window[pair[0]] = point.x;
+      window[pair[1]] = point.y;
+    });
+    if (marqueeStart) marqueeStart = diagramScalePoint(marqueeStart.x, marqueeStart.y, factor);
+    if (marqueeEnd) marqueeEnd = diagramScalePoint(marqueeEnd.x, marqueeEnd.y, factor);
+    nodeRadius *= factor;
+    styleStateFontSize *= factor;
+    styleLinkFontSize *= factor;
+    styleStateLineWidth *= factor;
+    styleLineWidth *= factor;
+    styleArrowSize *= factor;
+    return callback();
+  } finally {
+    originalNodes.forEach(function (entry) { entry.node.x = entry.x; entry.node.y = entry.y; });
+    originalLinks.forEach(function (entry) {
+      var link = entry.link;
+      if (!link) return;
+      link.labelDx = entry.labelDx;
+      link.labelDy = entry.labelDy;
+      if ("deltaX" in link) link.deltaX = entry.deltaX;
+      if ("deltaY" in link) link.deltaY = entry.deltaY;
+      if ("perpendicularPart" in link) link.perpendicularPart = entry.perpendicularPart;
+      if ("curvePoints" in link) link.curvePoints = entry.curvePoints;
+      if ("from" in link) link.from = entry.from;
+      if ("to" in link) link.to = entry.to;
+    });
+    Object.keys(originalCaptions).forEach(function (key) { window[key] = originalCaptions[key]; });
+    marqueeStart = originalMarquee.start;
+    marqueeEnd = originalMarquee.end;
+    nodeRadius = sizes.nodeRadius;
+    styleStateFontSize = sizes.stateFont;
+    styleLinkFontSize = sizes.linkFont;
+    styleStateLineWidth = sizes.stateLine;
+    styleLineWidth = sizes.line;
+    styleArrowSize = sizes.arrow;
+  }
+}
 
 function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
+  return withDiagramScale(function () {
+    drawUsingUnscaled(c, colors, ignoreMarginClip, preserveCanvas);
+  });
+}
+
+function drawUsingUnscaled(c, colors, ignoreMarginClip, preserveCanvas) {
   colors = colors || getDrawColors();
   var editorContext = c.canvas === canvas && typeof c.scale === "function";
   var ratio = editorContext && typeof editorPixelRatio === "function" ? editorPixelRatio() : 1;
@@ -4636,9 +4924,9 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
   if (editorContext) c.scale(ratio, ratio);
   c.translate(0.5, 0.5);
 
-  function drawNode(node, yOffset, xPosition) {
+  function drawNode(node, xPosition, yOffset) {
     c.lineWidth = styleStateLineWidth;
-    c.fillStyle = c.strokeStyle = isNodeSelected(node) ? colors.selected : colors.fg;
+    c.fillStyle = c.strokeStyle = editorContext && isNodeSelected(node) ? colors.selected : (colors.state || colors.fg);
     var originalX = node.x;
     var originalY = node.y;
     node.x = xPosition == null ? originalX : xPosition;
@@ -4650,10 +4938,16 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
       node.y = originalY;
     }
   }
-  function drawNodeOnPage(node, page, yOffset, pgMargins) {
+  function drawNodeOnPage(node, page, offsetX, offsetY, pgMargins) {
+    var positionedNode = {
+      x: node.x + offsetX,
+      y: node.y + offsetY,
+      text: node.text,
+      labelMode: node.labelMode,
+    };
     var copies = constrainToMargins && typeof nodeColumnCopies === "function"
-      ? nodeColumnCopies(node, page, pgMargins)
-      : [{ x: node.x, columnIndex: null }];
+      ? nodeColumnCopies(positionedNode, page, pgMargins)
+      : [{ x: positionedNode.x, columnIndex: null }];
     var columns = copies.some(function (copy) { return copy.columnIndex != null; })
       ? printableColumnRects(page, pgMargins)
       : [];
@@ -4667,15 +4961,18 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
         c.rect(column.x, column.y, column.width, column.height);
         c.clip();
       } else if (backendClip) c.beginColumnNodeClip(page, copy.columnIndex, pgMargins, PX_PER_INCH, pageWidthPx(), pageHeightPx());
-      drawNode(node, yOffset, copy.x);
+      drawNode(node, copy.x, offsetY);
       if (canvasClip) c.restore();
       else if (backendClip && typeof c.endColumnNodeClip === "function") c.endColumnNodeClip();
     });
   }
   if (constrainToMargins) {
     var ph = pageHeightPx();
+    var pw = pageWidthPx();
+    var horizontal = pagesLayOutHorizontally();
     for (var page = 0; page < pageCount; page++) {
       var pgMargins = marginsForPage(page);
+      var origin = pageOrigin(page);
       var topInset = pgMargins.top * PX_PER_INCH;
       var bottomInset = pgMargins.bottom * PX_PER_INCH;
       if (typeof c.beginNodeClip === "function") {
@@ -4685,7 +4982,7 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
         c.beginPath();
         var nodeClipRects = typeof printableColumnRects === "function"
           ? printableColumnRects(page, pgMargins)
-          : [{ x: pgMargins.left * PX_PER_INCH, y: page * ph + topInset,
+          : [{ x: origin.x + pgMargins.left * PX_PER_INCH, y: origin.y + topInset,
                width: pageWidthPx() - (pgMargins.left + pgMargins.right) * PX_PER_INCH,
                height: ph - topInset - bottomInset }];
         nodeClipRects.forEach(function (rect) { c.rect(rect.x, rect.y, rect.width, rect.height); });
@@ -4694,23 +4991,35 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
       for (var i = 0; i < nodes.length; i++) {
         var node = nodes[i];
         var reach = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
-        drawNodeOnPage(node, page, 0, pgMargins); // the state’s ordinary position on this page
+        drawNodeOnPage(node, page, 0, 0, pgMargins); // the state’s ordinary position on this page
         if (page > 0) {
           var prevMargins = marginsForPage(page - 1);
-          var priorBottom = page * ph - prevMargins.bottom * PX_PER_INCH;
-          if (Math.abs(node.y - priorBottom) <= reach) drawNodeOnPage(node, page, (prevMargins.bottom + pgMargins.top) * PX_PER_INCH, pgMargins);
+          var priorEdge = horizontal
+            ? page * pw - prevMargins.right * PX_PER_INCH
+            : page * ph - prevMargins.bottom * PX_PER_INCH;
+          var nodeEdge = horizontal ? node.x : node.y;
+          if (Math.abs(nodeEdge - priorEdge) <= reach) {
+            if (horizontal) drawNodeOnPage(node, page, (prevMargins.right + pgMargins.left) * PX_PER_INCH, 0, pgMargins);
+            else drawNodeOnPage(node, page, 0, (prevMargins.bottom + pgMargins.top) * PX_PER_INCH, pgMargins);
+          }
         }
         if (page + 1 < pageCount) {
           var nextMargins = marginsForPage(page + 1);
-          var nextTop = (page + 1) * ph + nextMargins.top * PX_PER_INCH;
-          if (Math.abs(node.y - nextTop) <= reach) drawNodeOnPage(node, page, -(pgMargins.bottom + nextMargins.top) * PX_PER_INCH, pgMargins);
+          var nextEdge = horizontal
+            ? (page + 1) * pw + nextMargins.left * PX_PER_INCH
+            : (page + 1) * ph + nextMargins.top * PX_PER_INCH;
+          var nodeEdge = horizontal ? node.x : node.y;
+          if (Math.abs(nodeEdge - nextEdge) <= reach) {
+            if (horizontal) drawNodeOnPage(node, page, -(pgMargins.right + nextMargins.left) * PX_PER_INCH, 0, pgMargins);
+            else drawNodeOnPage(node, page, 0, -(pgMargins.bottom + nextMargins.top) * PX_PER_INCH, pgMargins);
+          }
         }
       }
       if (typeof c.endNodeClip === "function") c.endNodeClip();
       else if (typeof c.rect === "function" && typeof c.clip === "function") c.restore();
     }
   } else {
-    for (var j = 0; j < nodes.length; j++) drawNode(nodes[j], 0);
+    for (var j = 0; j < nodes.length; j++) drawNode(nodes[j], nodes[j].x, 0);
   }
   var arrowClip = false, arrowClipSaved = false;
   if (constrainToMargins && !ignoreMarginClip) {
@@ -4724,7 +5033,7 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
         var pgClip = marginsForPage(clipPage);
         var clipRects = typeof printableColumnRects === "function"
           ? printableColumnRects(clipPage, pgClip)
-          : [{ x: pgClip.left * PX_PER_INCH, y: clipPage * pageHeightPx() + pgClip.top * PX_PER_INCH,
+          : [{ x: pageOrigin(clipPage).x + pgClip.left * PX_PER_INCH, y: pageOrigin(clipPage).y + pgClip.top * PX_PER_INCH,
                width: pageWidthPx() - (pgClip.left + pgClip.right) * PX_PER_INCH,
                height: pageHeightPx() - (pgClip.top + pgClip.bottom) * PX_PER_INCH }];
         clipRects.forEach(function (rect) { c.rect(rect.x, rect.y, rect.width, rect.height); });
@@ -4737,12 +5046,12 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
   for (var i = 0; i < links.length; i++) {
     c.lineWidth = styleLineWidth;
     c.fillStyle = c.strokeStyle =
-      links[i] == selectedObject ? colors.selected : colors.fg;
+      editorContext && isDiagramObjectSelected(links[i]) ? colors.selected : (colors.arrow || colors.fg);
     links[i].draw(c);
   }
   if (currentLink != null) {
     c.lineWidth = styleLineWidth;
-    c.fillStyle = c.strokeStyle = colors.fg;
+    c.fillStyle = c.strokeStyle = colors.arrow || colors.fg;
     currentLink.draw(c);
   }
   drawDiagramCaption(c, colors, editorContext);
@@ -4811,13 +5120,13 @@ function scanInkBounds(pixels, width, height) {
 }
 
 function measureDiagramInk() {
-  var width = pageWidthPx(), height = pageHeightPx() * pageCount;
+  var width = canvasWidthPx(), height = canvasHeightPx();
   var probe = document.createElement("canvas");
   probe.width = width; probe.height = height;
   var ctx = probe.getContext("2d", { willReadFrequently: true });
   var wasLocked = constrainToMargins, oldSelected = selectedObject;
   constrainToMargins = false; selectedObject = null;
-  try { drawUsing(ctx, EXPORT_COLORS, true, true); }
+  try { drawUsing(ctx, getExportColors(), true, true); }
   finally { constrainToMargins = wasLocked; selectedObject = oldSelected; }
   return scanInkBounds(ctx.getImageData(0, 0, width, height).data, width, height);
 }
@@ -4835,8 +5144,9 @@ function measurePageInkBounds(respectMargins) {
     for (var p = 0; p < pageCount; p++) {
       ctx.clearRect(0, 0, width, pageH);
       ctx.save();
-      ctx.translate(0, -p * pageH);
-      drawUsing(ctx, EXPORT_COLORS, !respectMargins, true);
+      var origin = pageOrigin(p);
+      ctx.translate(-origin.x, -origin.y);
+      drawUsing(ctx, getExportColors(), !respectMargins, true);
       ctx.restore();
       bounds.push(scanInkBounds(ctx.getImageData(0, 0, width, pageH).data, width, pageH));
     }
@@ -4851,7 +5161,7 @@ function flowExportOptions(beforeText, afterText, ppi) {
   var pageBounds = measurePageInkBounds(constrainToMargins);
   var margins = pageMarginsForExport();
   var scale = (ppi || 96) / 96;
-  var contentWidth = bounds.width || Math.max(1, pageWidthPx() - (margins.left + margins.right) * PX_PER_INCH);
+  var contentWidth = bounds.width || Math.max(1, canvasWidthPx() - (margins.left + margins.right) * PX_PER_INCH);
   var beforeLines = flowTextLines(beforeText, contentWidth), afterLines = flowTextLines(afterText, contentWidth);
   function textHeight(lines) {
     return lines.reduce(function (sum, line, index) {
@@ -4895,7 +5205,7 @@ function renderFlowPNG(options) {
   ctx.translate(options.left - options.bounds.x, options.diagramTop - options.bounds.y);
   var wasLocked = constrainToMargins, oldSelected = selectedObject;
   constrainToMargins = false; selectedObject = null;
-  try { drawUsing(ctx, EXPORT_COLORS, true, true); }
+  try { drawUsing(ctx, getExportColors(), true, true); }
   finally { constrainToMargins = wasLocked; selectedObject = oldSelected; }
   ctx.setTransform(options.scale, 0, 0, options.scale, 0, 0);
   drawFlowText(ctx, options, options.beforeLines, options.top + 16);
@@ -4915,7 +5225,7 @@ function draw() {
 function selectObject(x, y, extraTolerance, preferLinks) {
   extraTolerance = extraTolerance || 0;
   function nodeHit(node) {
-    var page = typeof pageIndexForY === "function" ? pageIndexForY(node.y) : 0;
+    var page = typeof pageIndexForPosition === "function" ? pageIndexForPosition(node.x, node.y) : 0;
     var margins = typeof marginsForPage === "function" ? marginsForPage(page) : null;
     var centers = typeof nodeColumnCenters === "function" && margins
       ? nodeColumnCenters(node, page, margins)
@@ -4997,8 +5307,11 @@ window.onload = function () {
       if (pendingTarget instanceof Node) {
         if (pendingTarget !== pendingArrowSource) {
           var completedLink = new Link(pendingArrowSource, pendingTarget);
+          autoCurveBidirectionalLink(completedLink, links, nodeRadius);
           links.push(completedLink);
           selectedObject = completedLink;
+          selectedNodes = [];
+          selectedLinks = [];
           textEntryActive = true;
           pendingArrowSource = null;
           movingObject = false;
@@ -5015,9 +5328,12 @@ window.onload = function () {
     }
     if (showCurveHandles && !shiftDown && !e.ctrlKey && !e.metaKey) {
       for (var hi = links.length - 1; hi >= 0; hi--) {
+        if (!(links[hi] instanceof Link)) continue;
         var handleIndex = links[hi].getCurveHandleAt(mouse.x, mouse.y);
         if (handleIndex >= 0) {
           selectedObject = links[hi];
+          selectedNodes = [];
+          selectedLinks = [];
           textEntryActive = false;
           curveHandleDrag = { link: selectedObject, index: handleIndex };
           movingObject = false;
@@ -5029,11 +5345,22 @@ window.onload = function () {
     }
     var previousSelection = selectedObject;
     var preciseEditClick = !!(e.ctrlKey || e.metaKey);
-    selectedObject = selectObject(mouse.x, mouse.y, preciseEditClick ? 18 : 0, preciseEditClick);
+    var clickedObject = selectObject(mouse.x, mouse.y, preciseEditClick ? 18 : 0, preciseEditClick);
+    if (preciseEditClick && !shiftDown && !e.altKey && clickedObject) {
+      selectDiagramObject(clickedObject, true);
+      movingObject = false;
+      multiDragOffsets = null;
+      labelDrag = null;
+      draw();
+      releaseCanvasControlFocus();
+      return false;
+    }
+    selectedObject = clickedObject;
     var captionHit = selectedObject == null && !shiftDown && !e.altKey ? captionHitAtPoint(mouse.x, mouse.y) : null;
     if (captionHit) {
       selectedCaption = captionHit.type;
       selectedNodes = [];
+      selectedLinks = [];
       var capPos = getCaptionPosition(selectedCaption);
       captionDrag = { type: selectedCaption, offsetX: capPos.x - mouse.x, offsetY: capPos.y - mouse.y, moved: false };
       textEntryActive = false;
@@ -5054,6 +5381,8 @@ window.onload = function () {
       if (target == null || target instanceof Node) target = previousSelection;
       if (target != null && !(target instanceof Node)) {
         selectedObject = target;
+        selectedNodes = [];
+        selectedLinks = [];
         labelDrag = {
           startX: mouse.x,
           startY: mouse.y,
@@ -5070,21 +5399,26 @@ window.onload = function () {
     if (selectedObject != null) {
       if (shiftDown && selectedObject instanceof Node) {
         selectedNodes = [];
+        selectedLinks = [];
         multiDragOffsets = null;
         textEntryActive = false;
         currentLink = new SelfLink(selectedObject, mouse);
         linkGestureSource = selectedObject;
         linkGestureMoved = false;
       } else {
+        var keepSelection = (selectedNodes.indexOf(selectedObject) >= 0 || selectedLinks.indexOf(selectedObject) >= 0) &&
+          (selectedNodes.length + selectedLinks.length > 1);
+        if (keepSelection) textEntryActive = false;
         if (selectedObject instanceof Node && selectedNodes.indexOf(selectedObject) >= 0 && selectedNodes.length > 1) {
           multiDragOffsets = selectedNodes.map(function (n) {
             return { node: n, dx: n.x - mouse.x, dy: n.y - mouse.y };
           });
           textEntryActive = false;
-        } else {
+        } else if (!keepSelection) {
           selectedNodes = [];
-          multiDragOffsets = null;
+          selectedLinks = [];
         }
+        if (!(selectedObject instanceof Node) || selectedNodes.length <= 1) multiDragOffsets = null;
         movingObject = true;
         objectDragStarted = false;
         deltaMouseX = deltaMouseY = 0;
@@ -5095,10 +5429,12 @@ window.onload = function () {
       resetCaret();
     } else if (shiftDown) {
       selectedNodes = [];
+      selectedLinks = [];
       multiDragOffsets = null;
       currentLink = new TemporaryLink(mouse, mouse);
     } else if (!e.altKey) {
       selectedNodes = [];
+      selectedLinks = [];
       multiDragOffsets = null;
       marqueeStart = mouse;
       marqueeEnd = mouse;
@@ -5121,6 +5457,7 @@ window.onload = function () {
       selectedCaption = captionHit.type;
       selectedObject = null;
       selectedNodes = [];
+      selectedLinks = [];
       textEntryActive = true;
       resetCaret();
       draw();
@@ -5132,6 +5469,7 @@ window.onload = function () {
         selectedCaption = null;
         selectedObject = route;
         selectedNodes = [];
+        selectedLinks = [];
         textEntryActive = false;
         var handleIndex = route.getCurveHandleAt(mouse.x, mouse.y);
         var changed = handleIndex >= 0
@@ -5148,6 +5486,8 @@ window.onload = function () {
       var hit = selectObject(mouse.x, mouse.y);
       if (hit != null && !(hit instanceof Node) && (hit.labelDx || hit.labelDy)) {
         selectedObject = hit;
+        selectedNodes = [];
+        selectedLinks = [];
         hit.labelDx = 0;
         hit.labelDy = 0;
         draw();
@@ -5199,8 +5539,8 @@ window.onload = function () {
       var nextCapX = mouse.x + captionDrag.offsetX;
       var nextCapY = mouse.y + captionDrag.offsetY;
       if (typeof pageWidthPx === "function" && typeof pageHeightPx === "function") {
-        nextCapX = Math.max(20, Math.min(pageWidthPx() - 20, nextCapX));
-        nextCapY = Math.max(16, Math.min(pageHeightPx() * pageCount - 16, nextCapY));
+        nextCapX = Math.max(20, Math.min(canvasWidthPx() - 20, nextCapX));
+        nextCapY = Math.max(16, Math.min(canvasHeightPx() - 16, nextCapY));
       }
       setCaptionPosition(captionDrag.type, nextCapX, nextCapY);
       captionDrag.moved = true;
@@ -5283,8 +5623,9 @@ window.onload = function () {
     if (linkGestureSource != null) {
       var up = crossBrowserRelativeMousePos(e);
       var target = selectObject(up.x, up.y);
-      if (target instanceof Node) {
+      if (target instanceof Node && (target !== linkGestureSource || linkGestureMoved)) {
         var completed = target === linkGestureSource ? new SelfLink(target, up) : new Link(linkGestureSource, target);
+        if (completed instanceof Link) autoCurveBidirectionalLink(completed, links, nodeRadius);
         links.push(completed);
         selectedObject = completed;
         textEntryActive = true;
@@ -5333,6 +5674,7 @@ window.onload = function () {
         textEntryActive = true;
       } else {
         selectedObject = null;
+        selectedLinks = [];
         textEntryActive = false;
       }
       draw();
@@ -5346,6 +5688,7 @@ window.onload = function () {
     if (currentLink != null) {
       if (!(currentLink instanceof TemporaryLink)) {
         selectedObject = currentLink;
+        if (currentLink instanceof Link) autoCurveBidirectionalLink(currentLink, links, nodeRadius);
         links.push(currentLink);
         textEntryActive = true;
         if (constrainToMargins && currentLink instanceof SelfLink) constrainNodeToMargins(currentLink.node);
@@ -5372,7 +5715,7 @@ var textEntryActive = false;
 var objectDragStarted = false;
 
 function deleteSelected() {
-  if (selectedObject == null && selectedNodes.length === 0) return;
+  if (selectedObject == null && selectedNodes.length === 0 && selectedLinks.length === 0) return;
   flushHistory();
   var victims = new Set(selectedNodes);
   if (selectedObject instanceof Node) victims.add(selectedObject);
@@ -5384,6 +5727,7 @@ function deleteSelected() {
   for (var i = 0; i < links.length; i++) {
     if (
       links[i] == selectedObject ||
+      selectedLinks.indexOf(links[i]) >= 0 ||
       victims.has(links[i].node) ||
       victims.has(links[i].nodeA) ||
       victims.has(links[i].nodeB)
@@ -5393,6 +5737,7 @@ function deleteSelected() {
   }
   selectedObject = null;
   selectedNodes = [];
+  selectedLinks = [];
   commitHistory();
   draw();
 }
@@ -5404,6 +5749,8 @@ function clearAll() {
   nodes.length = 0;
   links.length = 0;
   selectedObject = null;
+  selectedNodes = [];
+  selectedLinks = [];
   commitHistory();
   draw();
 }
@@ -5468,6 +5815,7 @@ document.onkeydown = function (e) {
   if (key === 27 && !isEditableTarget(target)) {
     selectedObject = null;
     selectedNodes = [];
+    selectedLinks = [];
     selectedCaption = null;
     marqueeStart = null;
     marqueeEnd = null;
@@ -5523,6 +5871,7 @@ document.onkeydown = function (e) {
     if ((key === 65 || key === 97) && canvasHasFocus() && nodes.length) {
       // A / a -> select all states
       selectedNodes = nodes.slice();
+      selectedLinks = [];
       selectedObject = nodes.length === 1 ? nodes[0] : null;
       textEntryActive = false;
       draw();
@@ -5533,23 +5882,24 @@ document.onkeydown = function (e) {
 
   if (key == 16) {
     shift = true;
-  } else if (!canvasHasFocus()) {
+  } else if (!canvasHasFocus() || isEditableTarget(target)) {
     // don't read keystrokes when other things have focus
     return true;
-  } else if (key == 8) {
-    // backspace
-    if (meta) {
-      // Cmd/Ctrl+Backspace = delete selected (treat like Delete key)
+  } else if (e.key === "Backspace" || key == 8) {
+    if (meta || !textEntryActive) {
+      // Cmd/Ctrl+Backspace deletes the selection even during label editing.
       deleteSelected();
     } else if (selectedCaption != null || (selectedObject != null && "text" in selectedObject)) {
       setSelectedTextContent(Array.from(selectedTextContent()).slice(0, -1).join(""));
     }
 
-    // backspace is a shortcut for the back button, but do NOT want to change pages
+    // Avoid browser navigation while the canvas handles Backspace.
+    e.preventDefault();
     return false;
-  } else if (key == 46) {
-    // delete key
+  } else if (e.key === "Delete" || key == 46) {
     deleteSelected();
+    e.preventDefault();
+    return false;
   }
 };
 
@@ -5593,45 +5943,16 @@ function crossBrowserKey(e) {
   return e.which || e.keyCode;
 }
 
-function crossBrowserElementPos(e) {
-  e = e || window.event;
-  var obj = e.target || e.srcElement;
-  var x = 0,
-    y = 0;
-  while (obj.offsetParent) {
-    x += obj.offsetLeft;
-    y += obj.offsetTop;
-    obj = obj.offsetParent;
-  }
-  return { x: x, y: y };
-}
-
-function crossBrowserMousePos(e) {
-  e = e || window.event;
-  return {
-    x:
-      e.pageX ||
-      e.clientX +
-      document.body.scrollLeft +
-      document.documentElement.scrollLeft,
-    y:
-      e.pageY ||
-      e.clientY + document.body.scrollTop + document.documentElement.scrollTop,
-  };
-}
-
 function crossBrowserRelativeMousePos(e) {
-  var element = crossBrowserElementPos(e);
-  var mouse = crossBrowserMousePos(e);
-  var x = mouse.x - element.x;
-  var y = mouse.y - element.y;
-  // Account for CSS scaling of the canvas (width:100%) so mouse maps to buffer coords.
-  if (canvas) {
-    var rect = canvas.getBoundingClientRect();
-    if (rect.width && rect.height) {
-      x *= pageWidthPx() / rect.width;
-      y *= (pageHeightPx() * pageCount) / rect.height;
-    }
+  e = e || window.event;
+  var rect = canvas.getBoundingClientRect();
+  var x = (e.clientX - rect.left - canvas.clientLeft) * canvasWidthPx() / canvas.clientWidth;
+  var y = (e.clientY - rect.top - canvas.clientTop) * canvasHeightPx() / canvas.clientHeight;
+  var scale = typeof styleDiagramScale === "number" && isFinite(styleDiagramScale) ? styleDiagramScale : 1;
+  if (scale !== 1) {
+    var logical = diagramScalePoint(x, y, 1 / scale);
+    x = logical.x;
+    y = logical.y;
   }
   return { x: x, y: y };
 }
@@ -5640,19 +5961,20 @@ function renderSelectedImageRegion(exportScale) {
   var page = selectedImageExportPage();
   var column = selectedImageExportColumn();
   var rect = printableColumnRects(page, pageMarginsForExport())[column];
+  var origin = pageOrigin(page);
   var pageCanvas = document.createElement("canvas");
   pageCanvas.width = Math.max(1, Math.round(pageWidthPx() * exportScale));
   pageCanvas.height = Math.max(1, Math.round(pageHeightPx() * exportScale));
   var pageContext = pageCanvas.getContext("2d");
   pageContext.scale(exportScale, exportScale);
-  pageContext.translate(0, -page * pageHeightPx());
-  drawUsing(pageContext, EXPORT_COLORS, false);
+  pageContext.translate(-origin.x, -origin.y);
+  drawUsing(pageContext, getExportColors(), false);
 
   var segmentCanvas = document.createElement("canvas");
   segmentCanvas.width = Math.max(1, Math.round(rect.width * exportScale));
   segmentCanvas.height = Math.max(1, Math.round(rect.height * exportScale));
   segmentCanvas.getContext("2d").drawImage(pageCanvas,
-    Math.round(rect.x * exportScale), Math.round((rect.y - page * pageHeightPx()) * exportScale),
+    Math.round((rect.x - origin.x) * exportScale), Math.round((rect.y - origin.y) * exportScale),
     segmentCanvas.width, segmentCanvas.height, 0, 0, segmentCanvas.width, segmentCanvas.height);
   return { canvas: segmentCanvas, page: page, column: column };
 }
@@ -5662,6 +5984,158 @@ function selectedImageRegionFileName(extension, region) {
     ? "-page" + (region.page + 1) + "-column" + (region.column + 1)
     : "-page" + (region.page + 1);
   return activeFSMFileName(extension).replace(new RegExp("\\." + extension + "$", "i"), suffix + "." + extension);
+}
+
+var ADDITIONAL_RASTER_FORMATS = {
+  avif: { label: "AVIF", mime: "image/avif" },
+  jpg: { label: "JPEG", mime: "image/jpeg" },
+  gif: { label: "GIF", mime: "image/gif" },
+  ico: { label: "ICO", mime: "image/x-icon" },
+  bmp: { label: "BMP", mime: "image/bmp" },
+  jxl: { label: "JPEG XL", mime: "image/jxl" },
+  tiff: { label: "TIFF", mime: "image/tiff" },
+  apng: { label: "APNG", mime: "image/apng" },
+};
+var __imageEncoderWorker = null;
+var __imageEncoderRequests = new Map();
+var __imageEncoderNextId = 0;
+
+function encodeImageInWorker(format, imageCanvas) {
+  if (!__imageEncoderWorker) {
+    __imageEncoderWorker = new Worker(new URL("vendor/image-codecs/worker.mjs", document.baseURI), { type: "module" });
+    __imageEncoderWorker.onmessage = function (event) {
+      var request = __imageEncoderRequests.get(event.data.id);
+      if (!request) return;
+      __imageEncoderRequests.delete(event.data.id);
+      if (event.data.error) request.reject(new Error(event.data.error));
+      else request.resolve(event.data.result);
+    };
+    __imageEncoderWorker.onerror = function () {
+      var error = new Error("Image encoders could not be loaded. Run npm ci and npm run build:image-codecs, then reload.");
+      __imageEncoderRequests.forEach(function (request) { request.reject(error); });
+      __imageEncoderRequests.clear();
+      __imageEncoderWorker.terminate();
+      __imageEncoderWorker = null;
+    };
+  }
+  function send(pixels, png) {
+    return new Promise(function (resolve, reject) {
+      var id = ++__imageEncoderNextId;
+      __imageEncoderRequests.set(id, { resolve: resolve, reject: reject });
+      var transfer = pixels ? [pixels] : [png];
+      try {
+        __imageEncoderWorker.postMessage({ id: id, format: format, width: imageCanvas.width, height: imageCanvas.height, pixels: pixels, png: png }, transfer);
+      } catch (error) {
+        __imageEncoderRequests.delete(id);
+        reject(error);
+      }
+    });
+  }
+  if (format === "apng" || format === "ico") {
+    return canvasImageBlob(imageCanvas, "image/png").then(function (blob) { return blob.arrayBuffer(); }).then(function (png) {
+      return send(null, png);
+    });
+  }
+  var imageData = imageCanvas.getContext("2d").getImageData(0, 0, imageCanvas.width, imageCanvas.height);
+  return send(imageData.data.buffer, null);
+}
+
+function canvasImageBlob(imageCanvas, mime, quality) {
+  return new Promise(function (resolve, reject) {
+    imageCanvas.toBlob(function (blob) {
+      if (!blob || blob.type !== mime) reject(new Error("This browser cannot encode " + mime + "."));
+      else resolve(blob);
+    }, mime, quality);
+  });
+}
+
+function prepareRasterCanvas(imageCanvas, format) {
+  if (format !== "jpg" && format !== "ico") return imageCanvas;
+  var prepared = document.createElement("canvas");
+  if (format === "ico") {
+    prepared.width = prepared.height = 256;
+    var scale = Math.min(256 / imageCanvas.width, 256 / imageCanvas.height);
+    var width = imageCanvas.width * scale, height = imageCanvas.height * scale;
+    prepared.getContext("2d").drawImage(imageCanvas, (256 - width) / 2, (256 - height) / 2, width, height);
+  } else {
+    prepared.width = imageCanvas.width;
+    prepared.height = imageCanvas.height;
+    var context = prepared.getContext("2d");
+    context.fillStyle = "white";
+    context.fillRect(0, 0, prepared.width, prepared.height);
+    context.drawImage(imageCanvas, 0, 0);
+  }
+  return prepared;
+}
+
+function renderAdditionalRasterImage(mode, exportScale, page, extension) {
+  var oldSelectedObject = selectedObject;
+  selectedObject = null;
+  try {
+    if (mode === "region") {
+      var region = renderSelectedImageRegion(exportScale);
+      return { canvas: region.canvas, filename: selectedImageRegionFileName(extension, region) };
+    }
+    if (mode === "flow") {
+      return { canvas: renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96)), filename: activeFSMFileName(extension) };
+    }
+    var imageCanvas = document.createElement("canvas");
+    imageCanvas.width = Math.round((mode === "full" ? canvasWidthPx() : pageWidthPx()) * exportScale);
+    imageCanvas.height = Math.round((mode === "full" ? canvasHeightPx() : pageHeightPx()) * exportScale);
+    var context = imageCanvas.getContext("2d");
+    context.scale(exportScale, exportScale);
+    if (mode === "full") {
+      var wasLocked = constrainToMargins;
+      constrainToMargins = false;
+      try { drawUsing(context, getExportColors(), true); }
+      finally { constrainToMargins = wasLocked; }
+    } else {
+      var origin = pageOrigin(page);
+      context.translate(-origin.x, -origin.y);
+      drawUsing(context, getExportColors(), false);
+    }
+    var suffix = mode === "pages" && pageCount > 1 ? "-" + (page + 1) : "";
+    var filename = activeFSMFileName(extension).replace(new RegExp("\\." + extension + "$", "i"), suffix + "." + extension);
+    return { canvas: imageCanvas, filename: filename };
+  } finally {
+    selectedObject = oldSelectedObject;
+  }
+}
+
+async function saveAsAdditionalRaster(format) {
+  var info = ADDITIONAL_RASTER_FORMATS[format];
+  if (!info) throw new Error("Unsupported image format: " + format);
+  var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
+  if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
+  var ppi = selectedExportPpi();
+  if (ppi == null) return;
+  var mode = selectedImageExportMode(), count = mode === "pages" ? pageCount : 1;
+  var copyPromise = null;
+  var downloaded = 0;
+  try {
+    for (var page = 0; page < count; page++) {
+      var rendered = renderAdditionalRasterImage(mode, ppi / 96, page, format);
+      var outputCanvas = prepareRasterCanvas(rendered.canvas, format);
+      if (page === 0 && shouldCopy) copyPromise = copyPNGCanvasToClipboard(outputCanvas);
+      if (shouldDownload) {
+        var content;
+        if (format === "jpg") content = await canvasImageBlob(outputCanvas, info.mime, 0.95);
+        else content = await encodeImageInWorker(format, outputCanvas);
+        if (!downloadBlob(rendered.filename, content, info.mime)) throw new Error("Could not download " + rendered.filename + ".");
+        downloaded++;
+      }
+    }
+    var copied = copyPromise ? await copyPromise : false;
+    if (shouldDownload && shouldCopy) {
+      showToast(info.label + " downloaded" + (copied ? "; PNG image copied" : "; clipboard copy unavailable"));
+    } else if (shouldDownload) {
+      showToast(downloaded > 1 ? downloaded + " " + info.label + " pages downloaded" : info.label + " downloaded");
+    } else if (copied) showToast("PNG image copied");
+    else showToast("Could not copy image", "error");
+  } catch (error) {
+    console.error("Image export failed:", error);
+    showToast(info.label + " export failed" + (downloaded ? " after " + downloaded + " page(s)" : "") + ": " + error.message, "error");
+  }
 }
 
 function saveAsPNG() {
@@ -5704,10 +6178,10 @@ function saveAsPNG() {
   }
   if (imageMode === "full") {
     var fullCanvas = document.createElement("canvas");
-    fullCanvas.width = Math.round(pageWidthPx() * exportScale); fullCanvas.height = Math.round(pageHeightPx() * pageCount * exportScale);
+    fullCanvas.width = Math.round(canvasWidthPx() * exportScale); fullCanvas.height = Math.round(canvasHeightPx() * exportScale);
     var wasLocked = constrainToMargins; constrainToMargins = false;
     var fullCtx = fullCanvas.getContext("2d"); fullCtx.scale(exportScale, exportScale);
-    drawUsing(fullCtx, EXPORT_COLORS, true);
+    drawUsing(fullCtx, getExportColors(), true);
     constrainToMargins = wasLocked;
     selectedObject = oldSelectedObject;
     draw();
@@ -5728,9 +6202,10 @@ function saveAsPNG() {
     pageCanvas.height = Math.round(pageHeightPx() * exportScale);
     var ctx = pageCanvas.getContext("2d");
     ctx.scale(exportScale, exportScale);
-    ctx.translate(0, -p * pageHeightPx());
+    var origin = pageOrigin(p);
+    ctx.translate(-origin.x, -origin.y);
     // The page export uses the same per-column clips as the editor preview.
-    drawUsing(ctx, EXPORT_COLORS, false);
+    drawUsing(ctx, getExportColors(), false);
     var suffix = pageCount > 1 ? "-" + (p + 1) : "";
     if (p === 0) firstPageCanvas = pageCanvas;
     if (shouldDownload) ok = downloadDataURL(activeFSMFileName("png").replace(/\.png$/i, suffix + ".png"), pageCanvas.toDataURL("image/png")) && ok;
@@ -5787,10 +6262,10 @@ function saveAsWebP() {
   }
   if (imageMode === "full") {
     var fullCanvas = document.createElement("canvas");
-    fullCanvas.width = Math.round(pageWidthPx() * exportScale); fullCanvas.height = Math.round(pageHeightPx() * pageCount * exportScale);
+    fullCanvas.width = Math.round(canvasWidthPx() * exportScale); fullCanvas.height = Math.round(canvasHeightPx() * exportScale);
     var wasLocked = constrainToMargins; constrainToMargins = false;
     var fullCtx = fullCanvas.getContext("2d"); fullCtx.scale(exportScale, exportScale);
-    drawUsing(fullCtx, EXPORT_COLORS, true);
+    drawUsing(fullCtx, getExportColors(), true);
     constrainToMargins = wasLocked;
     selectedObject = oldSelectedObject;
     draw();
@@ -5811,9 +6286,10 @@ function saveAsWebP() {
     pageCanvas.height = Math.round(pageHeightPx() * exportScale);
     var ctx = pageCanvas.getContext("2d");
     ctx.scale(exportScale, exportScale);
-    ctx.translate(0, -p * pageHeightPx());
+    var origin = pageOrigin(p);
+    ctx.translate(-origin.x, -origin.y);
     // The page export uses the same per-column clips as the editor preview.
-    drawUsing(ctx, EXPORT_COLORS, false);
+    drawUsing(ctx, getExportColors(), false);
     var suffix = pageCount > 1 ? "-" + (p + 1) : "";
     if (p === 0) firstPageCanvas = pageCanvas;
     if (shouldDownload) ok = downloadDataURL(activeFSMFileName("webp").replace(/\.webp$/i, suffix + ".webp"), pageCanvas.toDataURL("image/webp", 0.95)) && ok;
@@ -5839,7 +6315,7 @@ function saveAsSVG() {
   var imageMode = selectedImageExportMode();
   var wasLocked = constrainToMargins;
   constrainToMargins = ["pages", "region"].indexOf(imageMode) >= 0 && wasLocked;
-  drawUsing(exporter, EXPORT_COLORS);
+  drawUsing(exporter, getExportColors());
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
   var svgPaged = imageMode === "pages";
@@ -5896,6 +6372,10 @@ function saveAsSVG() {
 async function saveAsLaTeX() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
   if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
+  var presentation = exportPresentation();
+  if (presentation && (String(exportBeforeText() || "").trim() || String(exportFollowingText() || "").trim())) {
+    showToast("Clear the surrounding text before exporting a Beamer presentation", "error"); return;
+  }
   if (hasTypstLabelsForLatexExport()) {
     showToast("Loading Typst-to-LaTeX converter…");
     try {
@@ -5910,13 +6390,13 @@ async function saveAsLaTeX() {
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
-  var latexFlow = exportFlow() || twoColumnExport;
-  var wasLocked = constrainToMargins; constrainToMargins = (exportPaged() || latexFlow) && wasLocked;
-  drawUsing(exporter, EXPORT_COLORS);
+  var latexFlow = !presentation && (exportFlow() || twoColumnExport);
+  var wasLocked = constrainToMargins; constrainToMargins = (presentation || exportPaged() || latexFlow) && wasLocked;
+  drawUsing(exporter, getExportColors());
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
   var texFlowOptions = latexFlow ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
-  var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, latexFlow ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText());
+  var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, latexFlow ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText(), presentation);
   var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("tex"), texData, "text/plain;charset=utf-8");
   Promise.resolve(shouldCopy ? copyToClipboard(texData) : false).then(function (copied) {
     if (shouldDownload && downloaded && shouldCopy && copied) showToast("LaTeX downloaded and copied");
@@ -6175,8 +6655,8 @@ function drawDiagramCaption(c, colors, editorContext) {
     var box = measureCaptionItem(item.type, editorContext);
     if (!box) return;
     c.save();
-    c.fillStyle = colors.fg;
-    c.strokeStyle = colors.fg;
+    c.fillStyle = colors.state || colors.fg;
+    c.strokeStyle = colors.state || colors.fg;
     var selected = editorContext && selectedCaption === item.type;
     if (selected) {
       c.strokeStyle = colors.selected;
@@ -6249,21 +6729,28 @@ function saveAsDOT(style) {
 function saveAsTypst() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
   if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
+  var presentation = exportPresentation();
+  if (presentation && (String(exportBeforeText() || "").trim() || String(exportFollowingText() || "").trim())) {
+    showToast("Clear the surrounding text before exporting a Touying presentation", "error"); return;
+  }
+  if (presentation && pageColumnCount() === 2) {
+    showToast("Touying presentations require a one-column margin profile", "error"); return;
+  }
   var exporter = new ExportAsTypst();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   var wasLocked = constrainToMargins;
   var flowHasText = !!String(exportBeforeText() || "").trim() || !!String(exportFollowingText() || "").trim();
   var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
-  var typstFlow = exportFlow() || twoColumnExport;
-  constrainToMargins = (exportPaged() || (typstFlow && (!flowHasText || twoColumnExport))) && wasLocked;
-  drawUsing(exporter, EXPORT_COLORS);
+  var typstFlow = !presentation && (exportFlow() || twoColumnExport);
+  constrainToMargins = (presentation || exportPaged() || (typstFlow && (!flowHasText || twoColumnExport))) && wasLocked;
+  drawUsing(exporter, getExportColors());
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
   var json = snapshotJSON();
   if (typeof json !== "string") json = JSON.stringify(json);
   var typFlowOptions = typstFlow ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
-  var typData = exporter.toTypst(json, exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, typstFlow ? "flow" : exportPaged(), exportFollowingText(), typFlowOptions, exportBeforeText());
+  var typData = exporter.toTypst(json, exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, typstFlow ? "flow" : exportPaged(), exportFollowingText(), typFlowOptions, exportBeforeText(), presentation);
   var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("typ"), typData, "text/plain;charset=utf-8");
   Promise.resolve(shouldCopy ? copyToClipboard(typData) : false).then(function (copied) {
     if (shouldDownload && downloaded && shouldCopy && copied) showToast("Typst downloaded and copied");
@@ -6590,6 +7077,8 @@ function activeFSMFileName(ext) {
 var SUB_SCALE = 0.7; // subscript/superscript font size relative to normal
 var SUB_DROP = 0.25; // how far subscripts sit below the baseline (fraction of font size)
 var SUP_RISE = 0.38; // how far superscripts sit above the baseline (fraction of font size)
+var __labelCommandTrie = null;
+var __leanAliasTrie = null;
 
 // Common LaTeX math commands -> [rawCmd, unicodeDisplay, latexOutput]
 // Ordered longest-first where prefixes overlap.
@@ -6776,12 +7265,19 @@ function labelUnwrapMath(text, mode) {
       return word;
     });
   }
+  if (mode === "typst" && typeof LABEL_SYMBOL_CATALOG === "object" && LABEL_SYMBOL_CATALOG.typst) {
+    value = value.replace(/[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/g, function (name) {
+      return LABEL_SYMBOL_CATALOG.typst[name] || name;
+    });
+  }
   return value;
 }
 
 function unicodeSymbolToLatex(ch) {
   if (Object.prototype.hasOwnProperty.call(UNICODE_TO_LATEX, ch)) return UNICODE_TO_LATEX[ch];
-  var code = ch.charCodeAt(0);
+  var catalog = typeof LABEL_SYMBOL_CATALOG === "object" ? LABEL_SYMBOL_CATALOG : null;
+  if (catalog && catalog.unicodeToLatex && catalog.unicodeToLatex[ch]) return catalog.unicodeToLatex[ch];
+  var code = ch.codePointAt(0);
   if (typeof greekLetterNames !== "undefined") {
     if (code >= 945 && code <= 969) {
       var lowerIdx = code - 945 - (code > 962 ? 1 : 0);
@@ -6799,15 +7295,109 @@ function unicodeSymbolToLatex(ch) {
 }
 
 function labelCommandAt(text, pos) {
-  for (var i = 0; i < LABEL_LATEX_COMMANDS.length; i++) {
-    var entry = LABEL_LATEX_COMMANDS[i];
-    var cmd = entry[0];
-    if (text.substr(pos, cmd.length) !== cmd) continue;
-    var endsAlpha = /[A-Za-z]$/.test(cmd);
-    if (endsAlpha && /[A-Za-z]/.test(text.charAt(pos + cmd.length))) continue;
-    return { raw: cmd, t: entry[1], latex: entry[2], len: cmd.length, greek: true };
+  if (!__labelCommandTrie) {
+    __labelCommandTrie = {};
+    function add(command, symbol, latex) {
+      var node = __labelCommandTrie;
+      for (var j = 0; j < command.length; j++) {
+        var ch = command.charAt(j);
+        node[ch] = node[ch] || {};
+        node = node[ch];
+      }
+      node.entry = { raw: command, t: symbol, latex: latex, len: command.length, greek: true };
+    }
+    var catalog = typeof LABEL_SYMBOL_CATALOG === "object" ? LABEL_SYMBOL_CATALOG : null;
+    if (catalog && catalog.latex) {
+      Object.keys(catalog.latex).forEach(function (command) {
+        var symbol = catalog.latex[command];
+        add(command, symbol, unicodeSymbolToLatex(symbol) || symbol);
+      });
+    }
+    LABEL_LATEX_COMMANDS.forEach(function (entry) { add(entry[0], entry[1], entry[2]); });
   }
-  return null;
+  var node = __labelCommandTrie;
+  var best = null;
+  for (var i = pos; i < text.length && node[text.charAt(i)]; i++) {
+    node = node[text.charAt(i)];
+    var entry = node.entry;
+    if (entry && (!/[A-Za-z]$/.test(entry.raw) || !/[A-Za-z]/.test(text.charAt(i + 1)))) {
+      best = entry;
+    }
+  }
+  return best;
+}
+
+function labelTypstSymbolAt(text, pos) {
+  var match = /^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/.exec(text.slice(pos));
+  if (!match || typeof LABEL_SYMBOL_CATALOG !== "object") return null;
+  var symbol = LABEL_SYMBOL_CATALOG.typst && LABEL_SYMBOL_CATALOG.typst[match[0]];
+  if (!symbol) return null;
+  return { raw: match[0], t: symbol, latex: unicodeStringToLatex(symbol), len: match[0].length, greek: true };
+}
+
+function labelLeanAliasAt(text, pos) {
+  if (text.charAt(pos) !== "\\" || typeof LABEL_SYMBOL_CATALOG !== "object") return null;
+  if (!__leanAliasTrie) {
+    __leanAliasTrie = {};
+    Object.keys(LABEL_SYMBOL_CATALOG.lean || {}).forEach(function (alias) {
+      var node = __leanAliasTrie;
+      var command = "\\" + alias;
+      for (var i = 0; i < command.length; i++) {
+        var ch = command.charAt(i);
+        node[ch] = node[ch] || {};
+        node = node[ch];
+      }
+      node.entry = { raw: command, t: LABEL_SYMBOL_CATALOG.lean[alias], len: command.length };
+    });
+  }
+  var node = __leanAliasTrie;
+  var best = null;
+  for (var i = pos; i < text.length && node[text.charAt(i)]; i++) {
+    node = node[text.charAt(i)];
+    var entry = node.entry;
+    if (entry && (!/[A-Za-z0-9]$/.test(entry.raw) || !/[A-Za-z0-9]/.test(text.charAt(i + 1)))) {
+      best = entry;
+    }
+  }
+  if (!best) return null;
+  return {
+    raw: best.raw,
+    t: best.t,
+    latex: unicodeStringToLatex(best.t),
+    len: best.len,
+    greek: true,
+  };
+}
+
+function unicodeStringToLatex(text) {
+  return Array.from(String(text || "")).map(function (ch) {
+    return unicodeSymbolToLatex(ch) || ch;
+  }).join("");
+}
+
+function labelSymbolsToUnicode(text) {
+  var value = String(text || "");
+  var out = "";
+  for (var i = 0; i < value.length;) {
+    var symbol = value.charAt(i) === "\\" ? (labelCommandAt(value, i) || greekAt(value, i)) : null;
+    if (symbol) {
+      out += symbol.t;
+      i += symbol.len;
+    } else {
+      var ch = String.fromCodePoint(value.codePointAt(i));
+      out += ch;
+      i += ch.length;
+    }
+  }
+  return out;
+}
+
+function labelTypstAliasesToUnicode(text) {
+  var symbols = typeof LABEL_SYMBOL_CATALOG === "object" ? LABEL_SYMBOL_CATALOG.typst : null;
+  if (!symbols) return String(text || "");
+  return String(text || "").replace(/[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/g, function (name) {
+    return symbols[name] || name;
+  });
 }
 
 function labelAsciiShortcutAt(text, pos) {
@@ -6858,20 +7448,30 @@ function labelTextWithLineBreakEscapes(text, mode, enabled) {
   return out;
 }
 
-function labelAtomAt(text, pos) {
+function labelAtomAt(text, pos, mode) {
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "_") return { raw: "_", t: "_", latex: "\\_", len: 2, greek: false };
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "^") return { raw: "^", t: "^", latex: "\\^{}", len: 2, greek: false };
-  var cmd = labelCommandAt(text, pos);
-  if (cmd) return cmd;
-  var g = greekAt(text, pos);
-  if (g) return g;
+  if (text.charAt(pos) === "\\") {
+    var leanAlias = labelLeanAliasAt(text, pos);
+    if (leanAlias) return leanAlias;
+  }
+  if (mode === "typst") {
+    var typstSymbol = labelTypstSymbolAt(text, pos);
+    if (typstSymbol) return typstSymbol;
+  }
+  if (mode !== "lean4") {
+    var cmd = labelCommandAt(text, pos);
+    if (cmd) return cmd;
+    var g = greekAt(text, pos);
+    if (g) return g;
+  }
   var shortcut = labelAsciiShortcutAt(text, pos);
   if (shortcut) return shortcut;
-  var ch = text.charAt(pos);
+  var ch = String.fromCodePoint(text.codePointAt(pos));
   var sym = unicodeSymbolToLatex(ch);
-  if (sym !== null) return { raw: ch, t: ch, latex: sym, len: 1, greek: true };
+  if (sym !== null) return { raw: ch, t: ch, latex: sym, len: ch.length, greek: true };
   var esc = "%&#${}".indexOf(ch) >= 0 ? "\\" + ch : ch === "^" ? "\\^{}" : ch === "~" ? "\\~{}" : ch === "\\" ? "\\backslash " : ch;
-  return { raw: ch, t: ch, latex: esc, len: 1, greek: false };
+  return { raw: ch, t: ch, latex: esc, len: ch.length, greek: false };
 }
 
 // Returns [{sub: bool, sup: bool, raw, t, atoms}]: raw = source text, t = display text
@@ -6910,7 +7510,7 @@ function labelSegments(text, mode) {
         var close = open === "{" ? "}" : ")";
         i += 2;
         while (i < text.length && text.charAt(i) !== close) {
-          a = labelAtomAt(text, i);
+          a = labelAtomAt(text, i, mode);
           a.sub = isSub;
           a.sup = !isSub;
           atoms.push(a);
@@ -6920,7 +7520,7 @@ function labelSegments(text, mode) {
         continue;
       }
       if (!(mode === "lean4" && (open === "{" || open === "("))) {
-        a = labelAtomAt(text, i + 1);
+        a = labelAtomAt(text, i + 1, mode);
         a.sub = isSub;
         a.sup = !isSub;
         atoms.push(a);
@@ -6929,7 +7529,7 @@ function labelSegments(text, mode) {
       }
     }
     // (a trailing lone "_" or "^" falls through and shows literally while typing)
-    a = labelAtomAt(text, i);
+    a = labelAtomAt(text, i, mode);
     if (mode === "lean4" && a.raw === "_") a.latex = "\\_";
     a.sub = false;
     a.sup = false;
@@ -6996,7 +7596,7 @@ function latexOfAtoms(atoms) {
 function labelToLatexMath(text, mode) {
   if (mode === "typst") {
     if (typeof TylaxConverter === "undefined") throw new Error("Tylax is not available for Typst-to-LaTeX conversion.");
-    return TylaxConverter.typstToLatex(text);
+    return TylaxConverter.typstToLatex(labelTypstAliasesToUnicode(text));
   }
   var segs = labelSegments(text, mode || "latex");
   var out = "";
@@ -7020,6 +7620,9 @@ function latexNodeParams(nodeParams, angleOrNull) {
     "[" + (anchor ? anchor + ", " : "") + "font=\\fontsize{" + pt + "}{" + lead + "}\\selectfont] "
   );
 }
+
+// Generated by src/symbols/build_catalog.py; see src/symbols/README.md.
+var LABEL_SYMBOL_CATALOG = {"latex":{"\\mathexclam":"!","\\mathoctothorpe":"#","\\mathdollar":"$","\\mathpercent":"%","\\mathampersand":"&","\\lparen":"(","\\rparen":")","\\mathplus":"+","\\mathcomma":",","\\mathperiod":".","\\mathslash":"/","\\mathcolon":":","\\mathsemicolon":";","\\less":"<","\\equal":"=","\\greater":">","\\mathquestion":"?","\\mathatsign":"@","\\lbrack":"[","\\backslash":"\\","\\rbrack":"]","\\lbrace":"{","\\vert":"|","\\rbrace":"}","\\mathsterling":"\u00a3","\\mathyen":"\u00a5","\\mathsection":"\u00a7","\\neg":"\u00ac","\\pm":"\u00b1","\\mathparagraph":"\u00b6","\\cdotp":"\u00b7","\\times":"\u00d7","\\matheth":"\u00f0","\\div":"\u00f7","\\Zbar":"\u01b5","\\grave":"\u0300","\\acute":"\u0301","\\hat":"\u0302","\\widehat":"\u0302","\\tilde":"\u0303","\\widetilde":"\u0303","\\bar":"\u0304","\\overbar":"\u0305","\\wideoverbar":"\u0305","\\breve":"\u0306","\\widebreve":"\u0306","\\dot":"\u0307","\\ddot":"\u0308","\\ovhook":"\u0309","\\ocirc":"\u030a","\\check":"\u030c","\\widecheck":"\u030c","\\candra":"\u0310","\\oturnedcomma":"\u0312","\\ocommatopright":"\u0315","\\droang":"\u031a","\\wideutilde":"\u0330","\\mathunderbar":"\u0332","\\notaccent":"\u0338","\\underleftrightarrow":"\u034d","\\mupAlpha":"\u0391","\\mupBeta":"\u0392","\\mupGamma":"\u0393","\\mupDelta":"\u0394","\\mupEpsilon":"\u0395","\\mupZeta":"\u0396","\\mupEta":"\u0397","\\mupTheta":"\u0398","\\mupIota":"\u0399","\\mupKappa":"\u039a","\\mupLambda":"\u039b","\\mupMu":"\u039c","\\mupNu":"\u039d","\\mupXi":"\u039e","\\mupOmicron":"\u039f","\\mupPi":"\u03a0","\\mupRho":"\u03a1","\\mupSigma":"\u03a3","\\mupTau":"\u03a4","\\mupUpsilon":"\u03a5","\\mupPhi":"\u03a6","\\mupChi":"\u03a7","\\mupPsi":"\u03a8","\\mupOmega":"\u03a9","\\mupalpha":"\u03b1","\\mupbeta":"\u03b2","\\mupgamma":"\u03b3","\\mupdelta":"\u03b4","\\mupvarepsilon":"\u03b5","\\mupzeta":"\u03b6","\\mupeta":"\u03b7","\\muptheta":"\u03b8","\\mupiota":"\u03b9","\\mupkappa":"\u03ba","\\muplambda":"\u03bb","\\mupmu":"\u03bc","\\mupnu":"\u03bd","\\mupxi":"\u03be","\\mupomicron":"\u03bf","\\muppi":"\u03c0","\\muprho":"\u03c1","\\mupvarsigma":"\u03c2","\\mupsigma":"\u03c3","\\muptau":"\u03c4","\\mupupsilon":"\u03c5","\\mupvarphi":"\u03c6","\\mupchi":"\u03c7","\\muppsi":"\u03c8","\\mupomega":"\u03c9","\\mupvartheta":"\u03d1","\\mupphi":"\u03d5","\\mupvarpi":"\u03d6","\\upDigamma":"\u03dc","\\updigamma":"\u03dd","\\mupvarkappa":"\u03f0","\\mupvarrho":"\u03f1","\\mupvarTheta":"\u03f4","\\mupepsilon":"\u03f5","\\upbackepsilon":"\u03f6","\\mathhyphen":"\u2010","\\horizbar":"\u2015","\\Vert":"\u2016","\\twolowline":"\u2017","\\dagger":"\u2020","\\ddagger":"\u2021","\\smblkcircle":"\u2022","\\enleadertwodots":"\u2025","\\unicodeellipsis":"\u2026","\\prime":"\u2032","\\dprime":"\u2033","\\trprime":"\u2034","\\backprime":"\u2035","\\backdprime":"\u2036","\\backtrprime":"\u2037","\\caretinsert":"\u2038","\\Exclam":"\u203c","\\tieconcat":"\u2040","\\hyphenbullet":"\u2043","\\fracslash":"\u2044","\\Question":"\u2047","\\closure":"\u2050","\\qprime":"\u2057","\\euro":"\u20ac","\\leftharpoonaccent":"\u20d0","\\overleftharpoon":"\u20d0","\\rightharpoonaccent":"\u20d1","\\overrightharpoon":"\u20d1","\\vertoverlay":"\u20d2","\\overleftarrow":"\u20d6","\\overrightarrow":"\u20d7","\\vec":"\u20d7","\\dddot":"\u20db","\\ddddot":"\u20dc","\\enclosecircle":"\u20dd","\\enclosesquare":"\u20de","\\enclosediamond":"\u20df","\\overleftrightarrow":"\u20e1","\\enclosetriangle":"\u20e4","\\annuity":"\u20e7","\\threeunderdot":"\u20e8","\\widebridgeabove":"\u20e9","\\underrightharpoondown":"\u20ec","\\underleftharpoondown":"\u20ed","\\underleftarrow":"\u20ee","\\underrightarrow":"\u20ef","\\asteraccent":"\u20f0","\\BbbC":"\u2102","\\Eulerconst":"\u2107","\\mscrg":"\u210a","\\mscrH":"\u210b","\\mfrakH":"\u210c","\\BbbH":"\u210d","\\Planckconst":"\u210e","\\hslash":"\u210f","\\mscrI":"\u2110","\\Im":"\u2111","\\mscrL":"\u2112","\\ell":"\u2113","\\BbbN":"\u2115","\\wp":"\u2118","\\BbbP":"\u2119","\\BbbQ":"\u211a","\\mscrR":"\u211b","\\Re":"\u211c","\\BbbR":"\u211d","\\BbbZ":"\u2124","\\mho":"\u2127","\\mfrakZ":"\u2128","\\turnediota":"\u2129","\\Angstrom":"\u212b","\\mscrB":"\u212c","\\mfrakC":"\u212d","\\mscre":"\u212f","\\mscrE":"\u2130","\\mscrF":"\u2131","\\Finv":"\u2132","\\mscrM":"\u2133","\\mscro":"\u2134","\\aleph":"\u2135","\\beth":"\u2136","\\gimel":"\u2137","\\daleth":"\u2138","\\Bbbpi":"\u213c","\\Bbbgamma":"\u213d","\\BbbGamma":"\u213e","\\BbbPi":"\u213f","\\Bbbsum":"\u2140","\\Game":"\u2141","\\sansLturned":"\u2142","\\sansLmirrored":"\u2143","\\Yup":"\u2144","\\mitBbbD":"\u2145","\\mitBbbd":"\u2146","\\mitBbbe":"\u2147","\\mitBbbi":"\u2148","\\mitBbbj":"\u2149","\\PropertyLine":"\u214a","\\upand":"\u214b","\\leftarrow":"\u2190","\\uparrow":"\u2191","\\rightarrow":"\u2192","\\downarrow":"\u2193","\\leftrightarrow":"\u2194","\\updownarrow":"\u2195","\\nwarrow":"\u2196","\\nearrow":"\u2197","\\searrow":"\u2198","\\swarrow":"\u2199","\\nleftarrow":"\u219a","\\nrightarrow":"\u219b","\\leftwavearrow":"\u219c","\\rightwavearrow":"\u219d","\\twoheadleftarrow":"\u219e","\\twoheaduparrow":"\u219f","\\twoheadrightarrow":"\u21a0","\\twoheaddownarrow":"\u21a1","\\leftarrowtail":"\u21a2","\\rightarrowtail":"\u21a3","\\mapsfrom":"\u21a4","\\mapsup":"\u21a5","\\mapsto":"\u21a6","\\mapsdown":"\u21a7","\\updownarrowbar":"\u21a8","\\hookleftarrow":"\u21a9","\\hookrightarrow":"\u21aa","\\looparrowleft":"\u21ab","\\looparrowright":"\u21ac","\\leftrightsquigarrow":"\u21ad","\\nleftrightarrow":"\u21ae","\\downzigzagarrow":"\u21af","\\Lsh":"\u21b0","\\Rsh":"\u21b1","\\Ldsh":"\u21b2","\\Rdsh":"\u21b3","\\linefeed":"\u21b4","\\carriagereturn":"\u21b5","\\curvearrowleft":"\u21b6","\\curvearrowright":"\u21b7","\\barovernorthwestarrow":"\u21b8","\\barleftarrowrightarrowbar":"\u21b9","\\acwopencirclearrow":"\u21ba","\\cwopencirclearrow":"\u21bb","\\leftharpoonup":"\u21bc","\\leftharpoondown":"\u21bd","\\upharpoonright":"\u21be","\\upharpoonleft":"\u21bf","\\rightharpoonup":"\u21c0","\\rightharpoondown":"\u21c1","\\downharpoonright":"\u21c2","\\downharpoonleft":"\u21c3","\\rightleftarrows":"\u21c4","\\updownarrows":"\u21c5","\\leftrightarrows":"\u21c6","\\leftleftarrows":"\u21c7","\\upuparrows":"\u21c8","\\rightrightarrows":"\u21c9","\\downdownarrows":"\u21ca","\\leftrightharpoons":"\u21cb","\\rightleftharpoons":"\u21cc","\\nLeftarrow":"\u21cd","\\nLeftrightarrow":"\u21ce","\\nRightarrow":"\u21cf","\\Leftarrow":"\u21d0","\\Uparrow":"\u21d1","\\Rightarrow":"\u21d2","\\Downarrow":"\u21d3","\\Leftrightarrow":"\u21d4","\\Updownarrow":"\u21d5","\\Nwarrow":"\u21d6","\\Nearrow":"\u21d7","\\Searrow":"\u21d8","\\Swarrow":"\u21d9","\\Lleftarrow":"\u21da","\\Rrightarrow":"\u21db","\\leftsquigarrow":"\u21dc","\\rightsquigarrow":"\u21dd","\\nHuparrow":"\u21de","\\nHdownarrow":"\u21df","\\leftdasharrow":"\u21e0","\\updasharrow":"\u21e1","\\rightdasharrow":"\u21e2","\\downdasharrow":"\u21e3","\\barleftarrow":"\u21e4","\\rightarrowbar":"\u21e5","\\leftwhitearrow":"\u21e6","\\upwhitearrow":"\u21e7","\\rightwhitearrow":"\u21e8","\\downwhitearrow":"\u21e9","\\whitearrowupfrombar":"\u21ea","\\circleonrightarrow":"\u21f4","\\downuparrows":"\u21f5","\\rightthreearrows":"\u21f6","\\nvleftarrow":"\u21f7","\\nvrightarrow":"\u21f8","\\nvleftrightarrow":"\u21f9","\\nVleftarrow":"\u21fa","\\nVrightarrow":"\u21fb","\\nVleftrightarrow":"\u21fc","\\leftarrowtriangle":"\u21fd","\\rightarrowtriangle":"\u21fe","\\leftrightarrowtriangle":"\u21ff","\\forall":"\u2200","\\complement":"\u2201","\\partial":"\u2202","\\exists":"\u2203","\\nexists":"\u2204","\\varnothing":"\u2205","\\increment":"\u2206","\\nabla":"\u2207","\\in":"\u2208","\\notin":"\u2209","\\smallin":"\u220a","\\ni":"\u220b","\\nni":"\u220c","\\smallni":"\u220d","\\QED":"\u220e","\\prod":"\u220f","\\coprod":"\u2210","\\sum":"\u2211","\\minus":"\u2212","\\mp":"\u2213","\\dotplus":"\u2214","\\divslash":"\u2215","\\setminus":"\u2216","\\ast":"\u2217","\\vysmwhtcircle":"\u2218","\\vysmblkcircle":"\u2219","\\sqrt":"\u221a","\\surd":"\u221a","\\cuberoot":"\u221b","\\fourthroot":"\u221c","\\propto":"\u221d","\\infty":"\u221e","\\rightangle":"\u221f","\\angle":"\u2220","\\measuredangle":"\u2221","\\sphericalangle":"\u2222","\\mid":"\u2223","\\nmid":"\u2224","\\parallel":"\u2225","\\nparallel":"\u2226","\\wedge":"\u2227","\\vee":"\u2228","\\cap":"\u2229","\\cup":"\u222a","\\int":"\u222b","\\iint":"\u222c","\\iiint":"\u222d","\\oint":"\u222e","\\oiint":"\u222f","\\oiiint":"\u2230","\\intclockwise":"\u2231","\\varointclockwise":"\u2232","\\ointctrclockwise":"\u2233","\\therefore":"\u2234","\\because":"\u2235","\\mathratio":"\u2236","\\Colon":"\u2237","\\dotminus":"\u2238","\\dashcolon":"\u2239","\\dotsminusdots":"\u223a","\\kernelcontraction":"\u223b","\\sim":"\u223c","\\backsim":"\u223d","\\invlazys":"\u223e","\\sinewave":"\u223f","\\wr":"\u2240","\\nsim":"\u2241","\\eqsim":"\u2242","\\simeq":"\u2243","\\nsime":"\u2244","\\sime":"\u2243","\\nsimeq":"\u2244","\\cong":"\u2245","\\simneqq":"\u2246","\\ncong":"\u2247","\\approx":"\u2248","\\napprox":"\u2249","\\approxeq":"\u224a","\\approxident":"\u224b","\\backcong":"\u224c","\\asymp":"\u224d","\\Bumpeq":"\u224e","\\bumpeq":"\u224f","\\doteq":"\u2250","\\Doteq":"\u2251","\\fallingdotseq":"\u2252","\\risingdotseq":"\u2253","\\coloneq":"\u2254","\\eqcolon":"\u2255","\\eqcirc":"\u2256","\\circeq":"\u2257","\\arceq":"\u2258","\\wedgeq":"\u2259","\\veeeq":"\u225a","\\stareq":"\u225b","\\triangleq":"\u225c","\\eqdef":"\u225d","\\measeq":"\u225e","\\questeq":"\u225f","\\ne":"\u2260","\\equiv":"\u2261","\\nequiv":"\u2262","\\Equiv":"\u2263","\\leq":"\u2264","\\geq":"\u2265","\\leqq":"\u2266","\\geqq":"\u2267","\\lneqq":"\u2268","\\gneqq":"\u2269","\\ll":"\u226a","\\gg":"\u226b","\\between":"\u226c","\\nasymp":"\u226d","\\nless":"\u226e","\\ngtr":"\u226f","\\nleq":"\u2270","\\ngeq":"\u2271","\\lesssim":"\u2272","\\gtrsim":"\u2273","\\nlesssim":"\u2274","\\ngtrsim":"\u2275","\\lessgtr":"\u2276","\\gtrless":"\u2277","\\nlessgtr":"\u2278","\\ngtrless":"\u2279","\\prec":"\u227a","\\succ":"\u227b","\\preccurlyeq":"\u227c","\\succcurlyeq":"\u227d","\\precsim":"\u227e","\\succsim":"\u227f","\\nprec":"\u2280","\\nsucc":"\u2281","\\subset":"\u2282","\\supset":"\u2283","\\nsubset":"\u2284","\\nsupset":"\u2285","\\subseteq":"\u2286","\\supseteq":"\u2287","\\nsubseteq":"\u2288","\\nsupseteq":"\u2289","\\subsetneq":"\u228a","\\supsetneq":"\u228b","\\cupleftarrow":"\u228c","\\cupdot":"\u228d","\\uplus":"\u228e","\\sqsubset":"\u228f","\\sqsupset":"\u2290","\\sqsubseteq":"\u2291","\\sqsupseteq":"\u2292","\\sqcap":"\u2293","\\sqcup":"\u2294","\\oplus":"\u2295","\\ominus":"\u2296","\\otimes":"\u2297","\\oslash":"\u2298","\\odot":"\u2299","\\circledcirc":"\u229a","\\circledast":"\u229b","\\circledequal":"\u229c","\\circleddash":"\u229d","\\boxplus":"\u229e","\\boxminus":"\u229f","\\boxtimes":"\u22a0","\\boxdot":"\u22a1","\\vdash":"\u22a2","\\dashv":"\u22a3","\\top":"\u22a4","\\bot":"\u22a5","\\assert":"\u22a6","\\models":"\u22a7","\\vDash":"\u22a8","\\Vdash":"\u22a9","\\Vvdash":"\u22aa","\\VDash":"\u22ab","\\nvdash":"\u22ac","\\nvDash":"\u22ad","\\nVdash":"\u22ae","\\nVDash":"\u22af","\\prurel":"\u22b0","\\scurel":"\u22b1","\\vartriangleleft":"\u22b2","\\vartriangleright":"\u22b3","\\trianglelefteq":"\u22b4","\\trianglerighteq":"\u22b5","\\origof":"\u22b6","\\imageof":"\u22b7","\\multimap":"\u22b8","\\hermitmatrix":"\u22b9","\\intercal":"\u22ba","\\veebar":"\u22bb","\\barwedge":"\u22bc","\\barvee":"\u22bd","\\measuredrightangle":"\u22be","\\varlrtriangle":"\u22bf","\\bigwedge":"\u22c0","\\bigvee":"\u22c1","\\bigcap":"\u22c2","\\bigcup":"\u22c3","\\smwhtdiamond":"\u22c4","\\cdot":"\u22c5","\\star":"\u22c6","\\divideontimes":"\u22c7","\\bowtie":"\u22c8","\\ltimes":"\u22c9","\\rtimes":"\u22ca","\\leftthreetimes":"\u22cb","\\rightthreetimes":"\u22cc","\\backsimeq":"\u22cd","\\curlyvee":"\u22ce","\\curlywedge":"\u22cf","\\Subset":"\u22d0","\\Supset":"\u22d1","\\Cap":"\u22d2","\\Cup":"\u22d3","\\pitchfork":"\u22d4","\\equalparallel":"\u22d5","\\lessdot":"\u22d6","\\gtrdot":"\u22d7","\\lll":"\u22d8","\\ggg":"\u22d9","\\lesseqgtr":"\u22da","\\gtreqless":"\u22db","\\eqless":"\u22dc","\\eqgtr":"\u22dd","\\curlyeqprec":"\u22de","\\curlyeqsucc":"\u22df","\\npreccurlyeq":"\u22e0","\\nsucccurlyeq":"\u22e1","\\nsqsubseteq":"\u22e2","\\nsqsupseteq":"\u22e3","\\sqsubsetneq":"\u22e4","\\sqsupsetneq":"\u22e5","\\lnsim":"\u22e6","\\gnsim":"\u22e7","\\precnsim":"\u22e8","\\succnsim":"\u22e9","\\nvartriangleleft":"\u22ea","\\nvartriangleright":"\u22eb","\\ntrianglelefteq":"\u22ec","\\ntrianglerighteq":"\u22ed","\\vdots":"\u22ee","\\unicodecdots":"\u22ef","\\adots":"\u22f0","\\ddots":"\u22f1","\\disin":"\u22f2","\\varisins":"\u22f3","\\isins":"\u22f4","\\isindot":"\u22f5","\\varisinobar":"\u22f6","\\isinobar":"\u22f7","\\isinvb":"\u22f8","\\isinE":"\u22f9","\\nisd":"\u22fa","\\varnis":"\u22fb","\\nis":"\u22fc","\\varniobar":"\u22fd","\\niobar":"\u22fe","\\bagmember":"\u22ff","\\diameter":"\u2300","\\house":"\u2302","\\varbarwedge":"\u2305","\\vardoublebarwedge":"\u2306","\\lceil":"\u2308","\\rceil":"\u2309","\\lfloor":"\u230a","\\rfloor":"\u230b","\\invnot":"\u2310","\\sqlozenge":"\u2311","\\profline":"\u2312","\\profsurf":"\u2313","\\viewdata":"\u2317","\\turnednot":"\u2319","\\ulcorner":"\u231c","\\urcorner":"\u231d","\\llcorner":"\u231e","\\lrcorner":"\u231f","\\inttop":"\u2320","\\intbottom":"\u2321","\\frown":"\u2322","\\smile":"\u2323","\\varhexagonlrbonds":"\u232c","\\conictaper":"\u2332","\\topbot":"\u2336","\\obar":"\u233d","\\APLnotslash":"\u233f","\\APLnotbackslash":"\u2340","\\APLboxupcaret":"\u2353","\\APLboxquestion":"\u2370","\\rangledownzigzagarrow":"\u237c","\\hexagon":"\u2394","\\lparenuend":"\u239b","\\lparenextender":"\u239c","\\lparenlend":"\u239d","\\rparenuend":"\u239e","\\rparenextender":"\u239f","\\rparenlend":"\u23a0","\\lbrackuend":"\u23a1","\\lbrackextender":"\u23a2","\\lbracklend":"\u23a3","\\rbrackuend":"\u23a4","\\rbrackextender":"\u23a5","\\rbracklend":"\u23a6","\\lbraceuend":"\u23a7","\\lbracemid":"\u23a8","\\lbracelend":"\u23a9","\\vbraceextender":"\u23aa","\\rbraceuend":"\u23ab","\\rbracemid":"\u23ac","\\rbracelend":"\u23ad","\\intextender":"\u23ae","\\harrowextender":"\u23af","\\lmoustache":"\u23b0","\\rmoustache":"\u23b1","\\sumtop":"\u23b2","\\sumbottom":"\u23b3","\\overbracket":"\u23b4","\\underbracket":"\u23b5","\\bbrktbrk":"\u23b6","\\sqrtbottom":"\u23b7","\\lvboxline":"\u23b8","\\rvboxline":"\u23b9","\\varcarriagereturn":"\u23ce","\\overparen":"\u23dc","\\underparen":"\u23dd","\\overbrace":"\u23de","\\underbrace":"\u23df","\\obrbrak":"\u23e0","\\ubrbrak":"\u23e1","\\trapezium":"\u23e2","\\benzenr":"\u23e3","\\strns":"\u23e4","\\fltns":"\u23e5","\\accurrent":"\u23e6","\\elinters":"\u23e7","\\blanksymbol":"\u2422","\\mathvisiblespace":"\u2423","\\bdtriplevdash":"\u2506","\\blockuphalf":"\u2580","\\blocklowhalf":"\u2584","\\blockfull":"\u2588","\\blocklefthalf":"\u258c","\\blockrighthalf":"\u2590","\\blockqtrshaded":"\u2591","\\blockhalfshaded":"\u2592","\\blockthreeqtrshaded":"\u2593","\\mdlgblksquare":"\u25a0","\\mdlgwhtsquare":"\u25a1","\\squoval":"\u25a2","\\blackinwhitesquare":"\u25a3","\\squarehfill":"\u25a4","\\squarevfill":"\u25a5","\\squarehvfill":"\u25a6","\\squarenwsefill":"\u25a7","\\squareneswfill":"\u25a8","\\squarecrossfill":"\u25a9","\\smblksquare":"\u25aa","\\smwhtsquare":"\u25ab","\\hrectangleblack":"\u25ac","\\hrectangle":"\u25ad","\\vrectangleblack":"\u25ae","\\vrectangle":"\u25af","\\parallelogramblack":"\u25b0","\\parallelogram":"\u25b1","\\bigblacktriangleup":"\u25b2","\\bigtriangleup":"\u25b3","\\blacktriangle":"\u25b4","\\vartriangle":"\u25b5","\\blacktriangleright":"\u25b6","\\triangleright":"\u25b7","\\smallblacktriangleright":"\u25b8","\\smalltriangleright":"\u25b9","\\blackpointerright":"\u25ba","\\whitepointerright":"\u25bb","\\bigblacktriangledown":"\u25bc","\\bigtriangledown":"\u25bd","\\blacktriangledown":"\u25be","\\triangledown":"\u25bf","\\blacktriangleleft":"\u25c0","\\triangleleft":"\u25c1","\\smallblacktriangleleft":"\u25c2","\\smalltriangleleft":"\u25c3","\\blackpointerleft":"\u25c4","\\whitepointerleft":"\u25c5","\\mdlgblkdiamond":"\u25c6","\\mdlgwhtdiamond":"\u25c7","\\blackinwhitediamond":"\u25c8","\\fisheye":"\u25c9","\\mdlgwhtlozenge":"\u25ca","\\mdlgwhtcircle":"\u25cb","\\dottedcircle":"\u25cc","\\circlevertfill":"\u25cd","\\bullseye":"\u25ce","\\mdlgblkcircle":"\u25cf","\\circlelefthalfblack":"\u25d0","\\circlerighthalfblack":"\u25d1","\\circlebottomhalfblack":"\u25d2","\\circletophalfblack":"\u25d3","\\circleurquadblack":"\u25d4","\\blackcircleulquadwhite":"\u25d5","\\blacklefthalfcircle":"\u25d6","\\blackrighthalfcircle":"\u25d7","\\inversebullet":"\u25d8","\\inversewhitecircle":"\u25d9","\\invwhiteupperhalfcircle":"\u25da","\\invwhitelowerhalfcircle":"\u25db","\\ularc":"\u25dc","\\urarc":"\u25dd","\\lrarc":"\u25de","\\llarc":"\u25df","\\topsemicircle":"\u25e0","\\botsemicircle":"\u25e1","\\lrblacktriangle":"\u25e2","\\llblacktriangle":"\u25e3","\\ulblacktriangle":"\u25e4","\\urblacktriangle":"\u25e5","\\smwhtcircle":"\u25e6","\\squareleftblack":"\u25e7","\\squarerightblack":"\u25e8","\\squareulblack":"\u25e9","\\squarelrblack":"\u25ea","\\boxbar":"\u25eb","\\trianglecdot":"\u25ec","\\triangleleftblack":"\u25ed","\\trianglerightblack":"\u25ee","\\lgwhtcircle":"\u25ef","\\squareulquad":"\u25f0","\\squarellquad":"\u25f1","\\squarelrquad":"\u25f2","\\squareurquad":"\u25f3","\\circleulquad":"\u25f4","\\circlellquad":"\u25f5","\\circlelrquad":"\u25f6","\\circleurquad":"\u25f7","\\ultriangle":"\u25f8","\\urtriangle":"\u25f9","\\lltriangle":"\u25fa","\\mdwhtsquare":"\u25fb","\\mdblksquare":"\u25fc","\\mdsmwhtsquare":"\u25fd","\\mdsmblksquare":"\u25fe","\\lrtriangle":"\u25ff","\\bigstar":"\u2605","\\bigwhitestar":"\u2606","\\astrosun":"\u2609","\\danger":"\u2621","\\blacksmiley":"\u263b","\\sun":"\u263c","\\rightmoon":"\u263d","\\leftmoon":"\u263e","\\female":"\u2640","\\male":"\u2642","\\spadesuit":"\u2660","\\heartsuit":"\u2661","\\diamondsuit":"\u2662","\\clubsuit":"\u2663","\\varspadesuit":"\u2664","\\varheartsuit":"\u2665","\\vardiamondsuit":"\u2666","\\varclubsuit":"\u2667","\\quarternote":"\u2669","\\eighthnote":"\u266a","\\twonotes":"\u266b","\\flat":"\u266d","\\natural":"\u266e","\\sharp":"\u266f","\\acidfree":"\u267e","\\dicei":"\u2680","\\diceii":"\u2681","\\diceiii":"\u2682","\\diceiv":"\u2683","\\dicev":"\u2684","\\dicevi":"\u2685","\\circledrightdot":"\u2686","\\circledtwodots":"\u2687","\\blackcircledrightdot":"\u2688","\\blackcircledtwodots":"\u2689","\\Hermaphrodite":"\u26a5","\\mdwhtcircle":"\u26aa","\\mdblkcircle":"\u26ab","\\mdsmwhtcircle":"\u26ac","\\neuter":"\u26b2","\\checkmark":"\u2713","\\maltese":"\u2720","\\circledstar":"\u272a","\\varstar":"\u2736","\\dingasterisk":"\u273d","\\lbrbrak":"\u2772","\\rbrbrak":"\u2773","\\draftingarrow":"\u279b","\\threedangle":"\u27c0","\\whiteinwhitetriangle":"\u27c1","\\perp":"\u27c2","\\subsetcirc":"\u27c3","\\supsetcirc":"\u27c4","\\lbag":"\u27c5","\\rbag":"\u27c6","\\veedot":"\u27c7","\\bsolhsub":"\u27c8","\\suphsol":"\u27c9","\\diagup":"\u27cb","\\longdivision":"\u27cc","\\diagdown":"\u27cd","\\diamondcdot":"\u27d0","\\wedgedot":"\u27d1","\\upin":"\u27d2","\\pullback":"\u27d3","\\pushout":"\u27d4","\\leftouterjoin":"\u27d5","\\rightouterjoin":"\u27d6","\\fullouterjoin":"\u27d7","\\bigbot":"\u27d8","\\bigtop":"\u27d9","\\DashVDash":"\u27da","\\dashVdash":"\u27db","\\multimapinv":"\u27dc","\\vlongdash":"\u27dd","\\longdashv":"\u27de","\\cirbot":"\u27df","\\lozengeminus":"\u27e0","\\concavediamond":"\u27e1","\\concavediamondtickleft":"\u27e2","\\concavediamondtickright":"\u27e3","\\whitesquaretickleft":"\u27e4","\\whitesquaretickright":"\u27e5","\\lBrack":"\u27e6","\\rBrack":"\u27e7","\\langle":"\u27e8","\\rangle":"\u27e9","\\lAngle":"\u27ea","\\rAngle":"\u27eb","\\Lbrbrak":"\u27ec","\\Rbrbrak":"\u27ed","\\lgroup":"\u27ee","\\rgroup":"\u27ef","\\UUparrow":"\u27f0","\\DDownarrow":"\u27f1","\\acwgapcirclearrow":"\u27f2","\\cwgapcirclearrow":"\u27f3","\\rightarrowonoplus":"\u27f4","\\longleftarrow":"\u27f5","\\longrightarrow":"\u27f6","\\longleftrightarrow":"\u27f7","\\Longleftarrow":"\u27f8","\\Longrightarrow":"\u27f9","\\Longleftrightarrow":"\u27fa","\\longmapsfrom":"\u27fb","\\longmapsto":"\u27fc","\\Longmapsfrom":"\u27fd","\\Longmapsto":"\u27fe","\\longrightsquigarrow":"\u27ff","\\nvtwoheadrightarrow":"\u2900","\\nVtwoheadrightarrow":"\u2901","\\nvLeftarrow":"\u2902","\\nvRightarrow":"\u2903","\\nvLeftrightarrow":"\u2904","\\twoheadmapsto":"\u2905","\\Mapsfrom":"\u2906","\\Mapsto":"\u2907","\\downarrowbarred":"\u2908","\\uparrowbarred":"\u2909","\\Uuparrow":"\u290a","\\Ddownarrow":"\u290b","\\leftbkarrow":"\u290c","\\rightbkarrow":"\u290d","\\leftdbkarrow":"\u290e","\\dbkarrow":"\u290f","\\drbkarrow":"\u2910","\\rightdotarrow":"\u2911","\\baruparrow":"\u2912","\\downarrowbar":"\u2913","\\nvrightarrowtail":"\u2914","\\nVrightarrowtail":"\u2915","\\twoheadrightarrowtail":"\u2916","\\nvtwoheadrightarrowtail":"\u2917","\\nVtwoheadrightarrowtail":"\u2918","\\lefttail":"\u2919","\\righttail":"\u291a","\\leftdbltail":"\u291b","\\rightdbltail":"\u291c","\\diamondleftarrow":"\u291d","\\rightarrowdiamond":"\u291e","\\diamondleftarrowbar":"\u291f","\\barrightarrowdiamond":"\u2920","\\nwsearrow":"\u2921","\\neswarrow":"\u2922","\\hknwarrow":"\u2923","\\hknearrow":"\u2924","\\hksearrow":"\u2925","\\hkswarrow":"\u2926","\\tona":"\u2927","\\toea":"\u2928","\\tosa":"\u2929","\\towa":"\u292a","\\rdiagovfdiag":"\u292b","\\fdiagovrdiag":"\u292c","\\seovnearrow":"\u292d","\\neovsearrow":"\u292e","\\fdiagovnearrow":"\u292f","\\rdiagovsearrow":"\u2930","\\neovnwarrow":"\u2931","\\nwovnearrow":"\u2932","\\rightcurvedarrow":"\u2933","\\uprightcurvearrow":"\u2934","\\downrightcurvedarrow":"\u2935","\\leftdowncurvedarrow":"\u2936","\\rightdowncurvedarrow":"\u2937","\\cwrightarcarrow":"\u2938","\\acwleftarcarrow":"\u2939","\\acwoverarcarrow":"\u293a","\\acwunderarcarrow":"\u293b","\\curvearrowrightminus":"\u293c","\\curvearrowleftplus":"\u293d","\\cwundercurvearrow":"\u293e","\\ccwundercurvearrow":"\u293f","\\acwcirclearrow":"\u2940","\\cwcirclearrow":"\u2941","\\rightarrowshortleftarrow":"\u2942","\\leftarrowshortrightarrow":"\u2943","\\shortrightarrowleftarrow":"\u2944","\\rightarrowplus":"\u2945","\\leftarrowplus":"\u2946","\\rightarrowx":"\u2947","\\leftrightarrowcircle":"\u2948","\\twoheaduparrowcircle":"\u2949","\\leftrightharpoonupdown":"\u294a","\\leftrightharpoondownup":"\u294b","\\updownharpoonrightleft":"\u294c","\\updownharpoonleftright":"\u294d","\\leftrightharpoonupup":"\u294e","\\updownharpoonrightright":"\u294f","\\leftrightharpoondowndown":"\u2950","\\updownharpoonleftleft":"\u2951","\\barleftharpoonup":"\u2952","\\rightharpoonupbar":"\u2953","\\barupharpoonright":"\u2954","\\downharpoonrightbar":"\u2955","\\barleftharpoondown":"\u2956","\\rightharpoondownbar":"\u2957","\\barupharpoonleft":"\u2958","\\downharpoonleftbar":"\u2959","\\leftharpoonupbar":"\u295a","\\barrightharpoonup":"\u295b","\\upharpoonrightbar":"\u295c","\\bardownharpoonright":"\u295d","\\leftharpoondownbar":"\u295e","\\barrightharpoondown":"\u295f","\\upharpoonleftbar":"\u2960","\\bardownharpoonleft":"\u2961","\\leftharpoonsupdown":"\u2962","\\upharpoonsleftright":"\u2963","\\rightharpoonsupdown":"\u2964","\\downharpoonsleftright":"\u2965","\\leftrightharpoonsup":"\u2966","\\leftrightharpoonsdown":"\u2967","\\rightleftharpoonsup":"\u2968","\\rightleftharpoonsdown":"\u2969","\\leftharpoonupdash":"\u296a","\\dashleftharpoondown":"\u296b","\\rightharpoonupdash":"\u296c","\\dashrightharpoondown":"\u296d","\\updownharpoonsleftright":"\u296e","\\downupharpoonsleftright":"\u296f","\\rightimply":"\u2970","\\equalrightarrow":"\u2971","\\similarrightarrow":"\u2972","\\leftarrowsimilar":"\u2973","\\rightarrowsimilar":"\u2974","\\rightarrowapprox":"\u2975","\\ltlarr":"\u2976","\\leftarrowless":"\u2977","\\gtrarr":"\u2978","\\subrarr":"\u2979","\\leftarrowsubset":"\u297a","\\suplarr":"\u297b","\\leftfishtail":"\u297c","\\rightfishtail":"\u297d","\\upfishtail":"\u297e","\\downfishtail":"\u297f","\\Vvert":"\u2980","\\mdsmblkcircle":"\u2981","\\typecolon":"\u2982","\\lBrace":"\u2983","\\rBrace":"\u2984","\\lParen":"\u2985","\\rParen":"\u2986","\\llparenthesis":"\u2987","\\rrparenthesis":"\u2988","\\llangle":"\u2989","\\rrangle":"\u298a","\\lbrackubar":"\u298b","\\rbrackubar":"\u298c","\\lbrackultick":"\u298d","\\rbracklrtick":"\u298e","\\lbracklltick":"\u298f","\\rbrackurtick":"\u2990","\\langledot":"\u2991","\\rangledot":"\u2992","\\lparenless":"\u2993","\\rparengtr":"\u2994","\\Lparengtr":"\u2995","\\Rparenless":"\u2996","\\lblkbrbrak":"\u2997","\\rblkbrbrak":"\u2998","\\fourvdots":"\u2999","\\vzigzag":"\u299a","\\measuredangleleft":"\u299b","\\rightanglesqr":"\u299c","\\rightanglemdot":"\u299d","\\angles":"\u299e","\\angdnr":"\u299f","\\gtlpar":"\u29a0","\\sphericalangleup":"\u29a1","\\turnangle":"\u29a2","\\revangle":"\u29a3","\\angleubar":"\u29a4","\\revangleubar":"\u29a5","\\wideangledown":"\u29a6","\\wideangleup":"\u29a7","\\measanglerutone":"\u29a8","\\measanglelutonw":"\u29a9","\\measanglerdtose":"\u29aa","\\measangleldtosw":"\u29ab","\\measangleurtone":"\u29ac","\\measangleultonw":"\u29ad","\\measangledrtose":"\u29ae","\\measangledltosw":"\u29af","\\revemptyset":"\u29b0","\\emptysetobar":"\u29b1","\\emptysetocirc":"\u29b2","\\emptysetoarr":"\u29b3","\\emptysetoarrl":"\u29b4","\\circlehbar":"\u29b5","\\circledvert":"\u29b6","\\circledparallel":"\u29b7","\\obslash":"\u29b8","\\operp":"\u29b9","\\obot":"\u29ba","\\olcross":"\u29bb","\\odotslashdot":"\u29bc","\\uparrowoncircle":"\u29bd","\\circledwhitebullet":"\u29be","\\circledbullet":"\u29bf","\\olessthan":"\u29c0","\\ogreaterthan":"\u29c1","\\cirscir":"\u29c2","\\cirE":"\u29c3","\\boxdiag":"\u29c4","\\boxbslash":"\u29c5","\\boxast":"\u29c6","\\boxcircle":"\u29c7","\\boxbox":"\u29c8","\\boxonbox":"\u29c9","\\triangleodot":"\u29ca","\\triangleubar":"\u29cb","\\triangles":"\u29cc","\\triangleserifs":"\u29cd","\\rtriltri":"\u29ce","\\ltrivb":"\u29cf","\\vbrtri":"\u29d0","\\lfbowtie":"\u29d1","\\rfbowtie":"\u29d2","\\fbowtie":"\u29d3","\\lftimes":"\u29d4","\\rftimes":"\u29d5","\\hourglass":"\u29d6","\\blackhourglass":"\u29d7","\\lvzigzag":"\u29d8","\\rvzigzag":"\u29d9","\\Lvzigzag":"\u29da","\\Rvzigzag":"\u29db","\\iinfin":"\u29dc","\\tieinfty":"\u29dd","\\nvinfty":"\u29de","\\dualmap":"\u29df","\\laplac":"\u29e0","\\lrtriangleeq":"\u29e1","\\shuffle":"\u29e2","\\eparsl":"\u29e3","\\smeparsl":"\u29e4","\\eqvparsl":"\u29e5","\\gleichstark":"\u29e6","\\thermod":"\u29e7","\\downtriangleleftblack":"\u29e8","\\downtrianglerightblack":"\u29e9","\\blackdiamonddownarrow":"\u29ea","\\mdlgblklozenge":"\u29eb","\\circledownarrow":"\u29ec","\\blackcircledownarrow":"\u29ed","\\errbarsquare":"\u29ee","\\errbarblacksquare":"\u29ef","\\errbardiamond":"\u29f0","\\errbarblackdiamond":"\u29f1","\\errbarcircle":"\u29f2","\\errbarblackcircle":"\u29f3","\\ruledelayed":"\u29f4","\\reversesolidus":"\u29f5","\\dsol":"\u29f6","\\rsolbar":"\u29f7","\\xsol":"\u29f8","\\xbsol":"\u29f9","\\doubleplus":"\u29fa","\\tripleplus":"\u29fb","\\lcurvyangle":"\u29fc","\\rcurvyangle":"\u29fd","\\tplus":"\u29fe","\\tminus":"\u29ff","\\bigodot":"\u2a00","\\bigoplus":"\u2a01","\\bigotimes":"\u2a02","\\bigcupdot":"\u2a03","\\biguplus":"\u2a04","\\bigsqcap":"\u2a05","\\bigsqcup":"\u2a06","\\conjquant":"\u2a07","\\disjquant":"\u2a08","\\bigtimes":"\u2a09","\\modtwosum":"\u2a0a","\\sumint":"\u2a0b","\\iiiint":"\u2a0c","\\intbar":"\u2a0d","\\intBar":"\u2a0e","\\fint":"\u2a0f","\\cirfnint":"\u2a10","\\awint":"\u2a11","\\rppolint":"\u2a12","\\scpolint":"\u2a13","\\npolint":"\u2a14","\\pointint":"\u2a15","\\sqint":"\u2a16","\\intlarhk":"\u2a17","\\intx":"\u2a18","\\intcap":"\u2a19","\\intcup":"\u2a1a","\\upint":"\u2a1b","\\lowint":"\u2a1c","\\Join":"\u2a1d","\\bigtriangleleft":"\u2a1e","\\zcmp":"\u2a1f","\\zpipe":"\u2a20","\\zproject":"\u2a21","\\ringplus":"\u2a22","\\plushat":"\u2a23","\\simplus":"\u2a24","\\plusdot":"\u2a25","\\plussim":"\u2a26","\\plussubtwo":"\u2a27","\\plustrif":"\u2a28","\\commaminus":"\u2a29","\\minusdot":"\u2a2a","\\minusfdots":"\u2a2b","\\minusrdots":"\u2a2c","\\opluslhrim":"\u2a2d","\\oplusrhrim":"\u2a2e","\\vectimes":"\u2a2f","\\dottimes":"\u2a30","\\timesbar":"\u2a31","\\btimes":"\u2a32","\\smashtimes":"\u2a33","\\otimeslhrim":"\u2a34","\\otimesrhrim":"\u2a35","\\otimeshat":"\u2a36","\\Otimes":"\u2a37","\\odiv":"\u2a38","\\triangleplus":"\u2a39","\\triangleminus":"\u2a3a","\\triangletimes":"\u2a3b","\\intprod":"\u2a3c","\\intprodr":"\u2a3d","\\fcmp":"\u2a3e","\\amalg":"\u2a3f","\\capdot":"\u2a40","\\uminus":"\u2a41","\\barcup":"\u2a42","\\barcap":"\u2a43","\\capwedge":"\u2a44","\\cupvee":"\u2a45","\\cupovercap":"\u2a46","\\capovercup":"\u2a47","\\cupbarcap":"\u2a48","\\capbarcup":"\u2a49","\\twocups":"\u2a4a","\\twocaps":"\u2a4b","\\closedvarcup":"\u2a4c","\\closedvarcap":"\u2a4d","\\Sqcap":"\u2a4e","\\Sqcup":"\u2a4f","\\closedvarcupsmashprod":"\u2a50","\\wedgeodot":"\u2a51","\\veeodot":"\u2a52","\\Wedge":"\u2a53","\\Vee":"\u2a54","\\wedgeonwedge":"\u2a55","\\veeonvee":"\u2a56","\\bigslopedvee":"\u2a57","\\bigslopedwedge":"\u2a58","\\veeonwedge":"\u2a59","\\wedgemidvert":"\u2a5a","\\veemidvert":"\u2a5b","\\midbarwedge":"\u2a5c","\\midbarvee":"\u2a5d","\\doublebarwedge":"\u2a5e","\\wedgebar":"\u2a5f","\\wedgedoublebar":"\u2a60","\\varveebar":"\u2a61","\\doublebarvee":"\u2a62","\\veedoublebar":"\u2a63","\\dsub":"\u2a64","\\rsub":"\u2a65","\\eqdot":"\u2a66","\\dotequiv":"\u2a67","\\equivVert":"\u2a68","\\equivVvert":"\u2a69","\\dotsim":"\u2a6a","\\simrdots":"\u2a6b","\\simminussim":"\u2a6c","\\congdot":"\u2a6d","\\asteq":"\u2a6e","\\hatapprox":"\u2a6f","\\approxeqq":"\u2a70","\\eqqplus":"\u2a71","\\pluseqq":"\u2a72","\\eqqsim":"\u2a73","\\Coloneq":"\u2a74","\\eqeq":"\u2a75","\\eqeqeq":"\u2a76","\\ddotseq":"\u2a77","\\equivDD":"\u2a78","\\ltcir":"\u2a79","\\gtcir":"\u2a7a","\\ltquest":"\u2a7b","\\gtquest":"\u2a7c","\\leqslant":"\u2a7d","\\geqslant":"\u2a7e","\\lesdot":"\u2a7f","\\gesdot":"\u2a80","\\lesdoto":"\u2a81","\\gesdoto":"\u2a82","\\lesdotor":"\u2a83","\\gesdotol":"\u2a84","\\lessapprox":"\u2a85","\\gtrapprox":"\u2a86","\\lneq":"\u2a87","\\gneq":"\u2a88","\\lnapprox":"\u2a89","\\gnapprox":"\u2a8a","\\lesseqqgtr":"\u2a8b","\\gtreqqless":"\u2a8c","\\lsime":"\u2a8d","\\gsime":"\u2a8e","\\lsimg":"\u2a8f","\\gsiml":"\u2a90","\\lgE":"\u2a91","\\glE":"\u2a92","\\lesges":"\u2a93","\\gesles":"\u2a94","\\eqslantless":"\u2a95","\\eqslantgtr":"\u2a96","\\elsdot":"\u2a97","\\egsdot":"\u2a98","\\eqqless":"\u2a99","\\eqqgtr":"\u2a9a","\\eqqslantless":"\u2a9b","\\eqqslantgtr":"\u2a9c","\\simless":"\u2a9d","\\simgtr":"\u2a9e","\\simlE":"\u2a9f","\\simgE":"\u2aa0","\\Lt":"\u2aa1","\\Gt":"\u2aa2","\\partialmeetcontraction":"\u2aa3","\\glj":"\u2aa4","\\gla":"\u2aa5","\\ltcc":"\u2aa6","\\gtcc":"\u2aa7","\\lescc":"\u2aa8","\\gescc":"\u2aa9","\\smt":"\u2aaa","\\lat":"\u2aab","\\smte":"\u2aac","\\late":"\u2aad","\\bumpeqq":"\u2aae","\\preceq":"\u2aaf","\\succeq":"\u2ab0","\\precneq":"\u2ab1","\\succneq":"\u2ab2","\\preceqq":"\u2ab3","\\succeqq":"\u2ab4","\\precneqq":"\u2ab5","\\succneqq":"\u2ab6","\\precapprox":"\u2ab7","\\succapprox":"\u2ab8","\\precnapprox":"\u2ab9","\\succnapprox":"\u2aba","\\Prec":"\u2abb","\\Succ":"\u2abc","\\subsetdot":"\u2abd","\\supsetdot":"\u2abe","\\subsetplus":"\u2abf","\\supsetplus":"\u2ac0","\\submult":"\u2ac1","\\supmult":"\u2ac2","\\subedot":"\u2ac3","\\supedot":"\u2ac4","\\subseteqq":"\u2ac5","\\supseteqq":"\u2ac6","\\subsim":"\u2ac7","\\supsim":"\u2ac8","\\subsetapprox":"\u2ac9","\\supsetapprox":"\u2aca","\\subsetneqq":"\u2acb","\\supsetneqq":"\u2acc","\\lsqhook":"\u2acd","\\rsqhook":"\u2ace","\\csub":"\u2acf","\\csup":"\u2ad0","\\csube":"\u2ad1","\\csupe":"\u2ad2","\\subsup":"\u2ad3","\\supsub":"\u2ad4","\\subsub":"\u2ad5","\\supsup":"\u2ad6","\\suphsub":"\u2ad7","\\supdsub":"\u2ad8","\\forkv":"\u2ad9","\\topfork":"\u2ada","\\mlcp":"\u2adb","\\forks":"\u2adc","\\forksnot":"\u2add","\\shortlefttack":"\u2ade","\\shortdowntack":"\u2adf","\\shortuptack":"\u2ae0","\\perps":"\u2ae1","\\vDdash":"\u2ae2","\\dashV":"\u2ae3","\\Dashv":"\u2ae4","\\DashV":"\u2ae5","\\varVdash":"\u2ae6","\\Barv":"\u2ae7","\\vBar":"\u2ae8","\\vBarv":"\u2ae9","\\barV":"\u2aea","\\Vbar":"\u2aeb","\\Not":"\u2aec","\\bNot":"\u2aed","\\revnmid":"\u2aee","\\cirmid":"\u2aef","\\midcir":"\u2af0","\\topcir":"\u2af1","\\nhpar":"\u2af2","\\parsim":"\u2af3","\\interleave":"\u2af4","\\nhVvert":"\u2af5","\\threedotcolon":"\u2af6","\\lllnest":"\u2af7","\\gggnest":"\u2af8","\\leqqslant":"\u2af9","\\geqqslant":"\u2afa","\\trslash":"\u2afb","\\biginterleave":"\u2afc","\\sslash":"\u2afd","\\talloblong":"\u2afe","\\bigtalloblong":"\u2aff","\\squaretopblack":"\u2b12","\\squarebotblack":"\u2b13","\\squareurblack":"\u2b14","\\squarellblack":"\u2b15","\\diamondleftblack":"\u2b16","\\diamondrightblack":"\u2b17","\\diamondtopblack":"\u2b18","\\diamondbotblack":"\u2b19","\\dottedsquare":"\u2b1a","\\lgblksquare":"\u2b1b","\\lgwhtsquare":"\u2b1c","\\vysmblksquare":"\u2b1d","\\vysmwhtsquare":"\u2b1e","\\pentagonblack":"\u2b1f","\\pentagon":"\u2b20","\\varhexagon":"\u2b21","\\varhexagonblack":"\u2b22","\\hexagonblack":"\u2b23","\\lgblkcircle":"\u2b24","\\mdblkdiamond":"\u2b25","\\mdwhtdiamond":"\u2b26","\\mdblklozenge":"\u2b27","\\mdwhtlozenge":"\u2b28","\\smblkdiamond":"\u2b29","\\smblklozenge":"\u2b2a","\\smwhtlozenge":"\u2b2b","\\blkhorzoval":"\u2b2c","\\whthorzoval":"\u2b2d","\\blkvertoval":"\u2b2e","\\whtvertoval":"\u2b2f","\\circleonleftarrow":"\u2b30","\\leftthreearrows":"\u2b31","\\leftarrowonoplus":"\u2b32","\\longleftsquigarrow":"\u2b33","\\nvtwoheadleftarrow":"\u2b34","\\nVtwoheadleftarrow":"\u2b35","\\twoheadmapsfrom":"\u2b36","\\twoheadleftdbkarrow":"\u2b37","\\leftdotarrow":"\u2b38","\\nvleftarrowtail":"\u2b39","\\nVleftarrowtail":"\u2b3a","\\twoheadleftarrowtail":"\u2b3b","\\nvtwoheadleftarrowtail":"\u2b3c","\\nVtwoheadleftarrowtail":"\u2b3d","\\leftarrowx":"\u2b3e","\\leftcurvedarrow":"\u2b3f","\\equalleftarrow":"\u2b40","\\bsimilarleftarrow":"\u2b41","\\leftarrowbackapprox":"\u2b42","\\rightarrowgtr":"\u2b43","\\rightarrowsupset":"\u2b44","\\LLeftarrow":"\u2b45","\\RRightarrow":"\u2b46","\\bsimilarrightarrow":"\u2b47","\\rightarrowbackapprox":"\u2b48","\\similarleftarrow":"\u2b49","\\leftarrowapprox":"\u2b4a","\\leftarrowbsimilar":"\u2b4b","\\rightarrowbsimilar":"\u2b4c","\\medwhitestar":"\u2b50","\\medblackstar":"\u2b51","\\smwhitestar":"\u2b52","\\rightpentagonblack":"\u2b53","\\rightpentagon":"\u2b54","\\postalmark":"\u3012","\\hzigzag":"\u3030","\\mbfA":"\ud835\udc00","\\mbfB":"\ud835\udc01","\\mbfC":"\ud835\udc02","\\mbfD":"\ud835\udc03","\\mbfE":"\ud835\udc04","\\mbfF":"\ud835\udc05","\\mbfG":"\ud835\udc06","\\mbfH":"\ud835\udc07","\\mbfI":"\ud835\udc08","\\mbfJ":"\ud835\udc09","\\mbfK":"\ud835\udc0a","\\mbfL":"\ud835\udc0b","\\mbfM":"\ud835\udc0c","\\mbfN":"\ud835\udc0d","\\mbfO":"\ud835\udc0e","\\mbfP":"\ud835\udc0f","\\mbfQ":"\ud835\udc10","\\mbfR":"\ud835\udc11","\\mbfS":"\ud835\udc12","\\mbfT":"\ud835\udc13","\\mbfU":"\ud835\udc14","\\mbfV":"\ud835\udc15","\\mbfW":"\ud835\udc16","\\mbfX":"\ud835\udc17","\\mbfY":"\ud835\udc18","\\mbfZ":"\ud835\udc19","\\mbfa":"\ud835\udc1a","\\mbfb":"\ud835\udc1b","\\mbfc":"\ud835\udc1c","\\mbfd":"\ud835\udc1d","\\mbfe":"\ud835\udc1e","\\mbff":"\ud835\udc1f","\\mbfg":"\ud835\udc20","\\mbfh":"\ud835\udc21","\\mbfi":"\ud835\udc22","\\mbfj":"\ud835\udc23","\\mbfk":"\ud835\udc24","\\mbfl":"\ud835\udc25","\\mbfm":"\ud835\udc26","\\mbfn":"\ud835\udc27","\\mbfo":"\ud835\udc28","\\mbfp":"\ud835\udc29","\\mbfq":"\ud835\udc2a","\\mbfr":"\ud835\udc2b","\\mbfs":"\ud835\udc2c","\\mbft":"\ud835\udc2d","\\mbfu":"\ud835\udc2e","\\mbfv":"\ud835\udc2f","\\mbfw":"\ud835\udc30","\\mbfx":"\ud835\udc31","\\mbfy":"\ud835\udc32","\\mbfz":"\ud835\udc33","\\mitA":"\ud835\udc34","\\mitB":"\ud835\udc35","\\mitC":"\ud835\udc36","\\mitD":"\ud835\udc37","\\mitE":"\ud835\udc38","\\mitF":"\ud835\udc39","\\mitG":"\ud835\udc3a","\\mitH":"\ud835\udc3b","\\mitI":"\ud835\udc3c","\\mitJ":"\ud835\udc3d","\\mitK":"\ud835\udc3e","\\mitL":"\ud835\udc3f","\\mitM":"\ud835\udc40","\\mitN":"\ud835\udc41","\\mitO":"\ud835\udc42","\\mitP":"\ud835\udc43","\\mitQ":"\ud835\udc44","\\mitR":"\ud835\udc45","\\mitS":"\ud835\udc46","\\mitT":"\ud835\udc47","\\mitU":"\ud835\udc48","\\mitV":"\ud835\udc49","\\mitW":"\ud835\udc4a","\\mitX":"\ud835\udc4b","\\mitY":"\ud835\udc4c","\\mitZ":"\ud835\udc4d","\\mita":"\ud835\udc4e","\\mitb":"\ud835\udc4f","\\mitc":"\ud835\udc50","\\mitd":"\ud835\udc51","\\mite":"\ud835\udc52","\\mitf":"\ud835\udc53","\\mitg":"\ud835\udc54","\\miti":"\ud835\udc56","\\mitj":"\ud835\udc57","\\mitk":"\ud835\udc58","\\mitl":"\ud835\udc59","\\mitm":"\ud835\udc5a","\\mitn":"\ud835\udc5b","\\mito":"\ud835\udc5c","\\mitp":"\ud835\udc5d","\\mitq":"\ud835\udc5e","\\mitr":"\ud835\udc5f","\\mits":"\ud835\udc60","\\mitt":"\ud835\udc61","\\mitu":"\ud835\udc62","\\mitv":"\ud835\udc63","\\mitw":"\ud835\udc64","\\mitx":"\ud835\udc65","\\mity":"\ud835\udc66","\\mitz":"\ud835\udc67","\\mbfitA":"\ud835\udc68","\\mbfitB":"\ud835\udc69","\\mbfitC":"\ud835\udc6a","\\mbfitD":"\ud835\udc6b","\\mbfitE":"\ud835\udc6c","\\mbfitF":"\ud835\udc6d","\\mbfitG":"\ud835\udc6e","\\mbfitH":"\ud835\udc6f","\\mbfitI":"\ud835\udc70","\\mbfitJ":"\ud835\udc71","\\mbfitK":"\ud835\udc72","\\mbfitL":"\ud835\udc73","\\mbfitM":"\ud835\udc74","\\mbfitN":"\ud835\udc75","\\mbfitO":"\ud835\udc76","\\mbfitP":"\ud835\udc77","\\mbfitQ":"\ud835\udc78","\\mbfitR":"\ud835\udc79","\\mbfitS":"\ud835\udc7a","\\mbfitT":"\ud835\udc7b","\\mbfitU":"\ud835\udc7c","\\mbfitV":"\ud835\udc7d","\\mbfitW":"\ud835\udc7e","\\mbfitX":"\ud835\udc7f","\\mbfitY":"\ud835\udc80","\\mbfitZ":"\ud835\udc81","\\mbfita":"\ud835\udc82","\\mbfitb":"\ud835\udc83","\\mbfitc":"\ud835\udc84","\\mbfitd":"\ud835\udc85","\\mbfite":"\ud835\udc86","\\mbfitf":"\ud835\udc87","\\mbfitg":"\ud835\udc88","\\mbfith":"\ud835\udc89","\\mbfiti":"\ud835\udc8a","\\mbfitj":"\ud835\udc8b","\\mbfitk":"\ud835\udc8c","\\mbfitl":"\ud835\udc8d","\\mbfitm":"\ud835\udc8e","\\mbfitn":"\ud835\udc8f","\\mbfito":"\ud835\udc90","\\mbfitp":"\ud835\udc91","\\mbfitq":"\ud835\udc92","\\mbfitr":"\ud835\udc93","\\mbfits":"\ud835\udc94","\\mbfitt":"\ud835\udc95","\\mbfitu":"\ud835\udc96","\\mbfitv":"\ud835\udc97","\\mbfitw":"\ud835\udc98","\\mbfitx":"\ud835\udc99","\\mbfity":"\ud835\udc9a","\\mbfitz":"\ud835\udc9b","\\mscrA":"\ud835\udc9c","\\mscrC":"\ud835\udc9e","\\mscrD":"\ud835\udc9f","\\mscrG":"\ud835\udca2","\\mscrJ":"\ud835\udca5","\\mscrK":"\ud835\udca6","\\mscrN":"\ud835\udca9","\\mscrO":"\ud835\udcaa","\\mscrP":"\ud835\udcab","\\mscrQ":"\ud835\udcac","\\mscrS":"\ud835\udcae","\\mscrT":"\ud835\udcaf","\\mscrU":"\ud835\udcb0","\\mscrV":"\ud835\udcb1","\\mscrW":"\ud835\udcb2","\\mscrX":"\ud835\udcb3","\\mscrY":"\ud835\udcb4","\\mscrZ":"\ud835\udcb5","\\mscra":"\ud835\udcb6","\\mscrb":"\ud835\udcb7","\\mscrc":"\ud835\udcb8","\\mscrd":"\ud835\udcb9","\\mscrf":"\ud835\udcbb","\\mscrh":"\ud835\udcbd","\\mscri":"\ud835\udcbe","\\mscrj":"\ud835\udcbf","\\mscrk":"\ud835\udcc0","\\mscrl":"\ud835\udcc1","\\mscrm":"\ud835\udcc2","\\mscrn":"\ud835\udcc3","\\mscrp":"\ud835\udcc5","\\mscrq":"\ud835\udcc6","\\mscrr":"\ud835\udcc7","\\mscrs":"\ud835\udcc8","\\mscrt":"\ud835\udcc9","\\mscru":"\ud835\udcca","\\mscrv":"\ud835\udccb","\\mscrw":"\ud835\udccc","\\mscrx":"\ud835\udccd","\\mscry":"\ud835\udcce","\\mscrz":"\ud835\udccf","\\mbfscrA":"\ud835\udcd0","\\mbfscrB":"\ud835\udcd1","\\mbfscrC":"\ud835\udcd2","\\mbfscrD":"\ud835\udcd3","\\mbfscrE":"\ud835\udcd4","\\mbfscrF":"\ud835\udcd5","\\mbfscrG":"\ud835\udcd6","\\mbfscrH":"\ud835\udcd7","\\mbfscrI":"\ud835\udcd8","\\mbfscrJ":"\ud835\udcd9","\\mbfscrK":"\ud835\udcda","\\mbfscrL":"\ud835\udcdb","\\mbfscrM":"\ud835\udcdc","\\mbfscrN":"\ud835\udcdd","\\mbfscrO":"\ud835\udcde","\\mbfscrP":"\ud835\udcdf","\\mbfscrQ":"\ud835\udce0","\\mbfscrR":"\ud835\udce1","\\mbfscrS":"\ud835\udce2","\\mbfscrT":"\ud835\udce3","\\mbfscrU":"\ud835\udce4","\\mbfscrV":"\ud835\udce5","\\mbfscrW":"\ud835\udce6","\\mbfscrX":"\ud835\udce7","\\mbfscrY":"\ud835\udce8","\\mbfscrZ":"\ud835\udce9","\\mbfscra":"\ud835\udcea","\\mbfscrb":"\ud835\udceb","\\mbfscrc":"\ud835\udcec","\\mbfscrd":"\ud835\udced","\\mbfscre":"\ud835\udcee","\\mbfscrf":"\ud835\udcef","\\mbfscrg":"\ud835\udcf0","\\mbfscrh":"\ud835\udcf1","\\mbfscri":"\ud835\udcf2","\\mbfscrj":"\ud835\udcf3","\\mbfscrk":"\ud835\udcf4","\\mbfscrl":"\ud835\udcf5","\\mbfscrm":"\ud835\udcf6","\\mbfscrn":"\ud835\udcf7","\\mbfscro":"\ud835\udcf8","\\mbfscrp":"\ud835\udcf9","\\mbfscrq":"\ud835\udcfa","\\mbfscrr":"\ud835\udcfb","\\mbfscrs":"\ud835\udcfc","\\mbfscrt":"\ud835\udcfd","\\mbfscru":"\ud835\udcfe","\\mbfscrv":"\ud835\udcff","\\mbfscrw":"\ud835\udd00","\\mbfscrx":"\ud835\udd01","\\mbfscry":"\ud835\udd02","\\mbfscrz":"\ud835\udd03","\\mfrakA":"\ud835\udd04","\\mfrakB":"\ud835\udd05","\\mfrakD":"\ud835\udd07","\\mfrakE":"\ud835\udd08","\\mfrakF":"\ud835\udd09","\\mfrakG":"\ud835\udd0a","\\mfrakJ":"\ud835\udd0d","\\mfrakK":"\ud835\udd0e","\\mfrakL":"\ud835\udd0f","\\mfrakM":"\ud835\udd10","\\mfrakN":"\ud835\udd11","\\mfrakO":"\ud835\udd12","\\mfrakP":"\ud835\udd13","\\mfrakQ":"\ud835\udd14","\\mfrakS":"\ud835\udd16","\\mfrakT":"\ud835\udd17","\\mfrakU":"\ud835\udd18","\\mfrakV":"\ud835\udd19","\\mfrakW":"\ud835\udd1a","\\mfrakX":"\ud835\udd1b","\\mfrakY":"\ud835\udd1c","\\mfraka":"\ud835\udd1e","\\mfrakb":"\ud835\udd1f","\\mfrakc":"\ud835\udd20","\\mfrakd":"\ud835\udd21","\\mfrake":"\ud835\udd22","\\mfrakf":"\ud835\udd23","\\mfrakg":"\ud835\udd24","\\mfrakh":"\ud835\udd25","\\mfraki":"\ud835\udd26","\\mfrakj":"\ud835\udd27","\\mfrakk":"\ud835\udd28","\\mfrakl":"\ud835\udd29","\\mfrakm":"\ud835\udd2a","\\mfrakn":"\ud835\udd2b","\\mfrako":"\ud835\udd2c","\\mfrakp":"\ud835\udd2d","\\mfrakq":"\ud835\udd2e","\\mfrakr":"\ud835\udd2f","\\mfraks":"\ud835\udd30","\\mfrakt":"\ud835\udd31","\\mfraku":"\ud835\udd32","\\mfrakv":"\ud835\udd33","\\mfrakw":"\ud835\udd34","\\mfrakx":"\ud835\udd35","\\mfraky":"\ud835\udd36","\\mfrakz":"\ud835\udd37","\\BbbA":"\ud835\udd38","\\BbbB":"\ud835\udd39","\\BbbD":"\ud835\udd3b","\\BbbE":"\ud835\udd3c","\\BbbF":"\ud835\udd3d","\\BbbG":"\ud835\udd3e","\\BbbI":"\ud835\udd40","\\BbbJ":"\ud835\udd41","\\BbbK":"\ud835\udd42","\\BbbL":"\ud835\udd43","\\BbbM":"\ud835\udd44","\\BbbO":"\ud835\udd46","\\BbbS":"\ud835\udd4a","\\BbbT":"\ud835\udd4b","\\BbbU":"\ud835\udd4c","\\BbbV":"\ud835\udd4d","\\BbbW":"\ud835\udd4e","\\BbbX":"\ud835\udd4f","\\BbbY":"\ud835\udd50","\\Bbba":"\ud835\udd52","\\Bbbb":"\ud835\udd53","\\Bbbc":"\ud835\udd54","\\Bbbd":"\ud835\udd55","\\Bbbe":"\ud835\udd56","\\Bbbf":"\ud835\udd57","\\Bbbg":"\ud835\udd58","\\Bbbh":"\ud835\udd59","\\Bbbi":"\ud835\udd5a","\\Bbbj":"\ud835\udd5b","\\Bbbk":"\ud835\udd5c","\\Bbbl":"\ud835\udd5d","\\Bbbm":"\ud835\udd5e","\\Bbbn":"\ud835\udd5f","\\Bbbo":"\ud835\udd60","\\Bbbp":"\ud835\udd61","\\Bbbq":"\ud835\udd62","\\Bbbr":"\ud835\udd63","\\Bbbs":"\ud835\udd64","\\Bbbt":"\ud835\udd65","\\Bbbu":"\ud835\udd66","\\Bbbv":"\ud835\udd67","\\Bbbw":"\ud835\udd68","\\Bbbx":"\ud835\udd69","\\Bbby":"\ud835\udd6a","\\Bbbz":"\ud835\udd6b","\\mbffrakA":"\ud835\udd6c","\\mbffrakB":"\ud835\udd6d","\\mbffrakC":"\ud835\udd6e","\\mbffrakD":"\ud835\udd6f","\\mbffrakE":"\ud835\udd70","\\mbffrakF":"\ud835\udd71","\\mbffrakG":"\ud835\udd72","\\mbffrakH":"\ud835\udd73","\\mbffrakI":"\ud835\udd74","\\mbffrakJ":"\ud835\udd75","\\mbffrakK":"\ud835\udd76","\\mbffrakL":"\ud835\udd77","\\mbffrakM":"\ud835\udd78","\\mbffrakN":"\ud835\udd79","\\mbffrakO":"\ud835\udd7a","\\mbffrakP":"\ud835\udd7b","\\mbffrakQ":"\ud835\udd7c","\\mbffrakR":"\ud835\udd7d","\\mbffrakS":"\ud835\udd7e","\\mbffrakT":"\ud835\udd7f","\\mbffrakU":"\ud835\udd80","\\mbffrakV":"\ud835\udd81","\\mbffrakW":"\ud835\udd82","\\mbffrakX":"\ud835\udd83","\\mbffrakY":"\ud835\udd84","\\mbffrakZ":"\ud835\udd85","\\mbffraka":"\ud835\udd86","\\mbffrakb":"\ud835\udd87","\\mbffrakc":"\ud835\udd88","\\mbffrakd":"\ud835\udd89","\\mbffrake":"\ud835\udd8a","\\mbffrakf":"\ud835\udd8b","\\mbffrakg":"\ud835\udd8c","\\mbffrakh":"\ud835\udd8d","\\mbffraki":"\ud835\udd8e","\\mbffrakj":"\ud835\udd8f","\\mbffrakk":"\ud835\udd90","\\mbffrakl":"\ud835\udd91","\\mbffrakm":"\ud835\udd92","\\mbffrakn":"\ud835\udd93","\\mbffrako":"\ud835\udd94","\\mbffrakp":"\ud835\udd95","\\mbffrakq":"\ud835\udd96","\\mbffrakr":"\ud835\udd97","\\mbffraks":"\ud835\udd98","\\mbffrakt":"\ud835\udd99","\\mbffraku":"\ud835\udd9a","\\mbffrakv":"\ud835\udd9b","\\mbffrakw":"\ud835\udd9c","\\mbffrakx":"\ud835\udd9d","\\mbffraky":"\ud835\udd9e","\\mbffrakz":"\ud835\udd9f","\\msansA":"\ud835\udda0","\\msansB":"\ud835\udda1","\\msansC":"\ud835\udda2","\\msansD":"\ud835\udda3","\\msansE":"\ud835\udda4","\\msansF":"\ud835\udda5","\\msansG":"\ud835\udda6","\\msansH":"\ud835\udda7","\\msansI":"\ud835\udda8","\\msansJ":"\ud835\udda9","\\msansK":"\ud835\uddaa","\\msansL":"\ud835\uddab","\\msansM":"\ud835\uddac","\\msansN":"\ud835\uddad","\\msansO":"\ud835\uddae","\\msansP":"\ud835\uddaf","\\msansQ":"\ud835\uddb0","\\msansR":"\ud835\uddb1","\\msansS":"\ud835\uddb2","\\msansT":"\ud835\uddb3","\\msansU":"\ud835\uddb4","\\msansV":"\ud835\uddb5","\\msansW":"\ud835\uddb6","\\msansX":"\ud835\uddb7","\\msansY":"\ud835\uddb8","\\msansZ":"\ud835\uddb9","\\msansa":"\ud835\uddba","\\msansb":"\ud835\uddbb","\\msansc":"\ud835\uddbc","\\msansd":"\ud835\uddbd","\\msanse":"\ud835\uddbe","\\msansf":"\ud835\uddbf","\\msansg":"\ud835\uddc0","\\msansh":"\ud835\uddc1","\\msansi":"\ud835\uddc2","\\msansj":"\ud835\uddc3","\\msansk":"\ud835\uddc4","\\msansl":"\ud835\uddc5","\\msansm":"\ud835\uddc6","\\msansn":"\ud835\uddc7","\\msanso":"\ud835\uddc8","\\msansp":"\ud835\uddc9","\\msansq":"\ud835\uddca","\\msansr":"\ud835\uddcb","\\msanss":"\ud835\uddcc","\\msanst":"\ud835\uddcd","\\msansu":"\ud835\uddce","\\msansv":"\ud835\uddcf","\\msansw":"\ud835\uddd0","\\msansx":"\ud835\uddd1","\\msansy":"\ud835\uddd2","\\msansz":"\ud835\uddd3","\\mbfsansA":"\ud835\uddd4","\\mbfsansB":"\ud835\uddd5","\\mbfsansC":"\ud835\uddd6","\\mbfsansD":"\ud835\uddd7","\\mbfsansE":"\ud835\uddd8","\\mbfsansF":"\ud835\uddd9","\\mbfsansG":"\ud835\uddda","\\mbfsansH":"\ud835\udddb","\\mbfsansI":"\ud835\udddc","\\mbfsansJ":"\ud835\udddd","\\mbfsansK":"\ud835\uddde","\\mbfsansL":"\ud835\udddf","\\mbfsansM":"\ud835\udde0","\\mbfsansN":"\ud835\udde1","\\mbfsansO":"\ud835\udde2","\\mbfsansP":"\ud835\udde3","\\mbfsansQ":"\ud835\udde4","\\mbfsansR":"\ud835\udde5","\\mbfsansS":"\ud835\udde6","\\mbfsansT":"\ud835\udde7","\\mbfsansU":"\ud835\udde8","\\mbfsansV":"\ud835\udde9","\\mbfsansW":"\ud835\uddea","\\mbfsansX":"\ud835\uddeb","\\mbfsansY":"\ud835\uddec","\\mbfsansZ":"\ud835\udded","\\mbfsansa":"\ud835\uddee","\\mbfsansb":"\ud835\uddef","\\mbfsansc":"\ud835\uddf0","\\mbfsansd":"\ud835\uddf1","\\mbfsanse":"\ud835\uddf2","\\mbfsansf":"\ud835\uddf3","\\mbfsansg":"\ud835\uddf4","\\mbfsansh":"\ud835\uddf5","\\mbfsansi":"\ud835\uddf6","\\mbfsansj":"\ud835\uddf7","\\mbfsansk":"\ud835\uddf8","\\mbfsansl":"\ud835\uddf9","\\mbfsansm":"\ud835\uddfa","\\mbfsansn":"\ud835\uddfb","\\mbfsanso":"\ud835\uddfc","\\mbfsansp":"\ud835\uddfd","\\mbfsansq":"\ud835\uddfe","\\mbfsansr":"\ud835\uddff","\\mbfsanss":"\ud835\ude00","\\mbfsanst":"\ud835\ude01","\\mbfsansu":"\ud835\ude02","\\mbfsansv":"\ud835\ude03","\\mbfsansw":"\ud835\ude04","\\mbfsansx":"\ud835\ude05","\\mbfsansy":"\ud835\ude06","\\mbfsansz":"\ud835\ude07","\\mitsansA":"\ud835\ude08","\\mitsansB":"\ud835\ude09","\\mitsansC":"\ud835\ude0a","\\mitsansD":"\ud835\ude0b","\\mitsansE":"\ud835\ude0c","\\mitsansF":"\ud835\ude0d","\\mitsansG":"\ud835\ude0e","\\mitsansH":"\ud835\ude0f","\\mitsansI":"\ud835\ude10","\\mitsansJ":"\ud835\ude11","\\mitsansK":"\ud835\ude12","\\mitsansL":"\ud835\ude13","\\mitsansM":"\ud835\ude14","\\mitsansN":"\ud835\ude15","\\mitsansO":"\ud835\ude16","\\mitsansP":"\ud835\ude17","\\mitsansQ":"\ud835\ude18","\\mitsansR":"\ud835\ude19","\\mitsansS":"\ud835\ude1a","\\mitsansT":"\ud835\ude1b","\\mitsansU":"\ud835\ude1c","\\mitsansV":"\ud835\ude1d","\\mitsansW":"\ud835\ude1e","\\mitsansX":"\ud835\ude1f","\\mitsansY":"\ud835\ude20","\\mitsansZ":"\ud835\ude21","\\mitsansa":"\ud835\ude22","\\mitsansb":"\ud835\ude23","\\mitsansc":"\ud835\ude24","\\mitsansd":"\ud835\ude25","\\mitsanse":"\ud835\ude26","\\mitsansf":"\ud835\ude27","\\mitsansg":"\ud835\ude28","\\mitsansh":"\ud835\ude29","\\mitsansi":"\ud835\ude2a","\\mitsansj":"\ud835\ude2b","\\mitsansk":"\ud835\ude2c","\\mitsansl":"\ud835\ude2d","\\mitsansm":"\ud835\ude2e","\\mitsansn":"\ud835\ude2f","\\mitsanso":"\ud835\ude30","\\mitsansp":"\ud835\ude31","\\mitsansq":"\ud835\ude32","\\mitsansr":"\ud835\ude33","\\mitsanss":"\ud835\ude34","\\mitsanst":"\ud835\ude35","\\mitsansu":"\ud835\ude36","\\mitsansv":"\ud835\ude37","\\mitsansw":"\ud835\ude38","\\mitsansx":"\ud835\ude39","\\mitsansy":"\ud835\ude3a","\\mitsansz":"\ud835\ude3b","\\mbfitsansA":"\ud835\ude3c","\\mbfitsansB":"\ud835\ude3d","\\mbfitsansC":"\ud835\ude3e","\\mbfitsansD":"\ud835\ude3f","\\mbfitsansE":"\ud835\ude40","\\mbfitsansF":"\ud835\ude41","\\mbfitsansG":"\ud835\ude42","\\mbfitsansH":"\ud835\ude43","\\mbfitsansI":"\ud835\ude44","\\mbfitsansJ":"\ud835\ude45","\\mbfitsansK":"\ud835\ude46","\\mbfitsansL":"\ud835\ude47","\\mbfitsansM":"\ud835\ude48","\\mbfitsansN":"\ud835\ude49","\\mbfitsansO":"\ud835\ude4a","\\mbfitsansP":"\ud835\ude4b","\\mbfitsansQ":"\ud835\ude4c","\\mbfitsansR":"\ud835\ude4d","\\mbfitsansS":"\ud835\ude4e","\\mbfitsansT":"\ud835\ude4f","\\mbfitsansU":"\ud835\ude50","\\mbfitsansV":"\ud835\ude51","\\mbfitsansW":"\ud835\ude52","\\mbfitsansX":"\ud835\ude53","\\mbfitsansY":"\ud835\ude54","\\mbfitsansZ":"\ud835\ude55","\\mbfitsansa":"\ud835\ude56","\\mbfitsansb":"\ud835\ude57","\\mbfitsansc":"\ud835\ude58","\\mbfitsansd":"\ud835\ude59","\\mbfitsanse":"\ud835\ude5a","\\mbfitsansf":"\ud835\ude5b","\\mbfitsansg":"\ud835\ude5c","\\mbfitsansh":"\ud835\ude5d","\\mbfitsansi":"\ud835\ude5e","\\mbfitsansj":"\ud835\ude5f","\\mbfitsansk":"\ud835\ude60","\\mbfitsansl":"\ud835\ude61","\\mbfitsansm":"\ud835\ude62","\\mbfitsansn":"\ud835\ude63","\\mbfitsanso":"\ud835\ude64","\\mbfitsansp":"\ud835\ude65","\\mbfitsansq":"\ud835\ude66","\\mbfitsansr":"\ud835\ude67","\\mbfitsanss":"\ud835\ude68","\\mbfitsanst":"\ud835\ude69","\\mbfitsansu":"\ud835\ude6a","\\mbfitsansv":"\ud835\ude6b","\\mbfitsansw":"\ud835\ude6c","\\mbfitsansx":"\ud835\ude6d","\\mbfitsansy":"\ud835\ude6e","\\mbfitsansz":"\ud835\ude6f","\\mttA":"\ud835\ude70","\\mttB":"\ud835\ude71","\\mttC":"\ud835\ude72","\\mttD":"\ud835\ude73","\\mttE":"\ud835\ude74","\\mttF":"\ud835\ude75","\\mttG":"\ud835\ude76","\\mttH":"\ud835\ude77","\\mttI":"\ud835\ude78","\\mttJ":"\ud835\ude79","\\mttK":"\ud835\ude7a","\\mttL":"\ud835\ude7b","\\mttM":"\ud835\ude7c","\\mttN":"\ud835\ude7d","\\mttO":"\ud835\ude7e","\\mttP":"\ud835\ude7f","\\mttQ":"\ud835\ude80","\\mttR":"\ud835\ude81","\\mttS":"\ud835\ude82","\\mttT":"\ud835\ude83","\\mttU":"\ud835\ude84","\\mttV":"\ud835\ude85","\\mttW":"\ud835\ude86","\\mttX":"\ud835\ude87","\\mttY":"\ud835\ude88","\\mttZ":"\ud835\ude89","\\mtta":"\ud835\ude8a","\\mttb":"\ud835\ude8b","\\mttc":"\ud835\ude8c","\\mttd":"\ud835\ude8d","\\mtte":"\ud835\ude8e","\\mttf":"\ud835\ude8f","\\mttg":"\ud835\ude90","\\mtth":"\ud835\ude91","\\mtti":"\ud835\ude92","\\mttj":"\ud835\ude93","\\mttk":"\ud835\ude94","\\mttl":"\ud835\ude95","\\mttm":"\ud835\ude96","\\mttn":"\ud835\ude97","\\mtto":"\ud835\ude98","\\mttp":"\ud835\ude99","\\mttq":"\ud835\ude9a","\\mttr":"\ud835\ude9b","\\mtts":"\ud835\ude9c","\\mttt":"\ud835\ude9d","\\mttu":"\ud835\ude9e","\\mttv":"\ud835\ude9f","\\mttw":"\ud835\udea0","\\mttx":"\ud835\udea1","\\mtty":"\ud835\udea2","\\mttz":"\ud835\udea3","\\imath":"\ud835\udea4","\\jmath":"\ud835\udea5","\\mbfAlpha":"\ud835\udea8","\\mbfBeta":"\ud835\udea9","\\mbfGamma":"\ud835\udeaa","\\mbfDelta":"\ud835\udeab","\\mbfEpsilon":"\ud835\udeac","\\mbfZeta":"\ud835\udead","\\mbfEta":"\ud835\udeae","\\mbfTheta":"\ud835\udeaf","\\mbfIota":"\ud835\udeb0","\\mbfKappa":"\ud835\udeb1","\\mbfLambda":"\ud835\udeb2","\\mbfMu":"\ud835\udeb3","\\mbfNu":"\ud835\udeb4","\\mbfXi":"\ud835\udeb5","\\mbfOmicron":"\ud835\udeb6","\\mbfPi":"\ud835\udeb7","\\mbfRho":"\ud835\udeb8","\\mbfvarTheta":"\ud835\udeb9","\\mbfSigma":"\ud835\udeba","\\mbfTau":"\ud835\udebb","\\mbfUpsilon":"\ud835\udebc","\\mbfPhi":"\ud835\udebd","\\mbfChi":"\ud835\udebe","\\mbfPsi":"\ud835\udebf","\\mbfOmega":"\ud835\udec0","\\mbfnabla":"\ud835\udec1","\\mbfalpha":"\ud835\udec2","\\mbfbeta":"\ud835\udec3","\\mbfgamma":"\ud835\udec4","\\mbfdelta":"\ud835\udec5","\\mbfvarepsilon":"\ud835\udec6","\\mbfzeta":"\ud835\udec7","\\mbfeta":"\ud835\udec8","\\mbftheta":"\ud835\udec9","\\mbfiota":"\ud835\udeca","\\mbfkappa":"\ud835\udecb","\\mbflambda":"\ud835\udecc","\\mbfmu":"\ud835\udecd","\\mbfnu":"\ud835\udece","\\mbfxi":"\ud835\udecf","\\mbfomicron":"\ud835\uded0","\\mbfpi":"\ud835\uded1","\\mbfrho":"\ud835\uded2","\\mbfvarsigma":"\ud835\uded3","\\mbfsigma":"\ud835\uded4","\\mbftau":"\ud835\uded5","\\mbfupsilon":"\ud835\uded6","\\mbfvarphi":"\ud835\uded7","\\mbfchi":"\ud835\uded8","\\mbfpsi":"\ud835\uded9","\\mbfomega":"\ud835\udeda","\\mbfpartial":"\ud835\udedb","\\mbfepsilon":"\ud835\udedc","\\mbfvartheta":"\ud835\udedd","\\mbfvarkappa":"\ud835\udede","\\mbfphi":"\ud835\udedf","\\mbfvarrho":"\ud835\udee0","\\mbfvarpi":"\ud835\udee1","\\mitAlpha":"\ud835\udee2","\\mitBeta":"\ud835\udee3","\\mitGamma":"\ud835\udee4","\\mitDelta":"\ud835\udee5","\\mitEpsilon":"\ud835\udee6","\\mitZeta":"\ud835\udee7","\\mitEta":"\ud835\udee8","\\mitTheta":"\ud835\udee9","\\mitIota":"\ud835\udeea","\\mitKappa":"\ud835\udeeb","\\mitLambda":"\ud835\udeec","\\mitMu":"\ud835\udeed","\\mitNu":"\ud835\udeee","\\mitXi":"\ud835\udeef","\\mitOmicron":"\ud835\udef0","\\mitPi":"\ud835\udef1","\\mitRho":"\ud835\udef2","\\mitvarTheta":"\ud835\udef3","\\mitSigma":"\ud835\udef4","\\mitTau":"\ud835\udef5","\\mitUpsilon":"\ud835\udef6","\\mitPhi":"\ud835\udef7","\\mitChi":"\ud835\udef8","\\mitPsi":"\ud835\udef9","\\mitOmega":"\ud835\udefa","\\mitnabla":"\ud835\udefb","\\mitalpha":"\ud835\udefc","\\mitbeta":"\ud835\udefd","\\mitgamma":"\ud835\udefe","\\mitdelta":"\ud835\udeff","\\mitvarepsilon":"\ud835\udf00","\\mitzeta":"\ud835\udf01","\\miteta":"\ud835\udf02","\\mittheta":"\ud835\udf03","\\mitiota":"\ud835\udf04","\\mitkappa":"\ud835\udf05","\\mitlambda":"\ud835\udf06","\\mitmu":"\ud835\udf07","\\mitnu":"\ud835\udf08","\\mitxi":"\ud835\udf09","\\mitomicron":"\ud835\udf0a","\\mitpi":"\ud835\udf0b","\\mitrho":"\ud835\udf0c","\\mitvarsigma":"\ud835\udf0d","\\mitsigma":"\ud835\udf0e","\\mittau":"\ud835\udf0f","\\mitupsilon":"\ud835\udf10","\\mitvarphi":"\ud835\udf11","\\mitchi":"\ud835\udf12","\\mitpsi":"\ud835\udf13","\\mitomega":"\ud835\udf14","\\mitpartial":"\ud835\udf15","\\mitepsilon":"\ud835\udf16","\\mitvartheta":"\ud835\udf17","\\mitvarkappa":"\ud835\udf18","\\mitphi":"\ud835\udf19","\\mitvarrho":"\ud835\udf1a","\\mitvarpi":"\ud835\udf1b","\\mbfitAlpha":"\ud835\udf1c","\\mbfitBeta":"\ud835\udf1d","\\mbfitGamma":"\ud835\udf1e","\\mbfitDelta":"\ud835\udf1f","\\mbfitEpsilon":"\ud835\udf20","\\mbfitZeta":"\ud835\udf21","\\mbfitEta":"\ud835\udf22","\\mbfitTheta":"\ud835\udf23","\\mbfitIota":"\ud835\udf24","\\mbfitKappa":"\ud835\udf25","\\mbfitLambda":"\ud835\udf26","\\mbfitMu":"\ud835\udf27","\\mbfitNu":"\ud835\udf28","\\mbfitXi":"\ud835\udf29","\\mbfitOmicron":"\ud835\udf2a","\\mbfitPi":"\ud835\udf2b","\\mbfitRho":"\ud835\udf2c","\\mbfitvarTheta":"\ud835\udf2d","\\mbfitSigma":"\ud835\udf2e","\\mbfitTau":"\ud835\udf2f","\\mbfitUpsilon":"\ud835\udf30","\\mbfitPhi":"\ud835\udf31","\\mbfitChi":"\ud835\udf32","\\mbfitPsi":"\ud835\udf33","\\mbfitOmega":"\ud835\udf34","\\mbfitnabla":"\ud835\udf35","\\mbfitalpha":"\ud835\udf36","\\mbfitbeta":"\ud835\udf37","\\mbfitgamma":"\ud835\udf38","\\mbfitdelta":"\ud835\udf39","\\mbfitvarepsilon":"\ud835\udf3a","\\mbfitzeta":"\ud835\udf3b","\\mbfiteta":"\ud835\udf3c","\\mbfittheta":"\ud835\udf3d","\\mbfitiota":"\ud835\udf3e","\\mbfitkappa":"\ud835\udf3f","\\mbfitlambda":"\ud835\udf40","\\mbfitmu":"\ud835\udf41","\\mbfitnu":"\ud835\udf42","\\mbfitxi":"\ud835\udf43","\\mbfitomicron":"\ud835\udf44","\\mbfitpi":"\ud835\udf45","\\mbfitrho":"\ud835\udf46","\\mbfitvarsigma":"\ud835\udf47","\\mbfitsigma":"\ud835\udf48","\\mbfittau":"\ud835\udf49","\\mbfitupsilon":"\ud835\udf4a","\\mbfitvarphi":"\ud835\udf4b","\\mbfitchi":"\ud835\udf4c","\\mbfitpsi":"\ud835\udf4d","\\mbfitomega":"\ud835\udf4e","\\mbfitpartial":"\ud835\udf4f","\\mbfitepsilon":"\ud835\udf50","\\mbfitvartheta":"\ud835\udf51","\\mbfitvarkappa":"\ud835\udf52","\\mbfitphi":"\ud835\udf53","\\mbfitvarrho":"\ud835\udf54","\\mbfitvarpi":"\ud835\udf55","\\mbfsansAlpha":"\ud835\udf56","\\mbfsansBeta":"\ud835\udf57","\\mbfsansGamma":"\ud835\udf58","\\mbfsansDelta":"\ud835\udf59","\\mbfsansEpsilon":"\ud835\udf5a","\\mbfsansZeta":"\ud835\udf5b","\\mbfsansEta":"\ud835\udf5c","\\mbfsansTheta":"\ud835\udf5d","\\mbfsansIota":"\ud835\udf5e","\\mbfsansKappa":"\ud835\udf5f","\\mbfsansLambda":"\ud835\udf60","\\mbfsansMu":"\ud835\udf61","\\mbfsansNu":"\ud835\udf62","\\mbfsansXi":"\ud835\udf63","\\mbfsansOmicron":"\ud835\udf64","\\mbfsansPi":"\ud835\udf65","\\mbfsansRho":"\ud835\udf66","\\mbfsansvarTheta":"\ud835\udf67","\\mbfsansSigma":"\ud835\udf68","\\mbfsansTau":"\ud835\udf69","\\mbfsansUpsilon":"\ud835\udf6a","\\mbfsansPhi":"\ud835\udf6b","\\mbfsansChi":"\ud835\udf6c","\\mbfsansPsi":"\ud835\udf6d","\\mbfsansOmega":"\ud835\udf6e","\\mbfsansnabla":"\ud835\udf6f","\\mbfsansalpha":"\ud835\udf70","\\mbfsansbeta":"\ud835\udf71","\\mbfsansgamma":"\ud835\udf72","\\mbfsansdelta":"\ud835\udf73","\\mbfsansvarepsilon":"\ud835\udf74","\\mbfsanszeta":"\ud835\udf75","\\mbfsanseta":"\ud835\udf76","\\mbfsanstheta":"\ud835\udf77","\\mbfsansiota":"\ud835\udf78","\\mbfsanskappa":"\ud835\udf79","\\mbfsanslambda":"\ud835\udf7a","\\mbfsansmu":"\ud835\udf7b","\\mbfsansnu":"\ud835\udf7c","\\mbfsansxi":"\ud835\udf7d","\\mbfsansomicron":"\ud835\udf7e","\\mbfsanspi":"\ud835\udf7f","\\mbfsansrho":"\ud835\udf80","\\mbfsansvarsigma":"\ud835\udf81","\\mbfsanssigma":"\ud835\udf82","\\mbfsanstau":"\ud835\udf83","\\mbfsansupsilon":"\ud835\udf84","\\mbfsansvarphi":"\ud835\udf85","\\mbfsanschi":"\ud835\udf86","\\mbfsanspsi":"\ud835\udf87","\\mbfsansomega":"\ud835\udf88","\\mbfsanspartial":"\ud835\udf89","\\mbfsansepsilon":"\ud835\udf8a","\\mbfsansvartheta":"\ud835\udf8b","\\mbfsansvarkappa":"\ud835\udf8c","\\mbfsansphi":"\ud835\udf8d","\\mbfsansvarrho":"\ud835\udf8e","\\mbfsansvarpi":"\ud835\udf8f","\\mbfitsansAlpha":"\ud835\udf90","\\mbfitsansBeta":"\ud835\udf91","\\mbfitsansGamma":"\ud835\udf92","\\mbfitsansDelta":"\ud835\udf93","\\mbfitsansEpsilon":"\ud835\udf94","\\mbfitsansZeta":"\ud835\udf95","\\mbfitsansEta":"\ud835\udf96","\\mbfitsansTheta":"\ud835\udf97","\\mbfitsansIota":"\ud835\udf98","\\mbfitsansKappa":"\ud835\udf99","\\mbfitsansLambda":"\ud835\udf9a","\\mbfitsansMu":"\ud835\udf9b","\\mbfitsansNu":"\ud835\udf9c","\\mbfitsansXi":"\ud835\udf9d","\\mbfitsansOmicron":"\ud835\udf9e","\\mbfitsansPi":"\ud835\udf9f","\\mbfitsansRho":"\ud835\udfa0","\\mbfitsansvarTheta":"\ud835\udfa1","\\mbfitsansSigma":"\ud835\udfa2","\\mbfitsansTau":"\ud835\udfa3","\\mbfitsansUpsilon":"\ud835\udfa4","\\mbfitsansPhi":"\ud835\udfa5","\\mbfitsansChi":"\ud835\udfa6","\\mbfitsansPsi":"\ud835\udfa7","\\mbfitsansOmega":"\ud835\udfa8","\\mbfitsansnabla":"\ud835\udfa9","\\mbfitsansalpha":"\ud835\udfaa","\\mbfitsansbeta":"\ud835\udfab","\\mbfitsansgamma":"\ud835\udfac","\\mbfitsansdelta":"\ud835\udfad","\\mbfitsansvarepsilon":"\ud835\udfae","\\mbfitsanszeta":"\ud835\udfaf","\\mbfitsanseta":"\ud835\udfb0","\\mbfitsanstheta":"\ud835\udfb1","\\mbfitsansiota":"\ud835\udfb2","\\mbfitsanskappa":"\ud835\udfb3","\\mbfitsanslambda":"\ud835\udfb4","\\mbfitsansmu":"\ud835\udfb5","\\mbfitsansnu":"\ud835\udfb6","\\mbfitsansxi":"\ud835\udfb7","\\mbfitsansomicron":"\ud835\udfb8","\\mbfitsanspi":"\ud835\udfb9","\\mbfitsansrho":"\ud835\udfba","\\mbfitsansvarsigma":"\ud835\udfbb","\\mbfitsanssigma":"\ud835\udfbc","\\mbfitsanstau":"\ud835\udfbd","\\mbfitsansupsilon":"\ud835\udfbe","\\mbfitsansvarphi":"\ud835\udfbf","\\mbfitsanschi":"\ud835\udfc0","\\mbfitsanspsi":"\ud835\udfc1","\\mbfitsansomega":"\ud835\udfc2","\\mbfitsanspartial":"\ud835\udfc3","\\mbfitsansepsilon":"\ud835\udfc4","\\mbfitsansvartheta":"\ud835\udfc5","\\mbfitsansvarkappa":"\ud835\udfc6","\\mbfitsansphi":"\ud835\udfc7","\\mbfitsansvarrho":"\ud835\udfc8","\\mbfitsansvarpi":"\ud835\udfc9","\\mbfDigamma":"\ud835\udfca","\\mbfdigamma":"\ud835\udfcb","\\mbfzero":"\ud835\udfce","\\mbfone":"\ud835\udfcf","\\mbftwo":"\ud835\udfd0","\\mbfthree":"\ud835\udfd1","\\mbffour":"\ud835\udfd2","\\mbffive":"\ud835\udfd3","\\mbfsix":"\ud835\udfd4","\\mbfseven":"\ud835\udfd5","\\mbfeight":"\ud835\udfd6","\\mbfnine":"\ud835\udfd7","\\Bbbzero":"\ud835\udfd8","\\Bbbone":"\ud835\udfd9","\\Bbbtwo":"\ud835\udfda","\\Bbbthree":"\ud835\udfdb","\\Bbbfour":"\ud835\udfdc","\\Bbbfive":"\ud835\udfdd","\\Bbbsix":"\ud835\udfde","\\Bbbseven":"\ud835\udfdf","\\Bbbeight":"\ud835\udfe0","\\Bbbnine":"\ud835\udfe1","\\msanszero":"\ud835\udfe2","\\msansone":"\ud835\udfe3","\\msanstwo":"\ud835\udfe4","\\msansthree":"\ud835\udfe5","\\msansfour":"\ud835\udfe6","\\msansfive":"\ud835\udfe7","\\msanssix":"\ud835\udfe8","\\msansseven":"\ud835\udfe9","\\msanseight":"\ud835\udfea","\\msansnine":"\ud835\udfeb","\\mbfsanszero":"\ud835\udfec","\\mbfsansone":"\ud835\udfed","\\mbfsanstwo":"\ud835\udfee","\\mbfsansthree":"\ud835\udfef","\\mbfsansfour":"\ud835\udff0","\\mbfsansfive":"\ud835\udff1","\\mbfsanssix":"\ud835\udff2","\\mbfsansseven":"\ud835\udff3","\\mbfsanseight":"\ud835\udff4","\\mbfsansnine":"\ud835\udff5","\\mttzero":"\ud835\udff6","\\mttone":"\ud835\udff7","\\mtttwo":"\ud835\udff8","\\mttthree":"\ud835\udff9","\\mttfour":"\ud835\udffa","\\mttfive":"\ud835\udffb","\\mttsix":"\ud835\udffc","\\mttseven":"\ud835\udffd","\\mtteight":"\ud835\udffe","\\mttnine":"\ud835\udfff","\\arabicmaj":"\ud83b\udef0","\\arabichad":"\ud83b\udef1"},"typst":{"wj":"\u2060","zwj":"\u200d","zwnj":"\u200c","zws":"\u200b","lrm":"\u200e","rlm":"\u200f","space":" ","space.nobreak":"\u00a0","space.nobreak.narrow":"\u202f","space.en":"\u2002","space.quad":"\u2003","space.third":"\u2004","space.quarter":"\u2005","space.sixth":"\u2006","space.med":"\u205f","space.fig":"\u2007","space.punct":"\u2008","space.thin":"\u2009","space.hair":"\u200a","paren.l":"(","paren.l.flat":"\u27ee","paren.l.closed":"\u2987","paren.l.stroked":"\u2985","paren.r":")","paren.r.flat":"\u27ef","paren.r.closed":"\u2988","paren.r.stroked":"\u2986","paren.t":"\u23dc","paren.b":"\u23dd","brace.l":"{","brace.l.stroked":"\u2983","brace.r":"}","brace.r.stroked":"\u2984","brace.t":"\u23de","brace.b":"\u23df","bracket.l":"[","bracket.l.tick.t":"\u298d","bracket.l.tick.b":"\u298f","bracket.l.stroked":"\u27e6","bracket.r":"]","bracket.r.tick.t":"\u2990","bracket.r.tick.b":"\u298e","bracket.r.stroked":"\u27e7","bracket.t":"\u23b4","bracket.b":"\u23b5","shell.l":"\u2772","shell.l.stroked":"\u27ec","shell.l.filled":"\u2997","shell.r":"\u2773","shell.r.stroked":"\u27ed","shell.r.filled":"\u2998","shell.t":"\u23e0","shell.b":"\u23e1","bag.l":"\u27c5","bag.r":"\u27c6","mustache.l":"\u23b0","mustache.r":"\u23b1","bar.v":"|","bar.v.double":"\u2016","bar.v.triple":"\u2980","bar.v.broken":"\u00a6","bar.v.o":"\u29b6","bar.h":"\u2015","fence.l":"\u29d8","fence.l.double":"\u29da","fence.r":"\u29d9","fence.r.double":"\u29db","fence.dotted":"\u2999","chevron.l":"\u27e8","chevron.l.curly":"\u29fc","chevron.l.dot":"\u2991","chevron.l.closed":"\u2989","chevron.l.double":"\u27ea","chevron.r":"\u27e9","chevron.r.curly":"\u29fd","chevron.r.dot":"\u2992","chevron.r.closed":"\u298a","chevron.r.double":"\u27eb","ceil.l":"\u2308","ceil.r":"\u2309","floor.l":"\u230a","floor.r":"\u230b","corner.l.t":"\u231c","corner.l.b":"\u231e","corner.r.t":"\u231d","corner.r.b":"\u231f","amp":"&","amp.inv":"\u214b","ast.op":"\u2217","ast.op.o":"\u229b","ast.basic":"*","ast.low":"\u204e","ast.double":"\u2051","ast.triple":"\u2042","ast.square":"\u29c6","at":"@","backslash":"\\","backslash.o":"\u29b8","backslash.not":"\u29f7","co":"\u2105","colon":":","colon.currency":"\u20a1","colon.double":"\u2237","colon.tri":"\u205d","colon.tri.op":"\u2af6","colon.eq":"\u2254","colon.double.eq":"\u2a74","comma":",","comma.inv":"\u2e32","comma.rev":"\u2e41","dagger":"\u2020","dagger.double":"\u2021","dagger.triple":"\u2e4b","dagger.l":"\u2e36","dagger.r":"\u2e37","dagger.inv":"\u2e38","dash.en":"\u2013","dash.em":"\u2014","dash.em.two":"\u2e3a","dash.em.three":"\u2e3b","dash.fig":"\u2012","dash.colon":"\u2239","dash.o":"\u229d","dash.wave":"\u301c","dash.wave.double":"\u3030","underscore":"_","dot.op":"\u22c5","dot.basic":".","dot.c":"\u00b7","dot.o":"\u2299","dot.o.big":"\u2a00","dot.square":"\u22a1","dot.double":"\u00a8","dot.triple":"\u20db","dot.quad":"\u20dc","excl":"!","excl.double":"\u203c","excl.inv":"\u00a1","excl.quest":"\u2049","quest":"?","quest.double":"\u2047","quest.excl":"\u2048","quest.inv":"\u00bf","interrobang":"\u203d","interrobang.inv":"\u2e18","hash":"#","hyph":"\u2010","hyph.minus":"-","hyph.nobreak":"\u2011","hyph.point":"\u2027","hyph.soft":"\u00ad","numero":"\u2116","percent":"%","permille":"\u2030","permyriad":"\u2031","pilcrow":"\u00b6","pilcrow.rev":"\u204b","section":"\u00a7","semi":";","semi.inv":"\u2e35","semi.rev":"\u204f","slash":"/","slash.o":"\u2298","slash.double":"\u2afd","slash.triple":"\u2afb","slash.big":"\u29f8","dots.h.c":"\u22ef","dots.h":"\u2026","dots.v":"\u22ee","dots.down":"\u22f1","dots.up":"\u22f0","tilde.op":"\u223c","tilde.basic":"~","tilde.dot":"\u2a6a","tilde.eq":"\u2243","tilde.eq.not":"\u2244","tilde.eq.rev":"\u22cd","tilde.equiv":"\u2245","tilde.equiv.not":"\u2247","tilde.nequiv":"\u2246","tilde.lt":"\u2a9d","tilde.lt.slant":"\u2a9d","tilde.gt":"\u2a9e","tilde.gt.slant":"\u2a9e","tilde.not":"\u2241","tilde.rev":"\u223d","tilde.rev.equiv":"\u224c","tilde.triple":"\u224b","acute":"\u00b4","acute.double":"\u02dd","breve":"\u02d8","caret":"\u2038","caron":"\u02c7","hat":"^","diaer":"\u00a8","grave":"`","macron":"\u00af","quote.double":"\"","quote.single":"'","quote.l.double":"\u201c","quote.l.single":"\u2018","quote.r.double":"\u201d","quote.r.single":"\u2019","quote.chevron.l.double":"\u00ab","quote.chevron.l.single":"\u2039","quote.chevron.r.double":"\u00bb","quote.chevron.r.single":"\u203a","quote.high.double":"\u201f","quote.high.single":"\u201b","quote.low.double":"\u201e","quote.low.single":"\u201a","prime":"\u2032","prime.rev":"\u2035","prime.double":"\u2033","prime.double.rev":"\u2036","prime.triple":"\u2034","prime.triple.rev":"\u2037","prime.quad":"\u2057","plus":"+","plus.o":"\u2295","plus.o.l":"\u2a2d","plus.o.r":"\u2a2e","plus.o.arrow":"\u27f4","plus.o.big":"\u2a01","plus.dot":"\u2214","plus.double":"\u29fa","plus.minus":"\u00b1","plus.square":"\u229e","plus.triangle":"\u2a39","plus.triple":"\u29fb","plus.hat":"\u2a23","minus":"\u2212","minus.o":"\u2296","minus.dot":"\u2238","minus.plus":"\u2213","minus.square":"\u229f","minus.tilde":"\u2242","minus.triangle":"\u2a3a","div":"\u00f7","div.o":"\u2a38","div.slanted.o":"\u29bc","times":"\u00d7","times.big":"\u2a09","times.o":"\u2297","times.o.l":"\u2a34","times.o.r":"\u2a35","times.o.hat":"\u2a36","times.o.big":"\u2a02","times.div":"\u22c7","times.three.l":"\u22cb","times.three.r":"\u22cc","times.l":"\u22c9","times.r":"\u22ca","times.square":"\u22a0","times.triangle":"\u2a3b","ratio":"\u2236","eq":"=","eq.ast":"\u2a6e","eq.star":"\u225b","eq.o":"\u229c","eq.colon":"\u2255","eq.dot":"\u2250","eq.dots":"\u2251","eq.dots.down":"\u2252","eq.dots.up":"\u2253","eq.def":"\u225d","eq.delta":"\u225c","eq.equi":"\u225a","eq.est":"\u2259","eq.gt":"\u22dd","eq.gt.slant":"\u2a96","eq.lt":"\u22dc","eq.lt.slant":"\u2a95","eq.m":"\u225e","eq.not":"\u2260","eq.prec":"\u22de","eq.quest":"\u225f","eq.succ":"\u22df","eq.triple":"\u2261","eq.triple.not":"\u2262","eq.quad":"\u2263","gt":">","gt.o":"\u29c1","gt.dot":"\u22d7","gt.quest":"\u2a7c","gt.approx":"\u2a86","gt.arc":"\u2aa7","gt.arc.eq":"\u2aa9","gt.closed":"\u22b3","gt.closed.eq":"\u22b5","gt.closed.eq.not":"\u22ed","gt.closed.not":"\u22eb","gt.double":"\u226b","gt.double.nested":"\u2aa2","gt.eq":"\u2265","gt.eq.slant":"\u2a7e","gt.eq.lt":"\u22db","gt.eq.lt.slant":"\u22db","gt.eq.not":"\u2271","gt.equiv":"\u2267","gt.equiv.slant":"\u2afa","gt.lt":"\u2277","gt.lt.not":"\u2279","gt.neq":"\u2a88","gt.napprox":"\u2a8a","gt.nequiv":"\u2269","gt.not":"\u226f","gt.ntilde":"\u22e7","gt.tilde":"\u2273","gt.tilde.slant":"\u2273","gt.tilde.not":"\u2275","gt.triple":"\u22d9","gt.triple.nested":"\u2af8","lt":"<","lt.o":"\u29c0","lt.dot":"\u22d6","lt.quest":"\u2a7b","lt.approx":"\u2a85","lt.arc":"\u2aa6","lt.arc.eq":"\u2aa8","lt.closed":"\u22b2","lt.closed.eq":"\u22b4","lt.closed.eq.not":"\u22ec","lt.closed.not":"\u22ea","lt.double":"\u226a","lt.double.nested":"\u2aa1","lt.eq":"\u2264","lt.eq.slant":"\u2a7d","lt.eq.gt":"\u22da","lt.eq.gt.slant":"\u22da","lt.eq.not":"\u2270","lt.equiv":"\u2266","lt.equiv.slant":"\u2af9","lt.gt":"\u2276","lt.gt.not":"\u2278","lt.neq":"\u2a87","lt.napprox":"\u2a89","lt.nequiv":"\u2268","lt.not":"\u226e","lt.ntilde":"\u22e6","lt.tilde":"\u2272","lt.tilde.slant":"\u2272","lt.tilde.not":"\u2274","lt.triple":"\u22d8","lt.triple.nested":"\u2af7","approx":"\u2248","approx.eq":"\u224a","approx.not":"\u2249","approx.hat":"\u2a6f","prec":"\u227a","prec.approx":"\u2ab7","prec.curly.eq":"\u227c","prec.curly.eq.not":"\u22e0","prec.double":"\u2abb","prec.eq":"\u2aaf","prec.eq.slant":"\u227c","prec.eq.slant.not":"\u22e0","prec.equiv":"\u2ab3","prec.napprox":"\u2ab9","prec.neq":"\u2ab1","prec.nequiv":"\u2ab5","prec.not":"\u2280","prec.ntilde":"\u22e8","prec.tilde":"\u227e","succ":"\u227b","succ.approx":"\u2ab8","succ.curly.eq":"\u227d","succ.curly.eq.not":"\u22e1","succ.double":"\u2abc","succ.eq":"\u2ab0","succ.eq.slant":"\u227d","succ.eq.slant.not":"\u22e1","succ.equiv":"\u2ab4","succ.napprox":"\u2aba","succ.neq":"\u2ab2","succ.nequiv":"\u2ab6","succ.not":"\u2281","succ.ntilde":"\u22e9","succ.tilde":"\u227f","equiv":"\u2261","equiv.not":"\u2262","equiv.lt":"\u2a99","equiv.lt.slant":"\u2a9b","equiv.gt":"\u2a9a","equiv.gt.slant":"\u2a9c","smt":"\u2aaa","smt.eq":"\u2aac","smt.eq.slant":"\u2aac","lat":"\u2aab","lat.eq":"\u2aad","lat.eq.slant":"\u2aad","prop":"\u221d","original":"\u22b6","image":"\u22b7","asymp":"\u224d","asymp.not":"\u226d","emptyset":"\u2205","emptyset.zero":"\u2205","emptyset.arrow.r":"\u29b3","emptyset.arrow.l":"\u29b4","emptyset.bar":"\u29b1","emptyset.circle":"\u29b2","emptyset.rev":"\u29b0","nothing":"\u2205","nothing.zero":"\u2205","nothing.arrow.r":"\u29b3","nothing.arrow.l":"\u29b4","nothing.bar":"\u29b1","nothing.circle":"\u29b2","nothing.rev":"\u29b0","without":"\u2216","complement":"\u2201","in":"\u2208","in.not":"\u2209","in.rev":"\u220b","in.rev.not":"\u220c","in.rev.small":"\u220d","in.small":"\u220a","subset":"\u2282","subset.approx":"\u2ac9","subset.closed":"\u2acf","subset.closed.eq":"\u2ad1","subset.dot":"\u2abd","subset.double":"\u22d0","subset.eq":"\u2286","subset.eq.dot":"\u2ac3","subset.eq.not":"\u2288","subset.eq.sq":"\u2291","subset.eq.sq.not":"\u22e2","subset.equiv":"\u2ac5","subset.neq":"\u228a","subset.nequiv":"\u2acb","subset.not":"\u2284","subset.plus":"\u2abf","subset.sq":"\u228f","subset.sq.neq":"\u22e4","subset.tilde":"\u2ac7","subset.times":"\u2ac1","supset":"\u2283","supset.approx":"\u2aca","supset.closed":"\u2ad0","supset.closed.eq":"\u2ad2","supset.dot":"\u2abe","supset.double":"\u22d1","supset.eq":"\u2287","supset.eq.dot":"\u2ac4","supset.eq.not":"\u2289","supset.eq.sq":"\u2292","supset.eq.sq.not":"\u22e3","supset.equiv":"\u2ac6","supset.neq":"\u228b","supset.nequiv":"\u2acc","supset.not":"\u2285","supset.plus":"\u2ac0","supset.sq":"\u2290","supset.sq.neq":"\u22e5","supset.tilde":"\u2ac8","supset.times":"\u2ac2","union":"\u222a","union.serif":"\u222a","union.arrow":"\u228c","union.big":"\u22c3","union.dot":"\u228d","union.dot.big":"\u2a03","union.double":"\u22d3","union.minus":"\u2a41","union.or":"\u2a45","union.plus":"\u228e","union.plus.big":"\u2a04","union.sq":"\u2294","union.sq.serif":"\u2294","union.sq.big":"\u2a06","union.sq.double":"\u2a4f","inter":"\u2229","inter.serif":"\u2229","inter.and":"\u2a44","inter.big":"\u22c2","inter.dot":"\u2a40","inter.double":"\u22d2","inter.sq":"\u2293","inter.sq.serif":"\u2293","inter.sq.big":"\u2a05","inter.sq.double":"\u2a4e","infinity":"\u221e","infinity.bar":"\u29de","infinity.incomplete":"\u29dc","infinity.tie":"\u29dd","oo":"\u221e","partial":"\u2202","gradient":"\u2207","nabla":"\u2207","sum":"\u2211","sum.integral":"\u2a0b","product":"\u220f","product.co":"\u2210","integral":"\u222b","integral.arrow.hook":"\u2a17","integral.ccw":"\u2a11","integral.cont":"\u222e","integral.cont.ccw":"\u2233","integral.cont.cw":"\u2232","integral.cw":"\u2231","integral.dash":"\u2a0d","integral.dash.double":"\u2a0e","integral.double":"\u222c","integral.quad":"\u2a0c","integral.inter":"\u2a19","integral.slash":"\u2a0f","integral.square":"\u2a16","integral.surf":"\u222f","integral.times":"\u2a18","integral.triple":"\u222d","integral.union":"\u2a1a","integral.vol":"\u2230","laplace":"\u2206","forall":"\u2200","exists":"\u2203","exists.not":"\u2204","top":"\u22a4","bot":"\u22a5","not":"\u00ac","not.inv":"\u2319","not.rev":"\u2310","and":"\u2227","and.big":"\u22c0","and.curly":"\u22cf","and.dot":"\u27d1","and.double":"\u2a53","or":"\u2228","or.big":"\u22c1","or.curly":"\u22ce","or.dot":"\u27c7","or.double":"\u2a54","xor":"\u2295","xor.big":"\u2a01","models":"\u22a7","forces":"\u22a9","forces.not":"\u22ae","therefore":"\u2234","because":"\u2235","qed":"\u220e","mapsto":"\u21a6","mapsto.long":"\u27fc","mapsfrom":"\u21a4","mapsfrom.long":"\u27fb","compose":"\u2218","compose.o":"\u229a","convolve":"\u2217","convolve.o":"\u229b","multimap":"\u22b8","multimap.double":"\u29df","tiny":"\u29fe","miny":"\u29ff","divides":"\u2223","divides.not":"\u2224","divides.not.rev":"\u2aee","divides.struck":"\u27ca","wreath":"\u2240","angle":"\u2220","angle.acute":"\u299f","angle.arc":"\u2221","angle.arc.rev":"\u299b","angle.azimuth":"\u237c","angle.obtuse":"\u29a6","angle.rev":"\u29a3","angle.right":"\u221f","angle.right.rev":"\u2bfe","angle.right.arc":"\u22be","angle.right.dot":"\u299d","angle.right.square":"\u299c","angle.s":"\u299e","angle.spatial":"\u27c0","angle.spheric":"\u2222","angle.spheric.rev":"\u29a0","angle.spheric.t":"\u29a1","angzarr":"\u237c","parallel":"\u2225","parallel.struck":"\u2af2","parallel.o":"\u29b7","parallel.eq":"\u22d5","parallel.equiv":"\u2a68","parallel.not":"\u2226","parallel.slanted.eq":"\u29e3","parallel.slanted.eq.tilde":"\u29e4","parallel.slanted.equiv":"\u29e5","parallel.tilde":"\u2af3","perp":"\u27c2","perp.o":"\u29b9","earth":"\ud83d\udf28","earth.alt":"\u2641","jupiter":"\u2643","mars":"\u2642","mercury":"\u263f","neptune":"\u2646","neptune.alt":"\u2bc9","saturn":"\u2644","sun":"\u2609","uranus":"\u26e2","uranus.alt":"\u2645","venus":"\u2640","diameter":"\u2300","interleave":"\u2af4","interleave.big":"\u2afc","interleave.struck":"\u2af5","bowtie.stroked":"\u22c8","bowtie.stroked.big":"\u2a1d","bowtie.stroked.big.l":"\u27d5","bowtie.stroked.big.r":"\u27d6","bowtie.stroked.big.l.r":"\u27d7","bowtie.filled":"\u29d3","bowtie.filled.l":"\u29d1","bowtie.filled.r":"\u29d2","hourglass.stroked":"\u29d6","hourglass.filled":"\u29d7","degree":"\u00b0","smash":"\u2a33","power.standby":"\u23fb","power.on":"\u23fd","power.off":"\u2b58","power.on.off":"\u23fc","power.sleep":"\u23fe","smile":"\u2323","frown":"\u2322","afghani":"\u060b","baht":"\u0e3f","bitcoin":"\u20bf","cedi":"\u20b5","cent":"\u00a2","currency":"\u00a4","dollar":"$","dong":"\u20ab","dorome":"\u07fe","dram":"\u058f","euro":"\u20ac","guarani":"\u20b2","hryvnia":"\u20b4","kip":"\u20ad","lari":"\u20be","lira":"\u20ba","manat":"\u20bc","naira":"\u20a6","pataca":"$","peso":"$","peso.philippine":"\u20b1","pound":"\u00a3","riel":"\u17db","riyal":"\u20c1","ruble":"\u20bd","rupee.indian":"\u20b9","rupee.generic":"\u20a8","rupee.tamil":"\u0bf9","rupee.wancho":"\ud838\udeff","shekel":"\u20aa","som":"\u20c0","taka":"\u09f3","taman":"\u07ff","tenge":"\u20b8","togrog":"\u20ae","won":"\u20a9","yen":"\u00a5","yuan":"\u00a5","ballot":"\u2610","ballot.cross":"\u2612","ballot.check":"\u2611","ballot.check.heavy":"\ud83d\uddf9","checkmark":"\u2713","checkmark.light":"\ud83d\uddf8","checkmark.heavy":"\u2714","crossmark":"\u2717","crossmark.heavy":"\u2718","floral":"\u2766","floral.l":"\u2619","floral.r":"\u2767","refmark":"\u203b","cc":"\ud83c\udd6d","cc.by":"\ud83c\udd6f","cc.nc":"\ud83c\udd0f","cc.nd":"\u229c","cc.public":"\ud83c\udd6e","cc.sa":"\ud83c\udd0e","cc.zero":"\ud83c\udd0d","copyright":"\u00a9","copyright.sound":"\u2117","copyleft":"\ud83c\udd2f","trademark":"\u2122","trademark.registered":"\u00ae","trademark.service":"\u2120","trademark.mc":"\ud83c\udd6a","trademark.md":"\ud83c\udd6b","maltese":"\u2720","suit.club.filled":"\u2663","suit.club.stroked":"\u2667","suit.diamond.filled":"\u2666","suit.diamond.stroked":"\u2662","suit.heart.filled":"\u2665","suit.heart.stroked":"\u2661","suit.spade.filled":"\u2660","suit.spade.stroked":"\u2664","ordinal":"{","":" feminine \u00aa","chess":"{","note.up":"\ud83c\udf9c","note.down":"\ud83c\udf9d","note.whole":"\ud834\udd5d","note.half":"\ud834\udd5e","note.quarter":"\ud834\udd5f","note.quarter.alt":"\u2669","note.eighth":"\ud834\udd60","note.eighth.alt":"\u266a","note.eighth.beamed":"\u266b","note.sixteenth":"\ud834\udd61","note.sixteenth.beamed":"\u266c","note.grace":"\ud834\udd95","note.grace.slash":"\ud834\udd94","rest.whole":"\ud834\udd3b","rest.multiple":"\ud834\udd3a","rest.multiple.measure":"\ud834\udd29","rest.half":"\ud834\udd3c","rest.quarter":"\ud834\udd3d","rest.eighth":"\ud834\udd3e","rest.sixteenth":"\ud834\udd3f","natural":"\u266e","natural.t":"\ud834\udd2e","natural.b":"\ud834\udd2f","flat":"\u266d","flat.t":"\ud834\udd2c","flat.b":"\ud834\udd2d","flat.double":"\ud834\udd2b","flat.quarter":"\ud834\udd33","sharp":"\u266f","sharp.t":"\ud834\udd30","sharp.b":"\ud834\udd31","sharp.double":"\ud834\udd2a","sharp.quarter":"\ud834\udd32","bullet":"\u2022","bullet.op":"\u2219","bullet.o":"\u29bf","bullet.stroked":"\u25e6","bullet.stroked.o":"\u29be","bullet.hole":"\u25d8","bullet.hyph":"\u2043","bullet.tri":"\u2023","bullet.l":"\u204c","bullet.r":"\u204d","circle.stroked":"\u25cb","circle.stroked.tiny":"\u2218","circle.stroked.small":"\u26ac","circle.stroked.big":"\u25ef","circle.filled":"\u25cf","circle.filled.tiny":"\u2981","circle.filled.small":"\u2219","circle.filled.big":"\u2b24","circle.dotted":"\u25cc","ellipse.stroked.h":"\u2b2d","ellipse.stroked.v":"\u2b2f","ellipse.filled.h":"\u2b2c","ellipse.filled.v":"\u2b2e","triangle.stroked.t":"\u25b3","triangle.stroked.b":"\u25bd","triangle.stroked.r":"\u25b7","triangle.stroked.l":"\u25c1","triangle.stroked.bl":"\u25fa","triangle.stroked.br":"\u25ff","triangle.stroked.tl":"\u25f8","triangle.stroked.tr":"\u25f9","triangle.stroked.small.t":"\u25b5","triangle.stroked.small.b":"\u25bf","triangle.stroked.small.r":"\u25b9","triangle.stroked.small.l":"\u25c3","triangle.stroked.rounded":"\ud83d\udec6","triangle.stroked.nested":"\u27c1","triangle.stroked.dot":"\u25ec","triangle.filled.t":"\u25b2","triangle.filled.b":"\u25bc","triangle.filled.r":"\u25b6","triangle.filled.l":"\u25c0","triangle.filled.bl":"\u25e3","triangle.filled.br":"\u25e2","triangle.filled.tl":"\u25e4","triangle.filled.tr":"\u25e5","triangle.filled.small.t":"\u25b4","triangle.filled.small.b":"\u25be","triangle.filled.small.r":"\u25b8","triangle.filled.small.l":"\u25c2","square.stroked":"\u25a1","square.stroked.tiny":"\u25ab","square.stroked.small":"\u25fd","square.stroked.medium":"\u25fb","square.stroked.big":"\u2b1c","square.stroked.dotted":"\u2b1a","square.stroked.rounded":"\u25a2","square.filled":"\u25a0","square.filled.tiny":"\u25aa","square.filled.small":"\u25fe","square.filled.medium":"\u25fc","square.filled.big":"\u2b1b","rect.stroked.h":"\u25ad","rect.stroked.v":"\u25af","rect.filled.h":"\u25ac","rect.filled.v":"\u25ae","penta.stroked":"\u2b20","penta.filled":"\u2b1f","hexa.stroked":"\u2b21","hexa.filled":"\u2b22","diamond.stroked":"\u25c7","diamond.stroked.small":"\u22c4","diamond.stroked.medium":"\u2b26","diamond.stroked.dot":"\u27d0","diamond.filled":"\u25c6","diamond.filled.medium":"\u2b25","diamond.filled.small":"\u2b29","lozenge.stroked":"\u25ca","lozenge.stroked.small":"\u2b2b","lozenge.stroked.medium":"\u2b28","lozenge.filled":"\u29eb","lozenge.filled.small":"\u2b2a","lozenge.filled.medium":"\u2b27","parallelogram.stroked":"\u25b1","parallelogram.filled":"\u25b0","star.op":"\u22c6","star.stroked":"\u2606","star.filled":"\u2605","arrow.r":"\u2192","arrow.r.long.bar":"\u27fc","arrow.r.bar":"\u21a6","arrow.r.curve":"\u2937","arrow.r.turn":"\u2b8e","arrow.r.dashed":"\u21e2","arrow.r.dotted":"\u2911","arrow.r.double":"\u21d2","arrow.r.double.bar":"\u2907","arrow.r.double.long":"\u27f9","arrow.r.double.long.bar":"\u27fe","arrow.r.double.not":"\u21cf","arrow.r.double.struck":"\u2903","arrow.r.filled":"\u27a1","arrow.r.hook":"\u21aa","arrow.r.long":"\u27f6","arrow.r.long.squiggly":"\u27ff","arrow.r.loop":"\u21ac","arrow.r.not":"\u219b","arrow.r.quad":"\u2b46","arrow.r.squiggly":"\u21dd","arrow.r.stop":"\u21e5","arrow.r.stroked":"\u21e8","arrow.r.struck":"\u21f8","arrow.r.dstruck":"\u21fb","arrow.r.tail":"\u21a3","arrow.r.tail.struck":"\u2914","arrow.r.tail.dstruck":"\u2915","arrow.r.tilde":"\u2972","arrow.r.triple":"\u21db","arrow.r.twohead":"\u21a0","arrow.r.twohead.bar":"\u2905","arrow.r.twohead.struck":"\u2900","arrow.r.twohead.dstruck":"\u2901","arrow.r.twohead.tail":"\u2916","arrow.r.twohead.tail.struck":"\u2917","arrow.r.twohead.tail.dstruck":"\u2918","arrow.r.open":"\u21fe","arrow.r.wave":"\u219d","arrow.l":"\u2190","arrow.l.bar":"\u21a4","arrow.l.curve":"\u2936","arrow.l.turn":"\u2b8c","arrow.l.dashed":"\u21e0","arrow.l.dotted":"\u2b38","arrow.l.double":"\u21d0","arrow.l.double.bar":"\u2906","arrow.l.double.long":"\u27f8","arrow.l.double.long.bar":"\u27fd","arrow.l.double.not":"\u21cd","arrow.l.double.struck":"\u2902","arrow.l.filled":"\u2b05","arrow.l.hook":"\u21a9","arrow.l.long":"\u27f5","arrow.l.long.bar":"\u27fb","arrow.l.long.squiggly":"\u2b33","arrow.l.loop":"\u21ab","arrow.l.not":"\u219a","arrow.l.quad":"\u2b45","arrow.l.squiggly":"\u21dc","arrow.l.stop":"\u21e4","arrow.l.stroked":"\u21e6","arrow.l.struck":"\u21f7","arrow.l.dstruck":"\u21fa","arrow.l.tail":"\u21a2","arrow.l.tail.struck":"\u2b39","arrow.l.tail.dstruck":"\u2b3a","arrow.l.tilde":"\u2b49","arrow.l.triple":"\u21da","arrow.l.twohead":"\u219e","arrow.l.twohead.bar":"\u2b36","arrow.l.twohead.struck":"\u2b34","arrow.l.twohead.dstruck":"\u2b35","arrow.l.twohead.tail":"\u2b3b","arrow.l.twohead.tail.struck":"\u2b3c","arrow.l.twohead.tail.dstruck":"\u2b3d","arrow.l.open":"\u21fd","arrow.l.wave":"\u219c","arrow.t":"\u2191","arrow.t.bar":"\u21a5","arrow.t.curve":"\u2934","arrow.t.turn":"\u2b8d","arrow.t.dashed":"\u21e1","arrow.t.double":"\u21d1","arrow.t.filled":"\u2b06","arrow.t.quad":"\u27f0","arrow.t.stop":"\u2912","arrow.t.stroked":"\u21e7","arrow.t.struck":"\u2909","arrow.t.dstruck":"\u21de","arrow.t.triple":"\u290a","arrow.t.twohead":"\u219f","arrow.b":"\u2193","arrow.b.bar":"\u21a7","arrow.b.curve":"\u2935","arrow.b.turn":"\u2b8f","arrow.b.dashed":"\u21e3","arrow.b.double":"\u21d3","arrow.b.filled":"\u2b07","arrow.b.quad":"\u27f1","arrow.b.stop":"\u2913","arrow.b.stroked":"\u21e9","arrow.b.struck":"\u2908","arrow.b.dstruck":"\u21df","arrow.b.triple":"\u290b","arrow.b.twohead":"\u21a1","arrow.l.r":"\u2194","arrow.l.r.double":"\u21d4","arrow.l.r.double.long":"\u27fa","arrow.l.r.double.not":"\u21ce","arrow.l.r.double.struck":"\u2904","arrow.l.r.filled":"\u2b0c","arrow.l.r.long":"\u27f7","arrow.l.r.not":"\u21ae","arrow.l.r.stroked":"\u2b04","arrow.l.r.struck":"\u21f9","arrow.l.r.dstruck":"\u21fc","arrow.l.r.open":"\u21ff","arrow.l.r.wave":"\u21ad","arrow.t.b":"\u2195","arrow.t.b.double":"\u21d5","arrow.t.b.filled":"\u2b0d","arrow.t.b.stroked":"\u21f3","arrow.tr":"\u2197","arrow.tr.bar":"\ud83e\udcb9","arrow.tr.double":"\u21d7","arrow.tr.filled":"\u2b08","arrow.tr.hook":"\u2924","arrow.tr.stroked":"\u2b00","arrow.br":"\u2198","arrow.br.bar":"\ud83e\udcba","arrow.br.double":"\u21d8","arrow.br.filled":"\u2b0a","arrow.br.hook":"\u2925","arrow.br.stroked":"\u2b02","arrow.tl":"\u2196","arrow.tl.bar":"\ud83e\udcb8","arrow.tl.double":"\u21d6","arrow.tl.filled":"\u2b09","arrow.tl.hook":"\u2923","arrow.tl.stroked":"\u2b01","arrow.bl":"\u2199","arrow.bl.bar":"\ud83e\udcbb","arrow.bl.double":"\u21d9","arrow.bl.filled":"\u2b0b","arrow.bl.hook":"\u2926","arrow.bl.stroked":"\u2b03","arrow.tl.br":"\u2921","arrow.tr.bl":"\u2922","arrow.ccw":"\u21ba","arrow.ccw.half":"\u21b6","arrow.cw":"\u21bb","arrow.cw.half":"\u21b7","arrow.zigzag":"\u21af","arrows.rr":"\u21c9","arrows.ll":"\u21c7","arrows.tt":"\u21c8","arrows.bb":"\u21ca","arrows.lr":"\u21c6","arrows.lr.stop":"\u21b9","arrows.rl":"\u21c4","arrows.rl.long":"\ud83e\udcd0","arrows.tb":"\u21c5","arrows.bt":"\u21f5","arrows.rrr":"\u21f6","arrows.lll":"\u2b31","arrowhead.t":"\u2303","arrowhead.b":"\u2304","harpoon.rt":"\u21c0","harpoon.rt.bar":"\u295b","harpoon.rt.stop":"\u2953","harpoon.rb":"\u21c1","harpoon.rb.bar":"\u295f","harpoon.rb.stop":"\u2957","harpoon.lt":"\u21bc","harpoon.lt.bar":"\u295a","harpoon.lt.stop":"\u2952","harpoon.lb":"\u21bd","harpoon.lb.bar":"\u295e","harpoon.lb.stop":"\u2956","harpoon.tl":"\u21bf","harpoon.tl.bar":"\u2960","harpoon.tl.stop":"\u2958","harpoon.tr":"\u21be","harpoon.tr.bar":"\u295c","harpoon.tr.stop":"\u2954","harpoon.bl":"\u21c3","harpoon.bl.bar":"\u2961","harpoon.bl.stop":"\u2959","harpoon.br":"\u21c2","harpoon.br.bar":"\u295d","harpoon.br.stop":"\u2955","harpoon.lt.rt":"\u294e","harpoon.lb.rb":"\u2950","harpoon.lb.rt":"\u294b","harpoon.lt.rb":"\u294a","harpoon.tl.bl":"\u2951","harpoon.tr.br":"\u294f","harpoon.tl.br":"\u294d","harpoon.tr.bl":"\u294c","harpoons.rtrb":"\u2964","harpoons.blbr":"\u2965","harpoons.bltr":"\u296f","harpoons.lbrb":"\u2967","harpoons.ltlb":"\u2962","harpoons.ltrb":"\u21cb","harpoons.ltrt":"\u2966","harpoons.rblb":"\u2969","harpoons.rtlb":"\u21cc","harpoons.rtlt":"\u2968","harpoons.tlbr":"\u296e","harpoons.tltr":"\u2963","tack.r":"\u22a2","tack.r.not":"\u22ac","tack.r.long":"\u27dd","tack.r.short":"\u22a6","tack.r.double":"\u22a9","tack.r.double.not":"\u22ae","tack.r.triple":"\u22aa","tack.rr":"\u22a8","tack.rr.not":"\u22ad","tack.rr.short":"\u22a7","tack.rr.double":"\u22ab","tack.rr.double.not":"\u22af","tack.rrr":"\u2ae2","tack.l":"\u22a3","tack.l.long":"\u27de","tack.l.short":"\u2ade","tack.l.double":"\u2ae3","tack.ll":"\u2ae4","tack.ll.double":"\u2ae5","tack.t":"\u22a5","tack.t.big":"\u27d8","tack.t.short":"\u2ae0","tack.t.double.short":"\u2ae8","tack.tt":"\u2aeb","tack.b":"\u22a4","tack.b.big":"\u27d9","tack.b.short":"\u2adf","tack.b.double.short":"\u2ae7","tack.bb":"\u2aea","tack.l.r":"\u27db","zero":"0","zero.slashed":"0","alpha":"\u03b1","beta":"\u03b2","beta.alt":"\u03d0","chi":"\u03c7","delta":"\u03b4","digamma":"\u03dd","epsilon":"\u03b5","epsilon.alt":"\u03f5","epsilon.alt.rev":"\u03f6","eta":"\u03b7","gamma":"\u03b3","iota":"\u03b9","iota.inv":"\u2129","kappa":"\u03ba","kappa.alt":"\u03f0","lambda":"\u03bb","mu":"\u03bc","nu":"\u03bd","omega":"\u03c9","omicron":"\u03bf","phi":"\u03c6","phi.alt":"\u03d5","pi":"\u03c0","pi.alt":"\u03d6","psi":"\u03c8","rho":"\u03c1","rho.alt":"\u03f1","sigma":"\u03c3","sigma.alt":"\u03c2","tau":"\u03c4","theta":"\u03b8","theta.alt":"\u03d1","upsilon":"\u03c5","xi":"\u03be","zeta":"\u03b6","Alpha":"\u0391","Beta":"\u0392","Chi":"\u03a7","Delta":"\u0394","Digamma":"\u03dc","Epsilon":"\u0395","Eta":"\u0397","Gamma":"\u0393","Iota":"\u0399","Kappa":"\u039a","Lambda":"\u039b","Mu":"\u039c","Nu":"\u039d","Omega":"\u03a9","Omega.inv":"\u2127","Omicron":"\u039f","Phi":"\u03a6","Pi":"\u03a0","Psi":"\u03a8","Rho":"\u03a1","Sigma":"\u03a3","Tau":"\u03a4","Theta":"\u0398","Theta.alt":"\u03f4","Upsilon":"\u03a5","Xi":"\u039e","Zeta":"\u0396","sha":"\u0448","Sha":"\u0428","aleph":"\u05d0","beth":"\u05d1","gimel":"\u05d2","daleth":"\u05d3","AA":"\ud835\udd38","BB":"\ud835\udd39","CC":"\u2102","DD":"\ud835\udd3b","EE":"\ud835\udd3c","FF":"\ud835\udd3d","GG":"\ud835\udd3e","HH":"\u210d","II":"\ud835\udd40","JJ":"\ud835\udd41","KK":"\ud835\udd42","LL":"\ud835\udd43","MM":"\ud835\udd44","NN":"\u2115","OO":"\ud835\udd46","PP":"\u2119","QQ":"\u211a","RR":"\u211d","SS":"\ud835\udd4a","TT":"\ud835\udd4b","UU":"\ud835\udd4c","VV":"\ud835\udd4d","WW":"\ud835\udd4e","XX":"\ud835\udd4f","YY":"\ud835\udd50","ZZ":"\u2124","angstrom":"\u00c5","ell":"\u2113","pee":"\u2118","planck":"\u0127","Re":"\u211c","Im":"\u2111","dotless.i":"\u0131","dotless.j":"\u0237","die.six":"\u2685","die.five":"\u2684","die.four":"\u2683","die.three":"\u2682","die.two":"\u2681","die.one":"\u2680","errorbar.square.stroked":"\u29ee","errorbar.square.filled":"\u29ef","errorbar.diamond.stroked":"\u29f0","errorbar.diamond.filled":"\u29f1","errorbar.circle.stroked":"\u29f2","errorbar.circle.filled":"\u29f3","gender":"{","control":"{","spacebar":"\u2423","keyboard":"{"},"lean":{"a":"\u03b1","b":"\u03b2","c":"\u03c7","d":"\u2193","e":"\u03b5","g":"\u03b3","i":"\u2229","m":"\u03bc","n":"\\n","o":"\u2218","p":"\u03a0","t":"\u25b8","r":"\u2192","u":"\u2191","v":"\u2228","x":"\u00d7","-":"\u207b\u00b9","~":"\u223c",".":"\u00b7","*":"\u22c6","!":"\u00ac","?":"\u00bf","1":"\u2081","2":"\u2082","3":"\u2083","4":"\u2084","5":"\u2085","6":"\u2086","7":"\u2087","8":"\u2088","9":"\u2089","0":"\u2080","l":"\u2190","<":"\u27e8",">":"\u27e9","O":"\u00d8","&":"\u214b","A":"\ud835\udd38","C":"\u2102","D":"\u0394","F":"\ud835\udd3d","G":"\u0393","H":"\u210d","I":"\u22c2","I0":"\u22c2\u2080","K":"\ud835\udd42","L":"\u039b","N":"\u2115","P":"\u03a0","Q":"\u211a","R":"\u211d","S":"\u03a3","U":"\u22c3","U0":"\u22c3\u2080","Z":"\u2124","#":"\u266f",":":"\u2236","|":"\u2223","rw":"\u25b8","coe":"\u2191","be":"\u03b2","ga":"\u03b3","de":"\u03b4","ep":"\u03b5","ze":"\u03b6","et":"\u03b7","th":"\u03b8","io":"\u03b9","ka":"\u03ba","la":"\u03bb","mu":"\u03bc","nu":"\u03bd","xi":"\u03be","pi":"\u03c0","rh":"\u03c1","vsi":"\u03c2","si":"\u03c3","ta":"\u03c4","ph":"\u03c6","ch":"\u03c7","ps":"\u03c8","om":"\u03c9","`A":"\u00c0","'A":"\u00c1","^{A}":"\u00c2","~A":"\u00c3","\"A":"\u00c4","-{A}":"\u0100","cC":"\u00c7","`E":"\u00c8","'E":"\u00c9","^{E}":"\u00ca","\"E":"\u00cb","-{E}":"\u0112","`I":"\u00cc","'I":"\u00cd","^{I}":"\u00ce","\"I":"\u00cf","-{I}":"\u012a","~N":"\u00d1","`O":"\u00d2","'O":"\u00d3","^{O}":"\u00d4","~O":"\u00d5","\"O":"\u00d6","/O":"\u00d8","-{O}":"\u014c","`U":"\u00d9","'U":"\u00da","^{U}":"\u00db","\"U":"\u00dc","-{U}":"\u016a","'Y":"\u00dd","`a":"\u00e0","'a":"\u00e1","^{a}":"\u00e2","~a":"\u00e3","\"a":"\u00e4","-{a}":"\u0101","cc":"\u00e7","`e":"\u00e8","'e":"\u00e9","^{e}":"\u00ea","\"e":"\u00eb","-{e}":"\u0113","`i":"\u00ec","'i":"\u00ed","^{i}":"\u00ee","\"i":"\u00ef","-{i}":"\u012b","~{n}":"\u00f1","`o":"\u00f2","'o":"\u00f3","^{o}":"\u00f4","~o":"\u00f5","\"o":"\u00f6","/o":"\u00f8","-{o}":"\u014d","`u":"\u00f9","'u":"\u00fa","^{u}":"\u00fb","\"u":"\u00fc","-{u}":"\u016b","'y":"\u00fd","\"y":"\u00ff","/L":"\u0141","note":"\u2669","not":"\u00ac","notin":"\u2209","notlt":"\u226e","nomisma":"\ud800\udd8e","nin":"\u2209","nni":"\u220c","ni":"\u220b","nattrans":"\u27f9","nat_trans":"\u27f9","natural":"\u266e","nat":"\u2115","naira":"\u20a6","nabla":"\u2207","napprox":"\u2249","numero":"\u2116","nLeftarrow":"\u21cd","nLeftrightarrow":"\u21ce","nRightarrow":"\u21cf","nVDash":"\u22af","nVdash":"\u22ae","ncong":"\u2247","nearrow":"\u2197","neg":"\u00ac","nequiv":"\u2262","neq":"\u2260","nexists":"\u2204","ne":"\u2260","ngeqq":"\u2271","ngeqslant":"\u2271","ngeq":"\u2271","ngtr":"\u226f","nleftarrow":"\u219a","nleftrightarrow":"\u21ae","nleqq":"\u2270","nleqslant":"\u2270","nleq":"\u2270","nless":"\u226e","nmid":"\u2224","nparallel":"\u2226","npreceq":"\u22e0","nprec":"\u2280","nrightarrow":"\u219b","nshortmid":"\u2224","nsimeq":"\u2244","nsim":"\u2241","nsubseteqq":"\u2288","nsubseteq":"\u2288","nsubset":"\u2284","nsucceq":"\u22e1","nsucc":"\u2281","nsupseteqq":"\u2289","nsupseteq":"\u2289","nsupset":"\u2285","ntrianglelefteq":"\u22ec","ntriangleleft":"\u22ea","ntrianglerighteq":"\u22ed","ntriangleright":"\u22eb","nvDash":"\u22ad","nvdash":"\u22ac","nwarrow":"\u2196","eqn":"\u2260","equiv":"\u2243","eqcirc":"\u2256","eqcolon":"\u2255","eqslantgtr":"\u22dd","eqslantless":"\u22dc","entails":"\u22a2","en":"\u2013","exn":"\u2204","exists":"\u2203","ex":"\u2203","emptyset":"\u2205","empty":"\u2205","em":"\u2014","epsilon":"\u03b5","eps":"\u03b5","euro":"\u20ac","eta":"\u03b7","ell":"\u2113","iso":"\u2245","in":"\u2208","inn":"\u2209","inter":"\u2229","intercal":"\u22ba","intersection":"\u2229","integral":"\u222b","integral-":"\u2a0d","int":"\u2124","inv":"\u207b\u00b9","increment":"\u2206","inf":"\u2293","infi":"\u2a05","infty":"\u221e","iff":"\u2194","imp":"\u2192","imath":"\u0131","iota":"\u03b9","=n":"\u2260","==n":"\u2262","===":"\u2263","==>":"\u27f9","==":"\u2261","=:":"\u2255","=o":"\u2257","=>n":"\u21cf","=>":"\u21d2","~n":"\u2241","~~n":"\u2249","~~~":"\u224b","~~-":"\u224a","~~":"\u2248","~-n":"\u2244","~-":"\u2243","~=n":"\u2247","~=":"\u2245","homotopy":"\u223c","hom":"\u27f6","hori":"\u03e9","hookleftarrow":"\u21a9","hookrightarrow":"\u21aa","hryvnia":"\u20b4","heta":"\u0371","heartsuit":"\u2665","hbar":"\u210f",":t":"\u2982",":~":"\u223b",":=":"\u2254","::-":"\u223a","::":"\u2237","-~":"\u2242","-|":"\u22a3","-1":"\u207b\u00b9","^-1":"\u207b\u00b9","-2":"\u207b\u00b2","-3":"\u207b\u00b3","-:":"\u2239","->n":"\u219b","->":"\u2192","-->":"\u27f6","---":"\u2500","--=":"\u2550","--_":"\u2501","--.":"\u254c","-o":"\u22b8",".=.":"\u2251",".=":"\u2250",".+":"\u2214",".-":"\u2238","...":"\u22ef","(=":"\u2258","(b":"\u27c5","and=":"\u2259","and":"\u2227","an":"\u2227","angle":"\u2220","rightangle":"\u221f","angstrom":"\u212b","all":"\u2200","allf":"\u2200\u1da0","all^f":"\u2200\u1da0","allm":"\u2200\u1d50","all^m":"\u2200\u1d50","alpha":"\u03b1","aleph":"\u2135","aleph0":"\u2135\u2080","asterisk":"\u204e","ast":"\u2217","asymp":"\u224d","apl":"\u2336","approxeq":"\u224a","approx":"\u2248","aa":"\u00e5","ae":"\u00e6","austral":"\u20b3","amalg":"\u2210","average":"\u2a0d","-int":"\u2a0d","or=":"\u225a","ordfeminine":"\u00aa","ordmasculine":"\u00ba","or":"\u2228","oplus":"\u2295","od":"\u1d52\u1d48","orderdual":"\u1d52\u1d48","addopposite":"\u1d43\u1d52\u1d56","aop":"\u1d43\u1d52\u1d56","mulopposite":"\u1d50\u1d52\u1d56","mop":"\u1d50\u1d52\u1d56","opposite":"\u1d52\u1d56","op":"\u1d52\u1d56","o+":"\u2295","o--":"\u2296","o-":"\u229d","ox":"\u2297","o/":"\u2298","o.":"\u2299","oo":"\u229a","o*":"\u2218*","o=":"\u229c","oe":"\u0153","octagonal":"\ud83d\uded1","ohm":"\u2126","ounce":"\u2125","omega":"\u03c9","omicron":"\u03bf","ominus":"\u2296","odot":"\u2299","oint":"\u222e","oiint":"\u222f","oslash":"\u2298","otimes":"\u2297","tensorproduct":"\u2297","pitensorproduct":"\u2a02","tensorpower":"\u2a02","pd":"\u2202","*=":"\u225b","t=":"\u225c","tint":"\u222f","transport":"\u25b9","trans":"\u25b9","triangledown":"\u25bf","trianglelefteq":"\u22b4","triangleleft":"\u25c3","triangleq":"\u225c","trianglerighteq":"\u22b5","triangleright":"\u25b9","triangle":"\u25b5","tr":"\u2b1d","tb":"\u25c2","twoheadleftarrow":"\u219e","twoheadrightarrow":"\u21a0","tw":"\u25c3","tie":"\u2040","times":"\u00d7","theta":"\u03b8","therefore":"\u2234","thickapprox":"\u2248","thicksim":"\u223c","telephone":"\u2121","typecolon":"\u2982","tenge":"\u20b8","textmusicalnote":"\u266a","textmu":"\u00b5","textfractionsolidus":"\u2044","textbaht":"\u0e3f","textdied":"\u271d","textdiscount":"\u2052","textcolonmonetary":"\u20a1","textcircledP":"\u2117","textwon":"\u20a9","textnaira":"\u20a6","textnumero":"\u2116","textpeso":"\u20b1","textpertenthousand":"\u2031","textlira":"\u20a4","textlquill":"\u2045","textrecipe":"\u211e","textreferencemark":"\u203b","textrquill":"\u2046","textinterrobang":"\u203d","textestimated":"\u212e","textopenbullet":"\u25e6","tugrik":"\u20ae","tau":"\u03c4","top":"\u22a4","to":"\u2192","to0":"\u2192\u2080","r0":"\u2192\u2080","to_0":"\u2192\u2080","r_0":"\u2192\u2080","finsupp":"\u2192\u2080","to1":"\u2192\u2081","r1":"\u2192\u2081","to_1":"\u2192\u2081","r_1":"\u2192\u2081","l1":"\u2192\u2081","to1s":"\u2192\u2081\u209b","r1s":"\u2192\u2081\u209b","to_1s":"\u2192\u2081\u209b","r_1s":"\u2192\u2081\u209b","l1simplefunc":"\u2192\u2081\u209b","toa":"\u2192\u2090","ra":"\u2192\u2090","to_a":"\u2192\u2090","r_a":"\u2192\u2090","alghom":"\u2192\u2090","tob":"\u2192\u1d47","rb":"\u2192\u1d47","to^b":"\u2192\u1d47","r^b":"\u2192\u1d47","boundedcontinuousfunction":"\u2192\u1d47","tol":"\u2192\u2097","rl":"\u2192\u2097","to_l":"\u2192\u2097","r_l":"\u2192\u2097","linearmap":"\u2192\u2097","tosl":"\u2192\u209b\u2097","rsl":"\u2192\u209b\u2097","to_sl":"\u2192\u209b\u2097","r_sl":"\u2192\u209b\u2097","semilinearmap":"\u2192\u209b\u2097","tom":"\u2192\u2098","rm":"\u2192\u2098","to_m":"\u2192\u2098","r_m":"\u2192\u2098","aeeqfun":"\u2192\u2098","rp":"\u2192\u209a","to_p":"\u2192\u209a","r_p":"\u2192\u209a","dfinsupp":"\u2192\u209a","tos":"\u2192\u209b","rs":"\u2192\u209b","to_s":"\u2192\u209b","r_s":"\u2192\u209b","simplefunc":"\u2192\u209b","heyting":"\u21e8","himp":"\u21e8","hnot":"\uffe2","covers":"\u22d6","covby":"\u22d6","wcovby":"\u2a7f","wcovers":"\u2a7f","def=":"\u225d","defs":"\u2259","degree":"\u00b0","dei":"\u03ef","delta":"\u03b4","doteqdot":"\u2251","doteq":"\u2250","dotplus":"\u2214","dotsquare":"\u22a1","dot":"\u00b7","dong":"\u20ab","downarrow":"\u2193","downdownarrows":"\u21ca","downleftharpoon":"\u21c3","downrightharpoon":"\u21c2","dr-":"\u2198","dr=":"\u21d8","drachma":"\u20af","dr":"\u2198","dl-":"\u2199","dl=":"\u21d9","dl":"\u2199","d-2":"\u21ca","d-u-":"\u21f5","d-|":"\u21a7","d-":"\u2193","d==":"\u27f1","d=":"\u21d3","dd-":"\u21a1","ddagger":"\u2021","ddag":"\u2021","ddots":"\u22f1","dz":"\u21af","dib":"\u25c6","diw":"\u25c7","di.":"\u25c8","die":"\u2680","division":"\u00f7","divideontimes":"\u22c7","div":"\u00f7","diameter":"\u2300","diamondsuit":"\u2662","diamond":"\u22c4","digamma":"\u03dd","di":"\u25c6","dagger":"\u2020","dag":"\u2020","daleth":"\u2138","dashv":"\u22a3","dh":"\u00f0","dvd":"\u2223","m=":"\u225e","meet":"\u2293","member":"\u2208","mem":"\u2208","measuredangle":"\u2221","ma":"\u21a6","mapsto":"\u21a6","male":"\u2642","maltese":"\u2720","manat":"\u20bc","mathscr{I}":"\u2110","minus":"\u2212","mill":"\u20a5","micro":"\u00b5","mid":"\u2223","multiplication":"\u00d7","multimap":"\u22b8","mho":"\u2127","models":"\u22a7","mp":"\u2213","?=":"\u225f","??":"\u2047","?!":"\u203d","prohibited":"\ud83d\udec7","prod":"\u220f","propto":"\u221d","precapprox":"\u227e","preceq":"\u227c","precnapprox":"\u22e8","precnsim":"\u22e8","precsim":"\u227e","prec":"\u227a","preim":"\u207b\u00b9'","preimage":"\u207b\u00b9'","prime":"\u2032","pr":"\u21a3","powerset":"\ud835\udcab","pounds":"\u00a3","pound":"\u00a3","pab":"\u25b0","paw":"\u25b1","partnership":"\u3250","partial":"\u2202","paragraph":"\u00b6","parallel":"\u2225","pa":"\u25b0","pm":"\u00b1","perp":"\u27c2","^perp":"\u15ee","permil":"\u2030","per":"\u214c","peso":"\u20b1","peseta":"\u20a7","pilcrow":"\u00b6","pitchfork":"\u22d4","psi":"\u03c8","phi":"\u03c6","leqn":"\u2270","leqq":"\u2266","leqslant":"\u2264","leq":"\u2264","len":"\u2270","leadsto":"\u219d","leftarrowtail":"\u21a2","leftarrow":"\u2190","leftharpoondown":"\u21bd","leftharpoonup":"\u21bc","leftleftarrows":"\u21c7","leftrightarrows":"\u21c6","leftrightarrow":"\u2194","leftrightharpoons":"\u21cb","leftrightsquigarrow":"\u21ad","leftthreetimes":"\u22cb","lessapprox":"\u2272","lessdot":"\u22d6","lesseqgtr":"\u22da","lesseqqgtr":"\u22da","lessgtr":"\u2276","lesssim":"\u2272","le":"\u2264","lub":"\u2294","lr--":"\u27f7","lr-n":"\u21ae","lr-":"\u2194","lr=n":"\u21ce","lr=":"\u21d4","lr~":"\u21ad","lrcorner":"\u231f","lr":"\u2194","l-2":"\u21c7","l-r-":"\u21c6","l--":"\u27f5","l-n":"\u219a","l-|":"\u21a4","l->":"\u21a2","l-":"\u2190","l==":"\u21da","l=n":"\u21cd","l=":"\u21d0","l~":"\u219c","ll-":"\u219e","llcorner":"\u231e","llbracket":"\u301a","ll":"\u226a","lbag":"\u27c5","lambda":"\u03bb","lamda":"\u03bb","lam":"\u03bb","lari":"\u20be","langle":"\u27e8","lira":"\u20a4","lceil":"\u2308","ldots":"\u2026","ldq":"\u201c","ldata":"\u300a","lfloor":"\u230a","lf":"\u29cf","<|":"\u29cf","lhd":"\u25c1","lnapprox":"\u22e6","lneqq":"\u2268","lneq":"\u2268","lnsim":"\u22e6","lnot":"\u00ac","longleftarrow":"\u27f5","longleftrightarrow":"\u27f7","longrightarrow":"\u27f6","looparrowleft":"\u21ab","looparrowright":"\u21ac","lozenge":"\u2727","lq":"\u2018","ltimes":"\u22c9","lvertneqq":"\u2268","geqn":"\u2271","geqq":"\u2267","geqslant":"\u2265","geq":"\u2265","gen":"\u2271","gets":"\u2190","ge":"\u2265","glb":"\u2293","glqq":"\u201e","glq":"\u201a","guarani":"\u20b2","gangia":"\u03eb","gamma":"\u03b3","ggg":"\u22d9","gg":"\u226b","gimel":"\u2137","gnapprox":"\u22e7","gneqq":"\u2269","gneq":"\u2269","gnsim":"\u22e7","gtrapprox":"\u2273","gtrdot":"\u22d7","gtreqless":"\u22db","gtreqqless":"\u22db","gtrless":"\u2277","gtrsim":"\u2273","gvertneqq":"\u2269","grqq":"\u201c","grq":"\u2018","<=n":"\u2270","<=>n":"\u21ce","<=>":"\u21d4","<=":"\u2264","<~nn":"\u2274","<~n":"\u22e6","<~":"\u2272","<:":"\u22d6",":>":"\u22d7","<->n":"\u21ae","<->":"\u2194","<-->":"\u27f7","<--":"\u27f5","<-n":"\u219a","<-":"\u2190","<<":"\u27ea",">=n":"\u2271",">=":"\u2265",">n":"\u226f",">~nn":"\u2275",">~n":"\u22e7",">~":"\u2273",">>":"\u27eb","root":"\u221a","scissor":"\u2702","ssubn":"\u2284","ssub":"\u2282","ssupn":"\u2285","ssup":"\u2283","ssqub":"\u228f","ssqup":"\u2290","ss":"\u2286","subn":"\u2288","subseteqq":"\u2286","subseteq":"\u2286","subsetneqq":"\u228a","subsetneq":"\u228a","subset":"\u2286","ssubset":"\u2282","sub":"\u2286","supn":"\u2289","supseteqq":"\u2287","supseteq":"\u2287","supsetneqq":"\u228b","supsetneq":"\u228b","supset":"\u2287","ssupset":"\u2283","sUnion":"\u22c3\u2080","sInter":"\u22c2\u2080","sup":"\u2294","supr":"\u2a06","surd3":"\u221b","surd4":"\u221c","surd":"\u221a","succapprox":"\u227f","succcurlyeq":"\u227d","succeq":"\u227d","succnapprox":"\u22e9","succnsim":"\u22e9","succsim":"\u227f","succ":"\u227b","sum":"\u2211","specializes":"\u2933","~>":"\u2933","squbn":"\u22e2","squb":"\u2291","squpn":"\u22e3","squp":"\u2292","square":"\u25a1","squigarrowright":"\u21dd","sqb":"\u25a0","sqw":"\u25a1","sq.":"\u25a3","sqo":"\u25a2","sqcap":"\u2293","sqcup":"\u2294","sqrt":"\u221a","sqsubseteq":"\u2291","sqsubset":"\u228f","sqsupseteq":"\u2292","sqsupset":"\u2290","sq":"\u25fe","sy":"\u207b\u00b9","symmdiff":"\u2206","st4":"\u2726","st6":"\u2736","st8":"\u2734","st12":"\u2739","stigma":"\u03db","star":"\u22c6","straightphi":"\u03c6","st":"\u22c6","spesmilo":"\u20b7","span":"\u2219","spadesuit":"\u2660","sphericalangle":"\u2222","section":"\u00a7","searrow":"\u2198","setminus":"\\","san":"\u03fb","sampi":"\u03e1","shortmid":"\u2223","sho":"\u03f8","shima":"\u03ed","shei":"\u03e3","sharp":"\u266f","sigma":"\u03c3","simeq":"\u2243","sim":"\u223c","sbs":"\ufe68","smallamalg":"\u2210","smallsetminus":"\u2216","smallsmile":"\u2323","smile":"\u2323","smul":"\u2022","swarrow":"\u2199","Tr":"\u25c0","Tb":"\u25c0","Tw":"\u25c1","Tau":"\u03a4","Theta":"\u0398","TH":"\u00de","union":"\u222a","undertie":"\u203f","uncertainty":"\u2bd1","un":"\u222a","u+":"\u228e","u.":"\u228d","ud-|":"\u21a8","ud-":"\u2195","ud=":"\u21d5","ud":"\u2195","ul-":"\u2196","ul=":"\u21d6","ulcorner":"\u231c","ul":"\u2196","ur-":"\u2197","ur=":"\u21d7","urcorner":"\u231d","ur":"\u2197","u-2":"\u21c8","u-d-":"\u21c5","u-|":"\u21a5","u-":"\u2191","u==":"\u27f0","u=":"\u21d1","uu-":"\u219f","upsilon":"\u03c5","uparrow":"\u2191","updownarrow":"\u2195","upleftharpoon":"\u21bf","uplus":"\u228e","uprightharpoon":"\u21be","upuparrows":"\u21c8","And":"\u22c0","AA":"\u00c5","AE":"\u00c6","Alpha":"\u0391","Or":"\u22c1","O+":"\u2a01","directsum":"\u2a01","Ox":"\u2a02","O.":"\u2a00","O*":"\u235f","OE":"\u0152","Omega":"\u03a9","Omicron":"\u039f","Int":"\u2124","Inter":"\u22c2","bInter":"\u22c2","Iota":"\u0399","Im":"\u2111","Un":"\u22c3","Union":"\u22c3","bUnion":"\u22c3","U+":"\u2a04","U.":"\u2a03","Upsilon":"\u03a5","Uparrow":"\u21d1","Updownarrow":"\u21d5","Gl-":"\u019b","Gl":"\u03bb","Gangia":"\u03ea","Gamma":"\u0393","Glb":"\u2a05","Ga":"\u03b1","GA":"\u0391","Gb":"\u03b2","GB":"\u0392","Gg":"\u03b3","GG":"\u0393","Gd":"\u03b4","GD":"\u0394","Ge":"\u03b5","GE":"\u0395","Gz":"\u03b6","GZ":"\u0396","Gth":"\u03b8","Gt":"\u03c4","GTH":"\u0398","GT":"\u03a4","Gi":"\u03b9","GI":"\u0399","Gk":"\u03ba","GK":"\u039a","GL":"\u039b","Gm":"\u03bc","GM":"\u039c","Gn":"\u03bd","GN":"\u039d","Gx":"\u03be","GX":"\u039e","Gr":"\u03c1","GR":"\u03a1","Gs":"\u03c3","GS":"\u03a3","Gu":"\u03c5","GU":"\u03a5","Gf":"\u03c6","GF":"\u03a6","Gc":"\u03c7","GC":"\u03a7","Gp":"\u03c8","GP":"\u03a8","Go":"\u03c9","GO":"\u03a9","Inf":"\u2a05","Join":"\u2a06","Lub":"\u2a06","Lambda":"\u039b","Lamda":"\u039b","Leftarrow":"\u21d0","Leftrightarrow":"\u21d4","Letter":"\u2709","Lleftarrow":"\u21da","Ll":"\u22d8","Longleftarrow":"\u21d0","Longleftrightarrow":"\u21d4","Longrightarrow":"\u21d2","Meet":"\u2a05","Sup":"\u2a06","Sqcap":"\u2a05","Sqcup":"\u2a06","Lsh":"\u21b0","|-n":"\u22ac","|-":"\u22a2","|=n":"\u22ad","|=":"\u22a8","|->":"\u21a6","|=>":"\u21f0","||-n":"\u22ae","||-":"\u22a9","||=n":"\u22af","||=":"\u22ab","|||-":"\u22aa","||":"\u2016","fuzzy":"\u2016","|n":"\u2224","Com":"\u2102","Chi":"\u03a7","Cap":"\u22d2","Cup":"\u22d3","cul":"\u231c","cuL":"\u2308","currency":"\u00a4","curlyeqprec":"\u22de","curlyeqsucc":"\u22df","curlypreceq":"\u227c","curlyvee":"\u22ce","curlywedge":"\u22cf","curvearrowleft":"\u21b6","curvearrowright":"\u21b7","cur":"\u231d","cuR":"\u2309","cup":"\u222a","cu":"\u231c","cll":"\u231e","clL":"\u230a","clr":"\u231f","clR":"\u230b","clubsuit":"\u2663","cl":"\u231e","construction":"\ud83d\udea7","cong":"\u2245","con":"\u2b1d","compl":"\u1d9c","complement":"\u1d9c","complementprefix":"\u2201","Complement":"\u2201","comp":"\u2218","com":"\u2102","coloneq":"\u2254","colon":"\u20a1","copyright":"\u00a9","cdots":"\u22ef","cdot":"\u00b7","cib":"\u25cf","ciw":"\u25cb","ci..":"\u25cc","ci.":"\u25ce","ciO":"\u25ef","circeq":"\u2257","circlearrowleft":"\u21ba","circlearrowright":"\u21bb","circledR":"\u00ae","circledS":"\u24c8","circledast":"\u229b","circledcirc":"\u229a","circleddash":"\u229d","circ":"\u2218","ci":"\u25cf","centerdot":"\u00b7","cent":"\u00a2","cedi":"\u20b5","celsius":"\u2103","ce":"\u0229","checkmark":"\u2713","chi":"\u03c7","cruzeiro":"\u20a2","caution":"\u2621","cap":"\u2229","qed":"\u220e","quot":"\u29f8","bigsolidus":"\u29f8","/":"\u29f8","b+":"\u229e","b-":"\u229f","bx":"\u22a0","b.":"\u22a1","bn":"\u2115","bz":"\u2124","bq":"\u211a","brokenbar":"\u00a6","br":"\u211d","bc":"\u2102","bp":"\u2119","bb":"\ud835\udd39","bsum":"\u2140","b0":"\ud835\udfd8","b1":"\ud835\udfd9","b2":"\ud835\udfda","b3":"\ud835\udfdb","b4":"\ud835\udfdc","b5":"\ud835\udfdd","b6":"\ud835\udfde","b7":"\ud835\udfdf","b8":"\ud835\udfe0","b9":"\ud835\udfe1","sb0":"\ud835\udfec","sb1":"\ud835\udfed","sb2":"\ud835\udfee","sb3":"\ud835\udfef","sb4":"\ud835\udff0","sb5":"\ud835\udff1","sb6":"\ud835\udff2","sb7":"\ud835\udff3","sb8":"\ud835\udff4","sb9":"\ud835\udff5","bub":"\u2022","buw":"\u25e6","but":"\u2023","bumpeq":"\u224f","bu":"\u2022","biohazard":"\u2623","bihimp":"\u21d4","bigcap":"\u22c2","bigcirc":"\u25ef","bigcoprod":"\u2210","bigcup":"\u22c3","bigglb":"\u2a05","biginf":"\u2a05","bigjoin":"\u2a06","biglub":"\u2a06","bigmeet":"\u2a05","bigsqcap":"\u2a05","bigsqcup":"\u2a06","bigstar":"\u2605","bigsup":"\u2a06","bigtriangledown":"\u25bd","bigtriangleup":"\u25b3","bigvee":"\u22c1","bigwedge":"\u22c0","beta":"\u03b2","beth":"\u2136","between":"\u226c","because":"\u2235","backcong":"\u224c","backepsilon":"\u220d","backprime":"\u2035","backsimeq":"\u22cd","backsim":"\u223d","barwedge":"\u22bc","blacklozenge":"\u2726","blacksquare":"\u25aa","blacksmiley":"\u263b","blacktriangledown":"\u25be","blacktriangleleft":"\u25c2","blacktriangleright":"\u25b8","blacktriangle":"\u25b4","bot":"\u22a5","^bot":"\u15ee","bowtie":"\u22c8","boxminus":"\u229f","boxmid":"\u25eb","hcomp":"\u25eb","boxplus":"\u229e","boxtimes":"\u22a0","join":"\u2294","r-2":"\u21c9","r-3":"\u21f6","r-l-":"\u21c4","r--":"\u27f6","r-n":"\u219b","r-|":"\u21a6","r->":"\u21a3","r-o":"\u22b8","r-":"\u2192","r==":"\u21db","r=n":"\u21cf","r=":"\u21d2","r~":"\u219d","rr-":"\u21a0","reb":"\u25ac","rew":"\u25ad","real":"\u211d","registered":"\u00ae","re":"\u25ac","rbag":"\u27c6","rat":"\u211a","radioactive":"\u2622","rrbracket":"\u301b","rangle":"\u27e9","rq":"\u2019","rightarrowtail":"\u21a3","rightarrow":"\u2192","rightharpoondown":"\u21c1","rightharpoonup":"\u21c0","rightleftarrows":"\u21c4","rightleftharpoons":"\u21cc","rightrightarrows":"\u21c9","rightthreetimes":"\u22cc","risingdotseq":"\u2253","ruble":"\u20bd","rupee":"\u20a8","rho":"\u03c1","rhd":"\u25b7","rceil":"\u2309","rfloor":"\u230b","rtimes":"\u22ca","rdq":"\u201d","rdata":"\u300b","functor":"\u2964","fun":"\u03bb","f<<":"\u00ab","f>>":"\u00bb","f<":"\u2039","f>":"\u203a","h<":"\u2770","h>":"\u2771","finprod":"\u220f\u1da0","finsum":"\u2211\u1da0","frac12":"\u00bd","frac13":"\u2153","frac14":"\u00bc","frac15":"\u2155","frac16":"\u2159","frac18":"\u215b","frac1":"\u215f","frac23":"\u2154","frac25":"\u2156","frac34":"\u00be","frac35":"\u2157","frac38":"\u215c","frac45":"\u2158","frac56":"\u215a","frac58":"\u215d","frac78":"\u215e","frac":"\u00bc","frown":"\u2322","frqq":"\u00bb","frq":"\u203a","female":"\u2640","fei":"\u03e5","facsimile":"\u213b","fallingdotseq":"\u2252","flat":"\u266d","flqq":"\u00ab","flq":"\u2039","forall":"\u2200",")b":"\u27c6","[[":"\u27e6","]]":"\u27e7","{{":"\u2983","}}":"\u2984","((":"\u2e28","))":"\u2e29","([":"\u27ee","])":"\u27ef","Xi":"\u039e","Nat":"\u2115","Nu":"\u039d","Zeta":"\u0396","Rat":"\u211a","Real":"\u211d","Re":"\u211c","Rho":"\u03a1","Rightarrow":"\u21d2","Rrightarrow":"\u21db","Rsh":"\u21b1","Fei":"\u03e4","Frowny":"\u2639","Hori":"\u03e8","Heta":"\u0370","Khei":"\u03e6","Koppa":"\u03de","Kappa":"\u039a","^a":"\u1d43","^b":"\u1d47","^c":"\u1d9c","^d":"\u1d48","^e":"\u1d49","^f":"\u1da0","^g":"\u1d4d","^h":"\u02b0","^i":"\u2071","^j":"\u02b2","^k":"\u1d4f","^l":"\u02e1","^m":"\u1d50","^n":"\u207f","^o":"\u1d52","^p":"\u1d56","^r":"\u02b3","^s":"\u02e2","^t":"\u1d57","^u":"\u1d58","^v":"\u1d5b","^w":"\u02b7","^x":"\u02e3","^y":"\u02b8","^z":"\u1dbb","^A":"\u1d2c","^B":"\u1d2e","^C":"\ua7f2","^D":"\u1d30","^E":"\u1d31","^F":"\ua7f3","^G":"\u1d33","^H":"\u1d34","^I":"\u1d35","^J":"\u1d36","^K":"\u1d37","^L":"\u1d38","^M":"\u1d39","^N":"\u1d3a","^O":"\u1d3c","^P":"\u1d3e","^Q":"\ua7f4","^R":"\u1d3f","^S":"\ua7f1","^T":"\u1d40","^U":"\u1d41","^V":"\u2c7d","^W":"\u1d42","^0":"\u2070","^1":"\u00b9","^2":"\u00b2","^3":"\u00b3","^4":"\u2074","^5":"\u2075","^6":"\u2076","^7":"\u2077","^8":"\u2078","^9":"\u2079","^)":"\u207e","^(":"\u207d","^=":"\u207c","^+":"\u207a","^o_":"\u00ba","^-":"\u207b","^a_":"\u00aa","^uhook":"\uab5f","^ubar":"\u1db6","^upsilon":"\u1db7","^ltilde":"\uab5e","^ls":"\uab5d","^lhook":"\u1daa","^lretroflexhook":"\u1da9","^oe":"\ua7f9","^heng":"\uab5c","^hhook":"\u02b1","^hwithhook":"\u02b1","^Hstroke":"\ua7f8","^theta":"\u1dbf","^turnedv":"\u1dba","^turnedmleg":"\u1dad","^turnedm":"\u1d5a","^turnedh":"\u1da3","^turnedalpha":"\u1d9b","^turnedae":"\u1d46","^turneda":"\u1d44","^turnedi":"\u1d4e","^turnede":"\u1d4c","^turnedrhook":"\u02b5","^turnedrwithhook":"\u02b5","^turnedr":"\u02b4","^twithpalatalhook":"\u1db5","^otop":"\u1d54","^ezh":"\u1dbe","^esh":"\u1db4","^eth":"\u1d9e","^eng":"\u1d51","^zcurl":"\u1dbd","^zretroflexhook":"\u1dbc","^vhook":"\u1db9","^Ismall":"\u1da6","^Lsmall":"\u1dab","^Nsmall":"\u1db0","^Usmall":"\u1db8","^Istroke":"\u1da7","^Rinverted":"\u02b6","^ccurl":"\u1d9d","^chi":"\u1d61","^shook":"\u1db3","^gscript":"\u1da2","^schwa":"\u1d4a","^usideways":"\u1d59","^phi":"\u1db2","^obarred":"\u1db1","^beta":"\u1d5d","^obottom":"\u1d55","^nretroflexhook":"\u1daf","^nlefthook":"\u1dae","^mhook":"\u1dac","^jtail":"\u1da8","^iota":"\u1da5","^istroke":"\u1da4","^ereversedopen":"\u1d9f","^stop":"\u02e4","^varphi":"\u1d60","^vargamma":"\u1d5e","^gamma":"\u02e0","^ain":"\u1d5c","^alpha":"\u1d45","^oopen":"\u1d53","^eopen":"\u1d4b","^Ou":"\u1d3d","^Nreversed":"\u1d3b","^Ereversed":"\u1d32","^Bbarred":"\u1d2f","^Ae":"\u1d2d","^SM":"\u2120","^TEL":"\u2121","^TM":"\u2122","_a":"\u2090","_c":"\ud838\udc5e","_e":"\u2091","_h":"\u2095","_i":"\u1d62","_j":"\u2c7c","_k":"\u2096","_l":"\u2097","_m":"\u2098","_n":"\u2099","_o":"\u2092","_p":"\u209a","_r":"\u1d63","_s":"\u209b","_t":"\u209c","_u":"\u1d64","_v":"\u1d65","_w":"\u209d","_x":"\u2093","_y":"\u209e","_z":"\u209f","_0":"\u2080","_1":"\u2081","_2":"\u2082","_3":"\u2083","_4":"\u2084","_5":"\u2085","_6":"\u2086","_7":"\u2087","_8":"\u2088","_9":"\u2089","_)":"\u208e","_(":"\u208d","_=":"\u208c","_+":"\u208a","_-":"\u208b","!!":"\u203c","!?":"\u2049","San":"\u03fa","Sampi":"\u03e0","Sho":"\u03f7","Shima":"\u03ec","Shei":"\u03e2","Stigma":"\u03da","Sigma":"\u03a3","Subset":"\u22d0","Supset":"\u22d1","Smiley":"\u263a","Psi":"\u03a8","Phi":"\u03a6","Pi":"\u03a0","Pi0":"\u03a0\u2080","P0":"\u03a0\u2080","Pi_0":"\u03a0\u2080","P_0":"\u03a0\u2080","bfA":"\ud835\udc00","bfB":"\ud835\udc01","bfC":"\ud835\udc02","bfD":"\ud835\udc03","bfE":"\ud835\udc04","bfF":"\ud835\udc05","bfG":"\ud835\udc06","bfH":"\ud835\udc07","bfI":"\ud835\udc08","bfJ":"\ud835\udc09","bfK":"\ud835\udc0a","bfL":"\ud835\udc0b","bfM":"\ud835\udc0c","bfN":"\ud835\udc0d","bfO":"\ud835\udc0e","bfP":"\ud835\udc0f","bfQ":"\ud835\udc10","bfR":"\ud835\udc11","bfS":"\ud835\udc12","bfT":"\ud835\udc13","bfU":"\ud835\udc14","bfV":"\ud835\udc15","bfW":"\ud835\udc16","bfX":"\ud835\udc17","bfY":"\ud835\udc18","bfZ":"\ud835\udc19","bfa":"\ud835\udc1a","bfb":"\ud835\udc1b","bfc":"\ud835\udc1c","bfd":"\ud835\udc1d","bfe":"\ud835\udc1e","bff":"\ud835\udc1f","bfg":"\ud835\udc20","bfh":"\ud835\udc21","bfi":"\ud835\udc22","bfj":"\ud835\udc23","bfk":"\ud835\udc24","bfl":"\ud835\udc25","bfm":"\ud835\udc26","bfn":"\ud835\udc27","bfo":"\ud835\udc28","bfp":"\ud835\udc29","bfq":"\ud835\udc2a","bfr":"\ud835\udc2b","bfs":"\ud835\udc2c","bft":"\ud835\udc2d","bfu":"\ud835\udc2e","bfv":"\ud835\udc2f","bfw":"\ud835\udc30","bfx":"\ud835\udc31","bfy":"\ud835\udc32","bfz":"\ud835\udc33","MiA":"\ud835\udc34","MiB":"\ud835\udc35","MiC":"\ud835\udc36","MiD":"\ud835\udc37","MiE":"\ud835\udc38","MiF":"\ud835\udc39","MiG":"\ud835\udc3a","MiH":"\ud835\udc3b","MiI":"\ud835\udc3c","MiJ":"\ud835\udc3d","MiK":"\ud835\udc3e","MiL":"\ud835\udc3f","MiM":"\ud835\udc40","MiN":"\ud835\udc41","MiO":"\ud835\udc42","MiP":"\ud835\udc43","MiQ":"\ud835\udc44","MiR":"\ud835\udc45","MiS":"\ud835\udc46","MiT":"\ud835\udc47","MiU":"\ud835\udc48","MiV":"\ud835\udc49","MiW":"\ud835\udc4a","MiX":"\ud835\udc4b","MiY":"\ud835\udc4c","MiZ":"\ud835\udc4d","Mia":"\ud835\udc4e","Mib":"\ud835\udc4f","Mic":"\ud835\udc50","Mid":"\ud835\udc51","Mie":"\ud835\udc52","Mif":"\ud835\udc53","Mig":"\ud835\udc54","Mii":"\ud835\udc56","Mij":"\ud835\udc57","Mik":"\ud835\udc58","Mil":"\ud835\udc59","Mim":"\ud835\udc5a","Min":"\ud835\udc5b","Mio":"\ud835\udc5c","Mip":"\ud835\udc5d","Miq":"\ud835\udc5e","Mir":"\ud835\udc5f","Mis":"\ud835\udc60","Mit":"\ud835\udc61","Miu":"\ud835\udc62","Miv":"\ud835\udc63","Miw":"\ud835\udc64","Mix":"\ud835\udc65","Miy":"\ud835\udc66","Miz":"\ud835\udc67","MIA":"\ud835\udc68","MIB":"\ud835\udc69","MIC":"\ud835\udc6a","MID":"\ud835\udc6b","MIE":"\ud835\udc6c","MIF":"\ud835\udc6d","MIG":"\ud835\udc6e","MIH":"\ud835\udc6f","MII":"\ud835\udc70","MIJ":"\ud835\udc71","MIK":"\ud835\udc72","MIL":"\ud835\udc73","MIM":"\ud835\udc74","MIN":"\ud835\udc75","MIO":"\ud835\udc76","MIP":"\ud835\udc77","MIQ":"\ud835\udc78","MIR":"\ud835\udc79","MIS":"\ud835\udc7a","MIT":"\ud835\udc7b","MIU":"\ud835\udc7c","MIV":"\ud835\udc7d","MIW":"\ud835\udc7e","MIX":"\ud835\udc7f","MIY":"\ud835\udc80","MIZ":"\ud835\udc81","MIa":"\ud835\udc82","MIb":"\ud835\udc83","MIc":"\ud835\udc84","MId":"\ud835\udc85","MIe":"\ud835\udc86","MIf":"\ud835\udc87","MIg":"\ud835\udc88","MIh":"\ud835\udc89","MIi":"\ud835\udc8a","MIj":"\ud835\udc8b","MIk":"\ud835\udc8c","MIl":"\ud835\udc8d","MIm":"\ud835\udc8e","MIn":"\ud835\udc8f","MIo":"\ud835\udc90","MIp":"\ud835\udc91","MIq":"\ud835\udc92","MIr":"\ud835\udc93","MIs":"\ud835\udc94","MIt":"\ud835\udc95","MIu":"\ud835\udc96","MIv":"\ud835\udc97","MIw":"\ud835\udc98","MIx":"\ud835\udc99","MIy":"\ud835\udc9a","MIz":"\ud835\udc9b","McA":"\ud835\udc9c","McB":"\u212c","McC":"\ud835\udc9e","McD":"\ud835\udc9f","McE":"\u2130","McF":"\u2131","McG":"\ud835\udca2","McH":"\u210b","McI":"\u2110","McJ":"\ud835\udca5","McK":"\ud835\udca6","McL":"\u2112","McM":"\u2133","McN":"\ud835\udca9","McO":"\ud835\udcaa","McP":"\ud835\udcab","McQ":"\ud835\udcac","McR":"\u211b","McS":"\ud835\udcae","McT":"\ud835\udcaf","McU":"\ud835\udcb0","McV":"\ud835\udcb1","McW":"\ud835\udcb2","McX":"\ud835\udcb3","McY":"\ud835\udcb4","McZ":"\ud835\udcb5","Mca":"\ud835\udcb6","Mcb":"\ud835\udcb7","Mcc":"\ud835\udcb8","Mcd":"\ud835\udcb9","Mce":"\u212f","Mcf":"\ud835\udcbb","Mcg":"\u210a","Mch":"\ud835\udcbd","Mci":"\ud835\udcbe","Mcj":"\ud835\udcbf","Mck":"\ud835\udcc0","Mcl":"\ud835\udcc1","Mcm":"\ud835\udcc2","Mcn":"\ud835\udcc3","Mco":"\u2134","Mcp":"\ud835\udcc5","Mcq":"\ud835\udcc6","Mcr":"\ud835\udcc7","Mcs":"\ud835\udcc8","Mct":"\ud835\udcc9","Mcu":"\ud835\udcca","Mcv":"\ud835\udccb","Mcw":"\ud835\udccc","Mcx":"\ud835\udccd","Mcy":"\ud835\udcce","Mcz":"\ud835\udccf","MCA":"\ud835\udcd0","MCB":"\ud835\udcd1","MCC":"\ud835\udcd2","MCD":"\ud835\udcd3","MCE":"\ud835\udcd4","MCF":"\ud835\udcd5","MCG":"\ud835\udcd6","MCH":"\ud835\udcd7","MCI":"\ud835\udcd8","MCJ":"\ud835\udcd9","MCK":"\ud835\udcda","MCL":"\ud835\udcdb","MCM":"\ud835\udcdc","MCN":"\ud835\udcdd","MCO":"\ud835\udcde","MCP":"\ud835\udcdf","MCQ":"\ud835\udce0","MCR":"\ud835\udce1","MCS":"\ud835\udce2","MCT":"\ud835\udce3","MCU":"\ud835\udce4","MCV":"\ud835\udce5","MCW":"\ud835\udce6","MCX":"\ud835\udce7","MCY":"\ud835\udce8","MCZ":"\ud835\udce9","MCa":"\ud835\udcea","MCb":"\ud835\udceb","MCc":"\ud835\udcec","MCd":"\ud835\udced","MCe":"\ud835\udcee","MCf":"\ud835\udcef","MCg":"\ud835\udcf0","MCh":"\ud835\udcf1","MCi":"\ud835\udcf2","MCj":"\ud835\udcf3","MCk":"\ud835\udcf4","MCl":"\ud835\udcf5","MCm":"\ud835\udcf6","MCn":"\ud835\udcf7","MCo":"\ud835\udcf8","MCp":"\ud835\udcf9","MCq":"\ud835\udcfa","MCr":"\ud835\udcfb","MCs":"\ud835\udcfc","MCt":"\ud835\udcfd","MCu":"\ud835\udcfe","MCv":"\ud835\udcff","MCw":"\ud835\udd00","MCx":"\ud835\udd01","MCy":"\ud835\udd02","MCz":"\ud835\udd03","MfA":"\ud835\udd04","MfB":"\ud835\udd05","MfC":"\u212d","MfD":"\ud835\udd07","MfE":"\ud835\udd08","MfF":"\ud835\udd09","MfG":"\ud835\udd0a","MfH":"\u210c","MfI":"\u2111","MfJ":"\ud835\udd0d","MfK":"\ud835\udd0e","MfL":"\ud835\udd0f","MfM":"\ud835\udd10","MfN":"\ud835\udd11","MfO":"\ud835\udd12","MfP":"\ud835\udd13","MfQ":"\ud835\udd14","MfR":"\u211c","MfS":"\ud835\udd16","MfT":"\ud835\udd17","MfU":"\ud835\udd18","MfV":"\ud835\udd19","MfW":"\ud835\udd1a","MfX":"\ud835\udd1b","MfY":"\ud835\udd1c","MfZ":"\u2128","Mfa":"\ud835\udd1e","Mfb":"\ud835\udd1f","Mfc":"\ud835\udd20","Mfd":"\ud835\udd21","Mfe":"\ud835\udd22","Mff":"\ud835\udd23","Mfg":"\ud835\udd24","Mfh":"\ud835\udd25","Mfi":"\ud835\udd26","Mfj":"\ud835\udd27","Mfk":"\ud835\udd28","Mfl":"\ud835\udd29","Mfm":"\ud835\udd2a","Mfn":"\ud835\udd2b","Mfo":"\ud835\udd2c","Mfp":"\ud835\udd2d","Mfq":"\ud835\udd2e","Mfr":"\ud835\udd2f","Mfs":"\ud835\udd30","Mft":"\ud835\udd31","Mfu":"\ud835\udd32","Mfv":"\ud835\udd33","Mfw":"\ud835\udd34","Mfx":"\ud835\udd35","Mfy":"\ud835\udd36","Mfz":"\ud835\udd37","yen":"\u00a5","varrho":"\u03f1","varkappa":"\u03f0","varkai":"\u03d7","varnothing":"\u2205","varpi":"\u03d6","varphi":"\u03d5","varprime":"\u2032","varpropto":"\u221d","vartheta":"\u03d1","vartriangleleft":"\u22b2","vartriangleright":"\u22b3","varbeta":"\u03d0","varsigma":"\u03c2","veebar":"\u22bb","vee":"\u2228","ve":"\u011b","vE":"\u011a","vdash":"\u22a2","vdots":"\u22ee","vd":"\u010f","vDash":"\u22a8","vD":"\u010e","vc":"\u010d","vC":"\u010c","koppa":"\u03df","kip":"\u20ad","ki":"\u012f","kI":"\u012e","kelvin":"\u212a","kappa":"\u03ba","khei":"\u03e7","warning":"\u26a0","won":"\u20a9","wedge":"\u2227","wp":"\u2118","wr":"\u2240","Dei":"\u03ee","Delta":"\u0394","Digamma":"\u03dc","Diamond":"\u25c7","Downarrow":"\u21d3","DH":"\u00d0","zeta":"\u03b6","Eta":"\u0397","Epsilon":"\u0395","Beta":"\u0392","Box":"\u25a1","Bumpeq":"\u224e","bbA":"\ud835\udd38","bbB":"\ud835\udd39","bbC":"\u2102","bbD":"\ud835\udd3b","bbE":"\ud835\udd3c","bbF":"\ud835\udd3d","bbG":"\ud835\udd3e","bbH":"\u210d","bbI":"\ud835\udd40","bbJ":"\ud835\udd41","bbK":"\ud835\udd42","bbL":"\ud835\udd43","bbM":"\ud835\udd44","bbN":"\u2115","bbO":"\ud835\udd46","bbP":"\u2119","bbQ":"\u211a","bbR":"\u211d","bbS":"\ud835\udd4a","bbT":"\ud835\udd4b","bbU":"\ud835\udd4c","bbV":"\ud835\udd4d","bbW":"\ud835\udd4e","bbX":"\ud835\udd4f","bbY":"\ud835\udd50","bbZ":"\u2124","bba":"\ud835\udd52","bbb":"\ud835\udd53","bbc":"\ud835\udd54","bbd":"\ud835\udd55","bbe":"\ud835\udd56","bbf":"\ud835\udd57","bbg":"\ud835\udd58","bbh":"\ud835\udd59","bbi":"\ud835\udd5a","bbj":"\ud835\udd5b","bbk":"\ud835\udd5c","bbl":"\ud835\udd5d","bbm":"\ud835\udd5e","bbn":"\ud835\udd5f","bbo":"\ud835\udd60","bbp":"\ud835\udd61","bbq":"\ud835\udd62","bbr":"\ud835\udd63","bbs":"\ud835\udd64","bbt":"\ud835\udd65","bbu":"\ud835\udd66","bbv":"\ud835\udd67","bbw":"\ud835\udd68","bbx":"\ud835\udd69","bby":"\ud835\udd6a","bbz":"\ud835\udd6b","Rge0":"\u211d\u22650","R>=0":"\u211d\u22650","nnreal":"\u211d\u22650","ennreal":"\u211d\u22650\u221e","enat":"\u2115\u221e","Zsqrt":"\u2124\u221a","zsqrtd":"\u2124\u221a","liel":"\u2045","bracketl":"\u2045","lier":"\u2046","[-":"\u2045","-]":"\u2046","lsimplex":"\u298b","rsimplex":"\u298c","bracketr":"\u2046","nhds":"\ud835\udcdd","nbhds":"\ud835\udcdd","X":"\u2a2f","vectorproduct":"\u2a2f","crossproduct":"\u2a2f","xs":"\u00d7\u02e2","coprod":"\u2a3f","sigmaobj":"\u2210","xf":"\u00d7\u1da0","exf":"\u2203\u1da0","Yot":"\u037f","goal":"\u22a2","Vdash":"\u22a9","Vert":"\u2016","Vvdash":"\u22aa","tiny":"\u29fe","miny":"\u29ff","heq":"\u224d","r!":"\u00a1"},"unicodeToLatex":{"!":"\\mathexclam","#":"\\mathoctothorpe","$":"\\mathdollar","%":"\\mathpercent","&":"\\mathampersand","(":"\\lparen",")":"\\rparen","+":"\\mathplus",",":"\\mathcomma",".":"\\mathperiod","/":"\\mathslash",":":"\\mathcolon",";":"\\mathsemicolon","<":"\\less","=":"\\equal",">":"\\greater","?":"\\mathquestion","@":"\\mathatsign","[":"\\lbrack","\\":"\\backslash","]":"\\rbrack","{":"\\lbrace","|":"\\vert","}":"\\rbrace","\u00a3":"\\mathsterling","\u00a5":"\\mathyen","\u00a7":"\\mathsection","\u00ac":"\\neg","\u00b1":"\\pm","\u00b6":"\\mathparagraph","\u00b7":"\\cdotp","\u00d7":"\\times","\u00f0":"\\matheth","\u00f7":"\\div","\u01b5":"\\Zbar","\u0300":"\\grave","\u0301":"\\acute","\u0302":"\\hat","\u0303":"\\tilde","\u0304":"\\bar","\u0305":"\\overbar","\u0306":"\\breve","\u0307":"\\dot","\u0308":"\\ddot","\u0309":"\\ovhook","\u030a":"\\ocirc","\u030c":"\\check","\u0310":"\\candra","\u0312":"\\oturnedcomma","\u0315":"\\ocommatopright","\u031a":"\\droang","\u0330":"\\wideutilde","\u0332":"\\mathunderbar","\u0338":"\\notaccent","\u034d":"\\underleftrightarrow","\u0391":"\\mupAlpha","\u0392":"\\mupBeta","\u0393":"\\mupGamma","\u0394":"\\mupDelta","\u0395":"\\mupEpsilon","\u0396":"\\mupZeta","\u0397":"\\mupEta","\u0398":"\\mupTheta","\u0399":"\\mupIota","\u039a":"\\mupKappa","\u039b":"\\mupLambda","\u039c":"\\mupMu","\u039d":"\\mupNu","\u039e":"\\mupXi","\u039f":"\\mupOmicron","\u03a0":"\\mupPi","\u03a1":"\\mupRho","\u03a3":"\\mupSigma","\u03a4":"\\mupTau","\u03a5":"\\mupUpsilon","\u03a6":"\\mupPhi","\u03a7":"\\mupChi","\u03a8":"\\mupPsi","\u03a9":"\\mupOmega","\u03b1":"\\mupalpha","\u03b2":"\\mupbeta","\u03b3":"\\mupgamma","\u03b4":"\\mupdelta","\u03b5":"\\mupvarepsilon","\u03b6":"\\mupzeta","\u03b7":"\\mupeta","\u03b8":"\\muptheta","\u03b9":"\\mupiota","\u03ba":"\\mupkappa","\u03bb":"\\muplambda","\u03bc":"\\mupmu","\u03bd":"\\mupnu","\u03be":"\\mupxi","\u03bf":"\\mupomicron","\u03c0":"\\muppi","\u03c1":"\\muprho","\u03c2":"\\mupvarsigma","\u03c3":"\\mupsigma","\u03c4":"\\muptau","\u03c5":"\\mupupsilon","\u03c6":"\\mupvarphi","\u03c7":"\\mupchi","\u03c8":"\\muppsi","\u03c9":"\\mupomega","\u03d1":"\\mupvartheta","\u03d5":"\\mupphi","\u03d6":"\\mupvarpi","\u03dc":"\\upDigamma","\u03dd":"\\updigamma","\u03f0":"\\mupvarkappa","\u03f1":"\\mupvarrho","\u03f4":"\\mupvarTheta","\u03f5":"\\mupepsilon","\u03f6":"\\upbackepsilon","\u2010":"\\mathhyphen","\u2015":"\\horizbar","\u2016":"\\Vert","\u2017":"\\twolowline","\u2020":"\\dagger","\u2021":"\\ddagger","\u2022":"\\smblkcircle","\u2025":"\\enleadertwodots","\u2026":"\\unicodeellipsis","\u2032":"\\prime","\u2033":"\\dprime","\u2034":"\\trprime","\u2035":"\\backprime","\u2036":"\\backdprime","\u2037":"\\backtrprime","\u2038":"\\caretinsert","\u203c":"\\Exclam","\u2040":"\\tieconcat","\u2043":"\\hyphenbullet","\u2044":"\\fracslash","\u2047":"\\Question","\u2050":"\\closure","\u2057":"\\qprime","\u20ac":"\\euro","\u20d0":"\\leftharpoonaccent","\u20d1":"\\rightharpoonaccent","\u20d2":"\\vertoverlay","\u20d6":"\\overleftarrow","\u20d7":"\\overrightarrow","\u20db":"\\dddot","\u20dc":"\\ddddot","\u20dd":"\\enclosecircle","\u20de":"\\enclosesquare","\u20df":"\\enclosediamond","\u20e1":"\\overleftrightarrow","\u20e4":"\\enclosetriangle","\u20e7":"\\annuity","\u20e8":"\\threeunderdot","\u20e9":"\\widebridgeabove","\u20ec":"\\underrightharpoondown","\u20ed":"\\underleftharpoondown","\u20ee":"\\underleftarrow","\u20ef":"\\underrightarrow","\u20f0":"\\asteraccent","\u2102":"\\BbbC","\u2107":"\\Eulerconst","\u210a":"\\mscrg","\u210b":"\\mscrH","\u210c":"\\mfrakH","\u210d":"\\BbbH","\u210e":"\\Planckconst","\u210f":"\\hslash","\u2110":"\\mscrI","\u2111":"\\Im","\u2112":"\\mscrL","\u2113":"\\ell","\u2115":"\\BbbN","\u2118":"\\wp","\u2119":"\\BbbP","\u211a":"\\BbbQ","\u211b":"\\mscrR","\u211c":"\\Re","\u211d":"\\BbbR","\u2124":"\\BbbZ","\u2127":"\\mho","\u2128":"\\mfrakZ","\u2129":"\\turnediota","\u212b":"\\Angstrom","\u212c":"\\mscrB","\u212d":"\\mfrakC","\u212f":"\\mscre","\u2130":"\\mscrE","\u2131":"\\mscrF","\u2132":"\\Finv","\u2133":"\\mscrM","\u2134":"\\mscro","\u2135":"\\aleph","\u2136":"\\beth","\u2137":"\\gimel","\u2138":"\\daleth","\u213c":"\\Bbbpi","\u213d":"\\Bbbgamma","\u213e":"\\BbbGamma","\u213f":"\\BbbPi","\u2140":"\\Bbbsum","\u2141":"\\Game","\u2142":"\\sansLturned","\u2143":"\\sansLmirrored","\u2144":"\\Yup","\u2145":"\\mitBbbD","\u2146":"\\mitBbbd","\u2147":"\\mitBbbe","\u2148":"\\mitBbbi","\u2149":"\\mitBbbj","\u214a":"\\PropertyLine","\u214b":"\\upand","\u2190":"\\leftarrow","\u2191":"\\uparrow","\u2192":"\\rightarrow","\u2193":"\\downarrow","\u2194":"\\leftrightarrow","\u2195":"\\updownarrow","\u2196":"\\nwarrow","\u2197":"\\nearrow","\u2198":"\\searrow","\u2199":"\\swarrow","\u219a":"\\nleftarrow","\u219b":"\\nrightarrow","\u219c":"\\leftwavearrow","\u219d":"\\rightwavearrow","\u219e":"\\twoheadleftarrow","\u219f":"\\twoheaduparrow","\u21a0":"\\twoheadrightarrow","\u21a1":"\\twoheaddownarrow","\u21a2":"\\leftarrowtail","\u21a3":"\\rightarrowtail","\u21a4":"\\mapsfrom","\u21a5":"\\mapsup","\u21a6":"\\mapsto","\u21a7":"\\mapsdown","\u21a8":"\\updownarrowbar","\u21a9":"\\hookleftarrow","\u21aa":"\\hookrightarrow","\u21ab":"\\looparrowleft","\u21ac":"\\looparrowright","\u21ad":"\\leftrightsquigarrow","\u21ae":"\\nleftrightarrow","\u21af":"\\downzigzagarrow","\u21b0":"\\Lsh","\u21b1":"\\Rsh","\u21b2":"\\Ldsh","\u21b3":"\\Rdsh","\u21b4":"\\linefeed","\u21b5":"\\carriagereturn","\u21b6":"\\curvearrowleft","\u21b7":"\\curvearrowright","\u21b8":"\\barovernorthwestarrow","\u21b9":"\\barleftarrowrightarrowbar","\u21ba":"\\acwopencirclearrow","\u21bb":"\\cwopencirclearrow","\u21bc":"\\leftharpoonup","\u21bd":"\\leftharpoondown","\u21be":"\\upharpoonright","\u21bf":"\\upharpoonleft","\u21c0":"\\rightharpoonup","\u21c1":"\\rightharpoondown","\u21c2":"\\downharpoonright","\u21c3":"\\downharpoonleft","\u21c4":"\\rightleftarrows","\u21c5":"\\updownarrows","\u21c6":"\\leftrightarrows","\u21c7":"\\leftleftarrows","\u21c8":"\\upuparrows","\u21c9":"\\rightrightarrows","\u21ca":"\\downdownarrows","\u21cb":"\\leftrightharpoons","\u21cc":"\\rightleftharpoons","\u21cd":"\\nLeftarrow","\u21ce":"\\nLeftrightarrow","\u21cf":"\\nRightarrow","\u21d0":"\\Leftarrow","\u21d1":"\\Uparrow","\u21d2":"\\Rightarrow","\u21d3":"\\Downarrow","\u21d4":"\\Leftrightarrow","\u21d5":"\\Updownarrow","\u21d6":"\\Nwarrow","\u21d7":"\\Nearrow","\u21d8":"\\Searrow","\u21d9":"\\Swarrow","\u21da":"\\Lleftarrow","\u21db":"\\Rrightarrow","\u21dc":"\\leftsquigarrow","\u21dd":"\\rightsquigarrow","\u21de":"\\nHuparrow","\u21df":"\\nHdownarrow","\u21e0":"\\leftdasharrow","\u21e1":"\\updasharrow","\u21e2":"\\rightdasharrow","\u21e3":"\\downdasharrow","\u21e4":"\\barleftarrow","\u21e5":"\\rightarrowbar","\u21e6":"\\leftwhitearrow","\u21e7":"\\upwhitearrow","\u21e8":"\\rightwhitearrow","\u21e9":"\\downwhitearrow","\u21ea":"\\whitearrowupfrombar","\u21f4":"\\circleonrightarrow","\u21f5":"\\downuparrows","\u21f6":"\\rightthreearrows","\u21f7":"\\nvleftarrow","\u21f8":"\\nvrightarrow","\u21f9":"\\nvleftrightarrow","\u21fa":"\\nVleftarrow","\u21fb":"\\nVrightarrow","\u21fc":"\\nVleftrightarrow","\u21fd":"\\leftarrowtriangle","\u21fe":"\\rightarrowtriangle","\u21ff":"\\leftrightarrowtriangle","\u2200":"\\forall","\u2201":"\\complement","\u2202":"\\partial","\u2203":"\\exists","\u2204":"\\nexists","\u2205":"\\varnothing","\u2206":"\\increment","\u2207":"\\nabla","\u2208":"\\in","\u2209":"\\notin","\u220a":"\\smallin","\u220b":"\\ni","\u220c":"\\nni","\u220d":"\\smallni","\u220e":"\\QED","\u220f":"\\prod","\u2210":"\\coprod","\u2211":"\\sum","\u2212":"\\minus","\u2213":"\\mp","\u2214":"\\dotplus","\u2215":"\\divslash","\u2216":"\\setminus","\u2217":"\\ast","\u2218":"\\vysmwhtcircle","\u2219":"\\vysmblkcircle","\u221a":"\\sqrt","\u221b":"\\cuberoot","\u221c":"\\fourthroot","\u221d":"\\propto","\u221e":"\\infty","\u221f":"\\rightangle","\u2220":"\\angle","\u2221":"\\measuredangle","\u2222":"\\sphericalangle","\u2223":"\\mid","\u2224":"\\nmid","\u2225":"\\parallel","\u2226":"\\nparallel","\u2227":"\\wedge","\u2228":"\\vee","\u2229":"\\cap","\u222a":"\\cup","\u222b":"\\int","\u222c":"\\iint","\u222d":"\\iiint","\u222e":"\\oint","\u222f":"\\oiint","\u2230":"\\oiiint","\u2231":"\\intclockwise","\u2232":"\\varointclockwise","\u2233":"\\ointctrclockwise","\u2234":"\\therefore","\u2235":"\\because","\u2236":"\\mathratio","\u2237":"\\Colon","\u2238":"\\dotminus","\u2239":"\\dashcolon","\u223a":"\\dotsminusdots","\u223b":"\\kernelcontraction","\u223c":"\\sim","\u223d":"\\backsim","\u223e":"\\invlazys","\u223f":"\\sinewave","\u2240":"\\wr","\u2241":"\\nsim","\u2242":"\\eqsim","\u2243":"\\simeq","\u2244":"\\nsime","\u2245":"\\cong","\u2246":"\\simneqq","\u2247":"\\ncong","\u2248":"\\approx","\u2249":"\\napprox","\u224a":"\\approxeq","\u224b":"\\approxident","\u224c":"\\backcong","\u224d":"\\asymp","\u224e":"\\Bumpeq","\u224f":"\\bumpeq","\u2250":"\\doteq","\u2251":"\\Doteq","\u2252":"\\fallingdotseq","\u2253":"\\risingdotseq","\u2254":"\\coloneq","\u2255":"\\eqcolon","\u2256":"\\eqcirc","\u2257":"\\circeq","\u2258":"\\arceq","\u2259":"\\wedgeq","\u225a":"\\veeeq","\u225b":"\\stareq","\u225c":"\\triangleq","\u225d":"\\eqdef","\u225e":"\\measeq","\u225f":"\\questeq","\u2260":"\\ne","\u2261":"\\equiv","\u2262":"\\nequiv","\u2263":"\\Equiv","\u2264":"\\leq","\u2265":"\\geq","\u2266":"\\leqq","\u2267":"\\geqq","\u2268":"\\lneqq","\u2269":"\\gneqq","\u226a":"\\ll","\u226b":"\\gg","\u226c":"\\between","\u226d":"\\nasymp","\u226e":"\\nless","\u226f":"\\ngtr","\u2270":"\\nleq","\u2271":"\\ngeq","\u2272":"\\lesssim","\u2273":"\\gtrsim","\u2274":"\\nlesssim","\u2275":"\\ngtrsim","\u2276":"\\lessgtr","\u2277":"\\gtrless","\u2278":"\\nlessgtr","\u2279":"\\ngtrless","\u227a":"\\prec","\u227b":"\\succ","\u227c":"\\preccurlyeq","\u227d":"\\succcurlyeq","\u227e":"\\precsim","\u227f":"\\succsim","\u2280":"\\nprec","\u2281":"\\nsucc","\u2282":"\\subset","\u2283":"\\supset","\u2284":"\\nsubset","\u2285":"\\nsupset","\u2286":"\\subseteq","\u2287":"\\supseteq","\u2288":"\\nsubseteq","\u2289":"\\nsupseteq","\u228a":"\\subsetneq","\u228b":"\\supsetneq","\u228c":"\\cupleftarrow","\u228d":"\\cupdot","\u228e":"\\uplus","\u228f":"\\sqsubset","\u2290":"\\sqsupset","\u2291":"\\sqsubseteq","\u2292":"\\sqsupseteq","\u2293":"\\sqcap","\u2294":"\\sqcup","\u2295":"\\oplus","\u2296":"\\ominus","\u2297":"\\otimes","\u2298":"\\oslash","\u2299":"\\odot","\u229a":"\\circledcirc","\u229b":"\\circledast","\u229c":"\\circledequal","\u229d":"\\circleddash","\u229e":"\\boxplus","\u229f":"\\boxminus","\u22a0":"\\boxtimes","\u22a1":"\\boxdot","\u22a2":"\\vdash","\u22a3":"\\dashv","\u22a4":"\\top","\u22a5":"\\bot","\u22a6":"\\assert","\u22a7":"\\models","\u22a8":"\\vDash","\u22a9":"\\Vdash","\u22aa":"\\Vvdash","\u22ab":"\\VDash","\u22ac":"\\nvdash","\u22ad":"\\nvDash","\u22ae":"\\nVdash","\u22af":"\\nVDash","\u22b0":"\\prurel","\u22b1":"\\scurel","\u22b2":"\\vartriangleleft","\u22b3":"\\vartriangleright","\u22b4":"\\trianglelefteq","\u22b5":"\\trianglerighteq","\u22b6":"\\origof","\u22b7":"\\imageof","\u22b8":"\\multimap","\u22b9":"\\hermitmatrix","\u22ba":"\\intercal","\u22bb":"\\veebar","\u22bc":"\\barwedge","\u22bd":"\\barvee","\u22be":"\\measuredrightangle","\u22bf":"\\varlrtriangle","\u22c0":"\\bigwedge","\u22c1":"\\bigvee","\u22c2":"\\bigcap","\u22c3":"\\bigcup","\u22c4":"\\smwhtdiamond","\u22c5":"\\cdot","\u22c6":"\\star","\u22c7":"\\divideontimes","\u22c8":"\\bowtie","\u22c9":"\\ltimes","\u22ca":"\\rtimes","\u22cb":"\\leftthreetimes","\u22cc":"\\rightthreetimes","\u22cd":"\\backsimeq","\u22ce":"\\curlyvee","\u22cf":"\\curlywedge","\u22d0":"\\Subset","\u22d1":"\\Supset","\u22d2":"\\Cap","\u22d3":"\\Cup","\u22d4":"\\pitchfork","\u22d5":"\\equalparallel","\u22d6":"\\lessdot","\u22d7":"\\gtrdot","\u22d8":"\\lll","\u22d9":"\\ggg","\u22da":"\\lesseqgtr","\u22db":"\\gtreqless","\u22dc":"\\eqless","\u22dd":"\\eqgtr","\u22de":"\\curlyeqprec","\u22df":"\\curlyeqsucc","\u22e0":"\\npreccurlyeq","\u22e1":"\\nsucccurlyeq","\u22e2":"\\nsqsubseteq","\u22e3":"\\nsqsupseteq","\u22e4":"\\sqsubsetneq","\u22e5":"\\sqsupsetneq","\u22e6":"\\lnsim","\u22e7":"\\gnsim","\u22e8":"\\precnsim","\u22e9":"\\succnsim","\u22ea":"\\nvartriangleleft","\u22eb":"\\nvartriangleright","\u22ec":"\\ntrianglelefteq","\u22ed":"\\ntrianglerighteq","\u22ee":"\\vdots","\u22ef":"\\unicodecdots","\u22f0":"\\adots","\u22f1":"\\ddots","\u22f2":"\\disin","\u22f3":"\\varisins","\u22f4":"\\isins","\u22f5":"\\isindot","\u22f6":"\\varisinobar","\u22f7":"\\isinobar","\u22f8":"\\isinvb","\u22f9":"\\isinE","\u22fa":"\\nisd","\u22fb":"\\varnis","\u22fc":"\\nis","\u22fd":"\\varniobar","\u22fe":"\\niobar","\u22ff":"\\bagmember","\u2300":"\\diameter","\u2302":"\\house","\u2305":"\\varbarwedge","\u2306":"\\vardoublebarwedge","\u2308":"\\lceil","\u2309":"\\rceil","\u230a":"\\lfloor","\u230b":"\\rfloor","\u2310":"\\invnot","\u2311":"\\sqlozenge","\u2312":"\\profline","\u2313":"\\profsurf","\u2317":"\\viewdata","\u2319":"\\turnednot","\u231c":"\\ulcorner","\u231d":"\\urcorner","\u231e":"\\llcorner","\u231f":"\\lrcorner","\u2320":"\\inttop","\u2321":"\\intbottom","\u2322":"\\frown","\u2323":"\\smile","\u232c":"\\varhexagonlrbonds","\u2332":"\\conictaper","\u2336":"\\topbot","\u233d":"\\obar","\u233f":"\\APLnotslash","\u2340":"\\APLnotbackslash","\u2353":"\\APLboxupcaret","\u2370":"\\APLboxquestion","\u237c":"\\rangledownzigzagarrow","\u2394":"\\hexagon","\u239b":"\\lparenuend","\u239c":"\\lparenextender","\u239d":"\\lparenlend","\u239e":"\\rparenuend","\u239f":"\\rparenextender","\u23a0":"\\rparenlend","\u23a1":"\\lbrackuend","\u23a2":"\\lbrackextender","\u23a3":"\\lbracklend","\u23a4":"\\rbrackuend","\u23a5":"\\rbrackextender","\u23a6":"\\rbracklend","\u23a7":"\\lbraceuend","\u23a8":"\\lbracemid","\u23a9":"\\lbracelend","\u23aa":"\\vbraceextender","\u23ab":"\\rbraceuend","\u23ac":"\\rbracemid","\u23ad":"\\rbracelend","\u23ae":"\\intextender","\u23af":"\\harrowextender","\u23b0":"\\lmoustache","\u23b1":"\\rmoustache","\u23b2":"\\sumtop","\u23b3":"\\sumbottom","\u23b4":"\\overbracket","\u23b5":"\\underbracket","\u23b6":"\\bbrktbrk","\u23b7":"\\sqrtbottom","\u23b8":"\\lvboxline","\u23b9":"\\rvboxline","\u23ce":"\\varcarriagereturn","\u23dc":"\\overparen","\u23dd":"\\underparen","\u23de":"\\overbrace","\u23df":"\\underbrace","\u23e0":"\\obrbrak","\u23e1":"\\ubrbrak","\u23e2":"\\trapezium","\u23e3":"\\benzenr","\u23e4":"\\strns","\u23e5":"\\fltns","\u23e6":"\\accurrent","\u23e7":"\\elinters","\u2422":"\\blanksymbol","\u2423":"\\mathvisiblespace","\u2506":"\\bdtriplevdash","\u2580":"\\blockuphalf","\u2584":"\\blocklowhalf","\u2588":"\\blockfull","\u258c":"\\blocklefthalf","\u2590":"\\blockrighthalf","\u2591":"\\blockqtrshaded","\u2592":"\\blockhalfshaded","\u2593":"\\blockthreeqtrshaded","\u25a0":"\\mdlgblksquare","\u25a1":"\\mdlgwhtsquare","\u25a2":"\\squoval","\u25a3":"\\blackinwhitesquare","\u25a4":"\\squarehfill","\u25a5":"\\squarevfill","\u25a6":"\\squarehvfill","\u25a7":"\\squarenwsefill","\u25a8":"\\squareneswfill","\u25a9":"\\squarecrossfill","\u25aa":"\\smblksquare","\u25ab":"\\smwhtsquare","\u25ac":"\\hrectangleblack","\u25ad":"\\hrectangle","\u25ae":"\\vrectangleblack","\u25af":"\\vrectangle","\u25b0":"\\parallelogramblack","\u25b1":"\\parallelogram","\u25b2":"\\bigblacktriangleup","\u25b3":"\\bigtriangleup","\u25b4":"\\blacktriangle","\u25b5":"\\vartriangle","\u25b6":"\\blacktriangleright","\u25b7":"\\triangleright","\u25b8":"\\smallblacktriangleright","\u25b9":"\\smalltriangleright","\u25ba":"\\blackpointerright","\u25bb":"\\whitepointerright","\u25bc":"\\bigblacktriangledown","\u25bd":"\\bigtriangledown","\u25be":"\\blacktriangledown","\u25bf":"\\triangledown","\u25c0":"\\blacktriangleleft","\u25c1":"\\triangleleft","\u25c2":"\\smallblacktriangleleft","\u25c3":"\\smalltriangleleft","\u25c4":"\\blackpointerleft","\u25c5":"\\whitepointerleft","\u25c6":"\\mdlgblkdiamond","\u25c7":"\\mdlgwhtdiamond","\u25c8":"\\blackinwhitediamond","\u25c9":"\\fisheye","\u25ca":"\\mdlgwhtlozenge","\u25cb":"\\mdlgwhtcircle","\u25cc":"\\dottedcircle","\u25cd":"\\circlevertfill","\u25ce":"\\bullseye","\u25cf":"\\mdlgblkcircle","\u25d0":"\\circlelefthalfblack","\u25d1":"\\circlerighthalfblack","\u25d2":"\\circlebottomhalfblack","\u25d3":"\\circletophalfblack","\u25d4":"\\circleurquadblack","\u25d5":"\\blackcircleulquadwhite","\u25d6":"\\blacklefthalfcircle","\u25d7":"\\blackrighthalfcircle","\u25d8":"\\inversebullet","\u25d9":"\\inversewhitecircle","\u25da":"\\invwhiteupperhalfcircle","\u25db":"\\invwhitelowerhalfcircle","\u25dc":"\\ularc","\u25dd":"\\urarc","\u25de":"\\lrarc","\u25df":"\\llarc","\u25e0":"\\topsemicircle","\u25e1":"\\botsemicircle","\u25e2":"\\lrblacktriangle","\u25e3":"\\llblacktriangle","\u25e4":"\\ulblacktriangle","\u25e5":"\\urblacktriangle","\u25e6":"\\smwhtcircle","\u25e7":"\\squareleftblack","\u25e8":"\\squarerightblack","\u25e9":"\\squareulblack","\u25ea":"\\squarelrblack","\u25eb":"\\boxbar","\u25ec":"\\trianglecdot","\u25ed":"\\triangleleftblack","\u25ee":"\\trianglerightblack","\u25ef":"\\lgwhtcircle","\u25f0":"\\squareulquad","\u25f1":"\\squarellquad","\u25f2":"\\squarelrquad","\u25f3":"\\squareurquad","\u25f4":"\\circleulquad","\u25f5":"\\circlellquad","\u25f6":"\\circlelrquad","\u25f7":"\\circleurquad","\u25f8":"\\ultriangle","\u25f9":"\\urtriangle","\u25fa":"\\lltriangle","\u25fb":"\\mdwhtsquare","\u25fc":"\\mdblksquare","\u25fd":"\\mdsmwhtsquare","\u25fe":"\\mdsmblksquare","\u25ff":"\\lrtriangle","\u2605":"\\bigstar","\u2606":"\\bigwhitestar","\u2609":"\\astrosun","\u2621":"\\danger","\u263b":"\\blacksmiley","\u263c":"\\sun","\u263d":"\\rightmoon","\u263e":"\\leftmoon","\u2640":"\\female","\u2642":"\\male","\u2660":"\\spadesuit","\u2661":"\\heartsuit","\u2662":"\\diamondsuit","\u2663":"\\clubsuit","\u2664":"\\varspadesuit","\u2665":"\\varheartsuit","\u2666":"\\vardiamondsuit","\u2667":"\\varclubsuit","\u2669":"\\quarternote","\u266a":"\\eighthnote","\u266b":"\\twonotes","\u266d":"\\flat","\u266e":"\\natural","\u266f":"\\sharp","\u267e":"\\acidfree","\u2680":"\\dicei","\u2681":"\\diceii","\u2682":"\\diceiii","\u2683":"\\diceiv","\u2684":"\\dicev","\u2685":"\\dicevi","\u2686":"\\circledrightdot","\u2687":"\\circledtwodots","\u2688":"\\blackcircledrightdot","\u2689":"\\blackcircledtwodots","\u26a5":"\\Hermaphrodite","\u26aa":"\\mdwhtcircle","\u26ab":"\\mdblkcircle","\u26ac":"\\mdsmwhtcircle","\u26b2":"\\neuter","\u2713":"\\checkmark","\u2720":"\\maltese","\u272a":"\\circledstar","\u2736":"\\varstar","\u273d":"\\dingasterisk","\u2772":"\\lbrbrak","\u2773":"\\rbrbrak","\u279b":"\\draftingarrow","\u27c0":"\\threedangle","\u27c1":"\\whiteinwhitetriangle","\u27c2":"\\perp","\u27c3":"\\subsetcirc","\u27c4":"\\supsetcirc","\u27c5":"\\lbag","\u27c6":"\\rbag","\u27c7":"\\veedot","\u27c8":"\\bsolhsub","\u27c9":"\\suphsol","\u27cb":"\\diagup","\u27cc":"\\longdivision","\u27cd":"\\diagdown","\u27d0":"\\diamondcdot","\u27d1":"\\wedgedot","\u27d2":"\\upin","\u27d3":"\\pullback","\u27d4":"\\pushout","\u27d5":"\\leftouterjoin","\u27d6":"\\rightouterjoin","\u27d7":"\\fullouterjoin","\u27d8":"\\bigbot","\u27d9":"\\bigtop","\u27da":"\\DashVDash","\u27db":"\\dashVdash","\u27dc":"\\multimapinv","\u27dd":"\\vlongdash","\u27de":"\\longdashv","\u27df":"\\cirbot","\u27e0":"\\lozengeminus","\u27e1":"\\concavediamond","\u27e2":"\\concavediamondtickleft","\u27e3":"\\concavediamondtickright","\u27e4":"\\whitesquaretickleft","\u27e5":"\\whitesquaretickright","\u27e6":"\\lBrack","\u27e7":"\\rBrack","\u27e8":"\\langle","\u27e9":"\\rangle","\u27ea":"\\lAngle","\u27eb":"\\rAngle","\u27ec":"\\Lbrbrak","\u27ed":"\\Rbrbrak","\u27ee":"\\lgroup","\u27ef":"\\rgroup","\u27f0":"\\UUparrow","\u27f1":"\\DDownarrow","\u27f2":"\\acwgapcirclearrow","\u27f3":"\\cwgapcirclearrow","\u27f4":"\\rightarrowonoplus","\u27f5":"\\longleftarrow","\u27f6":"\\longrightarrow","\u27f7":"\\longleftrightarrow","\u27f8":"\\Longleftarrow","\u27f9":"\\Longrightarrow","\u27fa":"\\Longleftrightarrow","\u27fb":"\\longmapsfrom","\u27fc":"\\longmapsto","\u27fd":"\\Longmapsfrom","\u27fe":"\\Longmapsto","\u27ff":"\\longrightsquigarrow","\u2900":"\\nvtwoheadrightarrow","\u2901":"\\nVtwoheadrightarrow","\u2902":"\\nvLeftarrow","\u2903":"\\nvRightarrow","\u2904":"\\nvLeftrightarrow","\u2905":"\\twoheadmapsto","\u2906":"\\Mapsfrom","\u2907":"\\Mapsto","\u2908":"\\downarrowbarred","\u2909":"\\uparrowbarred","\u290a":"\\Uuparrow","\u290b":"\\Ddownarrow","\u290c":"\\leftbkarrow","\u290d":"\\rightbkarrow","\u290e":"\\leftdbkarrow","\u290f":"\\dbkarrow","\u2910":"\\drbkarrow","\u2911":"\\rightdotarrow","\u2912":"\\baruparrow","\u2913":"\\downarrowbar","\u2914":"\\nvrightarrowtail","\u2915":"\\nVrightarrowtail","\u2916":"\\twoheadrightarrowtail","\u2917":"\\nvtwoheadrightarrowtail","\u2918":"\\nVtwoheadrightarrowtail","\u2919":"\\lefttail","\u291a":"\\righttail","\u291b":"\\leftdbltail","\u291c":"\\rightdbltail","\u291d":"\\diamondleftarrow","\u291e":"\\rightarrowdiamond","\u291f":"\\diamondleftarrowbar","\u2920":"\\barrightarrowdiamond","\u2921":"\\nwsearrow","\u2922":"\\neswarrow","\u2923":"\\hknwarrow","\u2924":"\\hknearrow","\u2925":"\\hksearrow","\u2926":"\\hkswarrow","\u2927":"\\tona","\u2928":"\\toea","\u2929":"\\tosa","\u292a":"\\towa","\u292b":"\\rdiagovfdiag","\u292c":"\\fdiagovrdiag","\u292d":"\\seovnearrow","\u292e":"\\neovsearrow","\u292f":"\\fdiagovnearrow","\u2930":"\\rdiagovsearrow","\u2931":"\\neovnwarrow","\u2932":"\\nwovnearrow","\u2933":"\\rightcurvedarrow","\u2934":"\\uprightcurvearrow","\u2935":"\\downrightcurvedarrow","\u2936":"\\leftdowncurvedarrow","\u2937":"\\rightdowncurvedarrow","\u2938":"\\cwrightarcarrow","\u2939":"\\acwleftarcarrow","\u293a":"\\acwoverarcarrow","\u293b":"\\acwunderarcarrow","\u293c":"\\curvearrowrightminus","\u293d":"\\curvearrowleftplus","\u293e":"\\cwundercurvearrow","\u293f":"\\ccwundercurvearrow","\u2940":"\\acwcirclearrow","\u2941":"\\cwcirclearrow","\u2942":"\\rightarrowshortleftarrow","\u2943":"\\leftarrowshortrightarrow","\u2944":"\\shortrightarrowleftarrow","\u2945":"\\rightarrowplus","\u2946":"\\leftarrowplus","\u2947":"\\rightarrowx","\u2948":"\\leftrightarrowcircle","\u2949":"\\twoheaduparrowcircle","\u294a":"\\leftrightharpoonupdown","\u294b":"\\leftrightharpoondownup","\u294c":"\\updownharpoonrightleft","\u294d":"\\updownharpoonleftright","\u294e":"\\leftrightharpoonupup","\u294f":"\\updownharpoonrightright","\u2950":"\\leftrightharpoondowndown","\u2951":"\\updownharpoonleftleft","\u2952":"\\barleftharpoonup","\u2953":"\\rightharpoonupbar","\u2954":"\\barupharpoonright","\u2955":"\\downharpoonrightbar","\u2956":"\\barleftharpoondown","\u2957":"\\rightharpoondownbar","\u2958":"\\barupharpoonleft","\u2959":"\\downharpoonleftbar","\u295a":"\\leftharpoonupbar","\u295b":"\\barrightharpoonup","\u295c":"\\upharpoonrightbar","\u295d":"\\bardownharpoonright","\u295e":"\\leftharpoondownbar","\u295f":"\\barrightharpoondown","\u2960":"\\upharpoonleftbar","\u2961":"\\bardownharpoonleft","\u2962":"\\leftharpoonsupdown","\u2963":"\\upharpoonsleftright","\u2964":"\\rightharpoonsupdown","\u2965":"\\downharpoonsleftright","\u2966":"\\leftrightharpoonsup","\u2967":"\\leftrightharpoonsdown","\u2968":"\\rightleftharpoonsup","\u2969":"\\rightleftharpoonsdown","\u296a":"\\leftharpoonupdash","\u296b":"\\dashleftharpoondown","\u296c":"\\rightharpoonupdash","\u296d":"\\dashrightharpoondown","\u296e":"\\updownharpoonsleftright","\u296f":"\\downupharpoonsleftright","\u2970":"\\rightimply","\u2971":"\\equalrightarrow","\u2972":"\\similarrightarrow","\u2973":"\\leftarrowsimilar","\u2974":"\\rightarrowsimilar","\u2975":"\\rightarrowapprox","\u2976":"\\ltlarr","\u2977":"\\leftarrowless","\u2978":"\\gtrarr","\u2979":"\\subrarr","\u297a":"\\leftarrowsubset","\u297b":"\\suplarr","\u297c":"\\leftfishtail","\u297d":"\\rightfishtail","\u297e":"\\upfishtail","\u297f":"\\downfishtail","\u2980":"\\Vvert","\u2981":"\\mdsmblkcircle","\u2982":"\\typecolon","\u2983":"\\lBrace","\u2984":"\\rBrace","\u2985":"\\lParen","\u2986":"\\rParen","\u2987":"\\llparenthesis","\u2988":"\\rrparenthesis","\u2989":"\\llangle","\u298a":"\\rrangle","\u298b":"\\lbrackubar","\u298c":"\\rbrackubar","\u298d":"\\lbrackultick","\u298e":"\\rbracklrtick","\u298f":"\\lbracklltick","\u2990":"\\rbrackurtick","\u2991":"\\langledot","\u2992":"\\rangledot","\u2993":"\\lparenless","\u2994":"\\rparengtr","\u2995":"\\Lparengtr","\u2996":"\\Rparenless","\u2997":"\\lblkbrbrak","\u2998":"\\rblkbrbrak","\u2999":"\\fourvdots","\u299a":"\\vzigzag","\u299b":"\\measuredangleleft","\u299c":"\\rightanglesqr","\u299d":"\\rightanglemdot","\u299e":"\\angles","\u299f":"\\angdnr","\u29a0":"\\gtlpar","\u29a1":"\\sphericalangleup","\u29a2":"\\turnangle","\u29a3":"\\revangle","\u29a4":"\\angleubar","\u29a5":"\\revangleubar","\u29a6":"\\wideangledown","\u29a7":"\\wideangleup","\u29a8":"\\measanglerutone","\u29a9":"\\measanglelutonw","\u29aa":"\\measanglerdtose","\u29ab":"\\measangleldtosw","\u29ac":"\\measangleurtone","\u29ad":"\\measangleultonw","\u29ae":"\\measangledrtose","\u29af":"\\measangledltosw","\u29b0":"\\revemptyset","\u29b1":"\\emptysetobar","\u29b2":"\\emptysetocirc","\u29b3":"\\emptysetoarr","\u29b4":"\\emptysetoarrl","\u29b5":"\\circlehbar","\u29b6":"\\circledvert","\u29b7":"\\circledparallel","\u29b8":"\\obslash","\u29b9":"\\operp","\u29ba":"\\obot","\u29bb":"\\olcross","\u29bc":"\\odotslashdot","\u29bd":"\\uparrowoncircle","\u29be":"\\circledwhitebullet","\u29bf":"\\circledbullet","\u29c0":"\\olessthan","\u29c1":"\\ogreaterthan","\u29c2":"\\cirscir","\u29c3":"\\cirE","\u29c4":"\\boxdiag","\u29c5":"\\boxbslash","\u29c6":"\\boxast","\u29c7":"\\boxcircle","\u29c8":"\\boxbox","\u29c9":"\\boxonbox","\u29ca":"\\triangleodot","\u29cb":"\\triangleubar","\u29cc":"\\triangles","\u29cd":"\\triangleserifs","\u29ce":"\\rtriltri","\u29cf":"\\ltrivb","\u29d0":"\\vbrtri","\u29d1":"\\lfbowtie","\u29d2":"\\rfbowtie","\u29d3":"\\fbowtie","\u29d4":"\\lftimes","\u29d5":"\\rftimes","\u29d6":"\\hourglass","\u29d7":"\\blackhourglass","\u29d8":"\\lvzigzag","\u29d9":"\\rvzigzag","\u29da":"\\Lvzigzag","\u29db":"\\Rvzigzag","\u29dc":"\\iinfin","\u29dd":"\\tieinfty","\u29de":"\\nvinfty","\u29df":"\\dualmap","\u29e0":"\\laplac","\u29e1":"\\lrtriangleeq","\u29e2":"\\shuffle","\u29e3":"\\eparsl","\u29e4":"\\smeparsl","\u29e5":"\\eqvparsl","\u29e6":"\\gleichstark","\u29e7":"\\thermod","\u29e8":"\\downtriangleleftblack","\u29e9":"\\downtrianglerightblack","\u29ea":"\\blackdiamonddownarrow","\u29eb":"\\mdlgblklozenge","\u29ec":"\\circledownarrow","\u29ed":"\\blackcircledownarrow","\u29ee":"\\errbarsquare","\u29ef":"\\errbarblacksquare","\u29f0":"\\errbardiamond","\u29f1":"\\errbarblackdiamond","\u29f2":"\\errbarcircle","\u29f3":"\\errbarblackcircle","\u29f4":"\\ruledelayed","\u29f5":"\\reversesolidus","\u29f6":"\\dsol","\u29f7":"\\rsolbar","\u29f8":"\\xsol","\u29f9":"\\xbsol","\u29fa":"\\doubleplus","\u29fb":"\\tripleplus","\u29fc":"\\lcurvyangle","\u29fd":"\\rcurvyangle","\u29fe":"\\tplus","\u29ff":"\\tminus","\u2a00":"\\bigodot","\u2a01":"\\bigoplus","\u2a02":"\\bigotimes","\u2a03":"\\bigcupdot","\u2a04":"\\biguplus","\u2a05":"\\bigsqcap","\u2a06":"\\bigsqcup","\u2a07":"\\conjquant","\u2a08":"\\disjquant","\u2a09":"\\bigtimes","\u2a0a":"\\modtwosum","\u2a0b":"\\sumint","\u2a0c":"\\iiiint","\u2a0d":"\\intbar","\u2a0e":"\\intBar","\u2a0f":"\\fint","\u2a10":"\\cirfnint","\u2a11":"\\awint","\u2a12":"\\rppolint","\u2a13":"\\scpolint","\u2a14":"\\npolint","\u2a15":"\\pointint","\u2a16":"\\sqint","\u2a17":"\\intlarhk","\u2a18":"\\intx","\u2a19":"\\intcap","\u2a1a":"\\intcup","\u2a1b":"\\upint","\u2a1c":"\\lowint","\u2a1d":"\\Join","\u2a1e":"\\bigtriangleleft","\u2a1f":"\\zcmp","\u2a20":"\\zpipe","\u2a21":"\\zproject","\u2a22":"\\ringplus","\u2a23":"\\plushat","\u2a24":"\\simplus","\u2a25":"\\plusdot","\u2a26":"\\plussim","\u2a27":"\\plussubtwo","\u2a28":"\\plustrif","\u2a29":"\\commaminus","\u2a2a":"\\minusdot","\u2a2b":"\\minusfdots","\u2a2c":"\\minusrdots","\u2a2d":"\\opluslhrim","\u2a2e":"\\oplusrhrim","\u2a2f":"\\vectimes","\u2a30":"\\dottimes","\u2a31":"\\timesbar","\u2a32":"\\btimes","\u2a33":"\\smashtimes","\u2a34":"\\otimeslhrim","\u2a35":"\\otimesrhrim","\u2a36":"\\otimeshat","\u2a37":"\\Otimes","\u2a38":"\\odiv","\u2a39":"\\triangleplus","\u2a3a":"\\triangleminus","\u2a3b":"\\triangletimes","\u2a3c":"\\intprod","\u2a3d":"\\intprodr","\u2a3e":"\\fcmp","\u2a3f":"\\amalg","\u2a40":"\\capdot","\u2a41":"\\uminus","\u2a42":"\\barcup","\u2a43":"\\barcap","\u2a44":"\\capwedge","\u2a45":"\\cupvee","\u2a46":"\\cupovercap","\u2a47":"\\capovercup","\u2a48":"\\cupbarcap","\u2a49":"\\capbarcup","\u2a4a":"\\twocups","\u2a4b":"\\twocaps","\u2a4c":"\\closedvarcup","\u2a4d":"\\closedvarcap","\u2a4e":"\\Sqcap","\u2a4f":"\\Sqcup","\u2a50":"\\closedvarcupsmashprod","\u2a51":"\\wedgeodot","\u2a52":"\\veeodot","\u2a53":"\\Wedge","\u2a54":"\\Vee","\u2a55":"\\wedgeonwedge","\u2a56":"\\veeonvee","\u2a57":"\\bigslopedvee","\u2a58":"\\bigslopedwedge","\u2a59":"\\veeonwedge","\u2a5a":"\\wedgemidvert","\u2a5b":"\\veemidvert","\u2a5c":"\\midbarwedge","\u2a5d":"\\midbarvee","\u2a5e":"\\doublebarwedge","\u2a5f":"\\wedgebar","\u2a60":"\\wedgedoublebar","\u2a61":"\\varveebar","\u2a62":"\\doublebarvee","\u2a63":"\\veedoublebar","\u2a64":"\\dsub","\u2a65":"\\rsub","\u2a66":"\\eqdot","\u2a67":"\\dotequiv","\u2a68":"\\equivVert","\u2a69":"\\equivVvert","\u2a6a":"\\dotsim","\u2a6b":"\\simrdots","\u2a6c":"\\simminussim","\u2a6d":"\\congdot","\u2a6e":"\\asteq","\u2a6f":"\\hatapprox","\u2a70":"\\approxeqq","\u2a71":"\\eqqplus","\u2a72":"\\pluseqq","\u2a73":"\\eqqsim","\u2a74":"\\Coloneq","\u2a75":"\\eqeq","\u2a76":"\\eqeqeq","\u2a77":"\\ddotseq","\u2a78":"\\equivDD","\u2a79":"\\ltcir","\u2a7a":"\\gtcir","\u2a7b":"\\ltquest","\u2a7c":"\\gtquest","\u2a7d":"\\leqslant","\u2a7e":"\\geqslant","\u2a7f":"\\lesdot","\u2a80":"\\gesdot","\u2a81":"\\lesdoto","\u2a82":"\\gesdoto","\u2a83":"\\lesdotor","\u2a84":"\\gesdotol","\u2a85":"\\lessapprox","\u2a86":"\\gtrapprox","\u2a87":"\\lneq","\u2a88":"\\gneq","\u2a89":"\\lnapprox","\u2a8a":"\\gnapprox","\u2a8b":"\\lesseqqgtr","\u2a8c":"\\gtreqqless","\u2a8d":"\\lsime","\u2a8e":"\\gsime","\u2a8f":"\\lsimg","\u2a90":"\\gsiml","\u2a91":"\\lgE","\u2a92":"\\glE","\u2a93":"\\lesges","\u2a94":"\\gesles","\u2a95":"\\eqslantless","\u2a96":"\\eqslantgtr","\u2a97":"\\elsdot","\u2a98":"\\egsdot","\u2a99":"\\eqqless","\u2a9a":"\\eqqgtr","\u2a9b":"\\eqqslantless","\u2a9c":"\\eqqslantgtr","\u2a9d":"\\simless","\u2a9e":"\\simgtr","\u2a9f":"\\simlE","\u2aa0":"\\simgE","\u2aa1":"\\Lt","\u2aa2":"\\Gt","\u2aa3":"\\partialmeetcontraction","\u2aa4":"\\glj","\u2aa5":"\\gla","\u2aa6":"\\ltcc","\u2aa7":"\\gtcc","\u2aa8":"\\lescc","\u2aa9":"\\gescc","\u2aaa":"\\smt","\u2aab":"\\lat","\u2aac":"\\smte","\u2aad":"\\late","\u2aae":"\\bumpeqq","\u2aaf":"\\preceq","\u2ab0":"\\succeq","\u2ab1":"\\precneq","\u2ab2":"\\succneq","\u2ab3":"\\preceqq","\u2ab4":"\\succeqq","\u2ab5":"\\precneqq","\u2ab6":"\\succneqq","\u2ab7":"\\precapprox","\u2ab8":"\\succapprox","\u2ab9":"\\precnapprox","\u2aba":"\\succnapprox","\u2abb":"\\Prec","\u2abc":"\\Succ","\u2abd":"\\subsetdot","\u2abe":"\\supsetdot","\u2abf":"\\subsetplus","\u2ac0":"\\supsetplus","\u2ac1":"\\submult","\u2ac2":"\\supmult","\u2ac3":"\\subedot","\u2ac4":"\\supedot","\u2ac5":"\\subseteqq","\u2ac6":"\\supseteqq","\u2ac7":"\\subsim","\u2ac8":"\\supsim","\u2ac9":"\\subsetapprox","\u2aca":"\\supsetapprox","\u2acb":"\\subsetneqq","\u2acc":"\\supsetneqq","\u2acd":"\\lsqhook","\u2ace":"\\rsqhook","\u2acf":"\\csub","\u2ad0":"\\csup","\u2ad1":"\\csube","\u2ad2":"\\csupe","\u2ad3":"\\subsup","\u2ad4":"\\supsub","\u2ad5":"\\subsub","\u2ad6":"\\supsup","\u2ad7":"\\suphsub","\u2ad8":"\\supdsub","\u2ad9":"\\forkv","\u2ada":"\\topfork","\u2adb":"\\mlcp","\u2adc":"\\forks","\u2add":"\\forksnot","\u2ade":"\\shortlefttack","\u2adf":"\\shortdowntack","\u2ae0":"\\shortuptack","\u2ae1":"\\perps","\u2ae2":"\\vDdash","\u2ae3":"\\dashV","\u2ae4":"\\Dashv","\u2ae5":"\\DashV","\u2ae6":"\\varVdash","\u2ae7":"\\Barv","\u2ae8":"\\vBar","\u2ae9":"\\vBarv","\u2aea":"\\barV","\u2aeb":"\\Vbar","\u2aec":"\\Not","\u2aed":"\\bNot","\u2aee":"\\revnmid","\u2aef":"\\cirmid","\u2af0":"\\midcir","\u2af1":"\\topcir","\u2af2":"\\nhpar","\u2af3":"\\parsim","\u2af4":"\\interleave","\u2af5":"\\nhVvert","\u2af6":"\\threedotcolon","\u2af7":"\\lllnest","\u2af8":"\\gggnest","\u2af9":"\\leqqslant","\u2afa":"\\geqqslant","\u2afb":"\\trslash","\u2afc":"\\biginterleave","\u2afd":"\\sslash","\u2afe":"\\talloblong","\u2aff":"\\bigtalloblong","\u2b12":"\\squaretopblack","\u2b13":"\\squarebotblack","\u2b14":"\\squareurblack","\u2b15":"\\squarellblack","\u2b16":"\\diamondleftblack","\u2b17":"\\diamondrightblack","\u2b18":"\\diamondtopblack","\u2b19":"\\diamondbotblack","\u2b1a":"\\dottedsquare","\u2b1b":"\\lgblksquare","\u2b1c":"\\lgwhtsquare","\u2b1d":"\\vysmblksquare","\u2b1e":"\\vysmwhtsquare","\u2b1f":"\\pentagonblack","\u2b20":"\\pentagon","\u2b21":"\\varhexagon","\u2b22":"\\varhexagonblack","\u2b23":"\\hexagonblack","\u2b24":"\\lgblkcircle","\u2b25":"\\mdblkdiamond","\u2b26":"\\mdwhtdiamond","\u2b27":"\\mdblklozenge","\u2b28":"\\mdwhtlozenge","\u2b29":"\\smblkdiamond","\u2b2a":"\\smblklozenge","\u2b2b":"\\smwhtlozenge","\u2b2c":"\\blkhorzoval","\u2b2d":"\\whthorzoval","\u2b2e":"\\blkvertoval","\u2b2f":"\\whtvertoval","\u2b30":"\\circleonleftarrow","\u2b31":"\\leftthreearrows","\u2b32":"\\leftarrowonoplus","\u2b33":"\\longleftsquigarrow","\u2b34":"\\nvtwoheadleftarrow","\u2b35":"\\nVtwoheadleftarrow","\u2b36":"\\twoheadmapsfrom","\u2b37":"\\twoheadleftdbkarrow","\u2b38":"\\leftdotarrow","\u2b39":"\\nvleftarrowtail","\u2b3a":"\\nVleftarrowtail","\u2b3b":"\\twoheadleftarrowtail","\u2b3c":"\\nvtwoheadleftarrowtail","\u2b3d":"\\nVtwoheadleftarrowtail","\u2b3e":"\\leftarrowx","\u2b3f":"\\leftcurvedarrow","\u2b40":"\\equalleftarrow","\u2b41":"\\bsimilarleftarrow","\u2b42":"\\leftarrowbackapprox","\u2b43":"\\rightarrowgtr","\u2b44":"\\rightarrowsupset","\u2b45":"\\LLeftarrow","\u2b46":"\\RRightarrow","\u2b47":"\\bsimilarrightarrow","\u2b48":"\\rightarrowbackapprox","\u2b49":"\\similarleftarrow","\u2b4a":"\\leftarrowapprox","\u2b4b":"\\leftarrowbsimilar","\u2b4c":"\\rightarrowbsimilar","\u2b50":"\\medwhitestar","\u2b51":"\\medblackstar","\u2b52":"\\smwhitestar","\u2b53":"\\rightpentagonblack","\u2b54":"\\rightpentagon","\u3012":"\\postalmark","\u3030":"\\hzigzag","\ud835\udc00":"\\mbfA","\ud835\udc01":"\\mbfB","\ud835\udc02":"\\mbfC","\ud835\udc03":"\\mbfD","\ud835\udc04":"\\mbfE","\ud835\udc05":"\\mbfF","\ud835\udc06":"\\mbfG","\ud835\udc07":"\\mbfH","\ud835\udc08":"\\mbfI","\ud835\udc09":"\\mbfJ","\ud835\udc0a":"\\mbfK","\ud835\udc0b":"\\mbfL","\ud835\udc0c":"\\mbfM","\ud835\udc0d":"\\mbfN","\ud835\udc0e":"\\mbfO","\ud835\udc0f":"\\mbfP","\ud835\udc10":"\\mbfQ","\ud835\udc11":"\\mbfR","\ud835\udc12":"\\mbfS","\ud835\udc13":"\\mbfT","\ud835\udc14":"\\mbfU","\ud835\udc15":"\\mbfV","\ud835\udc16":"\\mbfW","\ud835\udc17":"\\mbfX","\ud835\udc18":"\\mbfY","\ud835\udc19":"\\mbfZ","\ud835\udc1a":"\\mbfa","\ud835\udc1b":"\\mbfb","\ud835\udc1c":"\\mbfc","\ud835\udc1d":"\\mbfd","\ud835\udc1e":"\\mbfe","\ud835\udc1f":"\\mbff","\ud835\udc20":"\\mbfg","\ud835\udc21":"\\mbfh","\ud835\udc22":"\\mbfi","\ud835\udc23":"\\mbfj","\ud835\udc24":"\\mbfk","\ud835\udc25":"\\mbfl","\ud835\udc26":"\\mbfm","\ud835\udc27":"\\mbfn","\ud835\udc28":"\\mbfo","\ud835\udc29":"\\mbfp","\ud835\udc2a":"\\mbfq","\ud835\udc2b":"\\mbfr","\ud835\udc2c":"\\mbfs","\ud835\udc2d":"\\mbft","\ud835\udc2e":"\\mbfu","\ud835\udc2f":"\\mbfv","\ud835\udc30":"\\mbfw","\ud835\udc31":"\\mbfx","\ud835\udc32":"\\mbfy","\ud835\udc33":"\\mbfz","\ud835\udc34":"\\mitA","\ud835\udc35":"\\mitB","\ud835\udc36":"\\mitC","\ud835\udc37":"\\mitD","\ud835\udc38":"\\mitE","\ud835\udc39":"\\mitF","\ud835\udc3a":"\\mitG","\ud835\udc3b":"\\mitH","\ud835\udc3c":"\\mitI","\ud835\udc3d":"\\mitJ","\ud835\udc3e":"\\mitK","\ud835\udc3f":"\\mitL","\ud835\udc40":"\\mitM","\ud835\udc41":"\\mitN","\ud835\udc42":"\\mitO","\ud835\udc43":"\\mitP","\ud835\udc44":"\\mitQ","\ud835\udc45":"\\mitR","\ud835\udc46":"\\mitS","\ud835\udc47":"\\mitT","\ud835\udc48":"\\mitU","\ud835\udc49":"\\mitV","\ud835\udc4a":"\\mitW","\ud835\udc4b":"\\mitX","\ud835\udc4c":"\\mitY","\ud835\udc4d":"\\mitZ","\ud835\udc4e":"\\mita","\ud835\udc4f":"\\mitb","\ud835\udc50":"\\mitc","\ud835\udc51":"\\mitd","\ud835\udc52":"\\mite","\ud835\udc53":"\\mitf","\ud835\udc54":"\\mitg","\ud835\udc56":"\\miti","\ud835\udc57":"\\mitj","\ud835\udc58":"\\mitk","\ud835\udc59":"\\mitl","\ud835\udc5a":"\\mitm","\ud835\udc5b":"\\mitn","\ud835\udc5c":"\\mito","\ud835\udc5d":"\\mitp","\ud835\udc5e":"\\mitq","\ud835\udc5f":"\\mitr","\ud835\udc60":"\\mits","\ud835\udc61":"\\mitt","\ud835\udc62":"\\mitu","\ud835\udc63":"\\mitv","\ud835\udc64":"\\mitw","\ud835\udc65":"\\mitx","\ud835\udc66":"\\mity","\ud835\udc67":"\\mitz","\ud835\udc68":"\\mbfitA","\ud835\udc69":"\\mbfitB","\ud835\udc6a":"\\mbfitC","\ud835\udc6b":"\\mbfitD","\ud835\udc6c":"\\mbfitE","\ud835\udc6d":"\\mbfitF","\ud835\udc6e":"\\mbfitG","\ud835\udc6f":"\\mbfitH","\ud835\udc70":"\\mbfitI","\ud835\udc71":"\\mbfitJ","\ud835\udc72":"\\mbfitK","\ud835\udc73":"\\mbfitL","\ud835\udc74":"\\mbfitM","\ud835\udc75":"\\mbfitN","\ud835\udc76":"\\mbfitO","\ud835\udc77":"\\mbfitP","\ud835\udc78":"\\mbfitQ","\ud835\udc79":"\\mbfitR","\ud835\udc7a":"\\mbfitS","\ud835\udc7b":"\\mbfitT","\ud835\udc7c":"\\mbfitU","\ud835\udc7d":"\\mbfitV","\ud835\udc7e":"\\mbfitW","\ud835\udc7f":"\\mbfitX","\ud835\udc80":"\\mbfitY","\ud835\udc81":"\\mbfitZ","\ud835\udc82":"\\mbfita","\ud835\udc83":"\\mbfitb","\ud835\udc84":"\\mbfitc","\ud835\udc85":"\\mbfitd","\ud835\udc86":"\\mbfite","\ud835\udc87":"\\mbfitf","\ud835\udc88":"\\mbfitg","\ud835\udc89":"\\mbfith","\ud835\udc8a":"\\mbfiti","\ud835\udc8b":"\\mbfitj","\ud835\udc8c":"\\mbfitk","\ud835\udc8d":"\\mbfitl","\ud835\udc8e":"\\mbfitm","\ud835\udc8f":"\\mbfitn","\ud835\udc90":"\\mbfito","\ud835\udc91":"\\mbfitp","\ud835\udc92":"\\mbfitq","\ud835\udc93":"\\mbfitr","\ud835\udc94":"\\mbfits","\ud835\udc95":"\\mbfitt","\ud835\udc96":"\\mbfitu","\ud835\udc97":"\\mbfitv","\ud835\udc98":"\\mbfitw","\ud835\udc99":"\\mbfitx","\ud835\udc9a":"\\mbfity","\ud835\udc9b":"\\mbfitz","\ud835\udc9c":"\\mscrA","\ud835\udc9e":"\\mscrC","\ud835\udc9f":"\\mscrD","\ud835\udca2":"\\mscrG","\ud835\udca5":"\\mscrJ","\ud835\udca6":"\\mscrK","\ud835\udca9":"\\mscrN","\ud835\udcaa":"\\mscrO","\ud835\udcab":"\\mscrP","\ud835\udcac":"\\mscrQ","\ud835\udcae":"\\mscrS","\ud835\udcaf":"\\mscrT","\ud835\udcb0":"\\mscrU","\ud835\udcb1":"\\mscrV","\ud835\udcb2":"\\mscrW","\ud835\udcb3":"\\mscrX","\ud835\udcb4":"\\mscrY","\ud835\udcb5":"\\mscrZ","\ud835\udcb6":"\\mscra","\ud835\udcb7":"\\mscrb","\ud835\udcb8":"\\mscrc","\ud835\udcb9":"\\mscrd","\ud835\udcbb":"\\mscrf","\ud835\udcbd":"\\mscrh","\ud835\udcbe":"\\mscri","\ud835\udcbf":"\\mscrj","\ud835\udcc0":"\\mscrk","\ud835\udcc1":"\\mscrl","\ud835\udcc2":"\\mscrm","\ud835\udcc3":"\\mscrn","\ud835\udcc5":"\\mscrp","\ud835\udcc6":"\\mscrq","\ud835\udcc7":"\\mscrr","\ud835\udcc8":"\\mscrs","\ud835\udcc9":"\\mscrt","\ud835\udcca":"\\mscru","\ud835\udccb":"\\mscrv","\ud835\udccc":"\\mscrw","\ud835\udccd":"\\mscrx","\ud835\udcce":"\\mscry","\ud835\udccf":"\\mscrz","\ud835\udcd0":"\\mbfscrA","\ud835\udcd1":"\\mbfscrB","\ud835\udcd2":"\\mbfscrC","\ud835\udcd3":"\\mbfscrD","\ud835\udcd4":"\\mbfscrE","\ud835\udcd5":"\\mbfscrF","\ud835\udcd6":"\\mbfscrG","\ud835\udcd7":"\\mbfscrH","\ud835\udcd8":"\\mbfscrI","\ud835\udcd9":"\\mbfscrJ","\ud835\udcda":"\\mbfscrK","\ud835\udcdb":"\\mbfscrL","\ud835\udcdc":"\\mbfscrM","\ud835\udcdd":"\\mbfscrN","\ud835\udcde":"\\mbfscrO","\ud835\udcdf":"\\mbfscrP","\ud835\udce0":"\\mbfscrQ","\ud835\udce1":"\\mbfscrR","\ud835\udce2":"\\mbfscrS","\ud835\udce3":"\\mbfscrT","\ud835\udce4":"\\mbfscrU","\ud835\udce5":"\\mbfscrV","\ud835\udce6":"\\mbfscrW","\ud835\udce7":"\\mbfscrX","\ud835\udce8":"\\mbfscrY","\ud835\udce9":"\\mbfscrZ","\ud835\udcea":"\\mbfscra","\ud835\udceb":"\\mbfscrb","\ud835\udcec":"\\mbfscrc","\ud835\udced":"\\mbfscrd","\ud835\udcee":"\\mbfscre","\ud835\udcef":"\\mbfscrf","\ud835\udcf0":"\\mbfscrg","\ud835\udcf1":"\\mbfscrh","\ud835\udcf2":"\\mbfscri","\ud835\udcf3":"\\mbfscrj","\ud835\udcf4":"\\mbfscrk","\ud835\udcf5":"\\mbfscrl","\ud835\udcf6":"\\mbfscrm","\ud835\udcf7":"\\mbfscrn","\ud835\udcf8":"\\mbfscro","\ud835\udcf9":"\\mbfscrp","\ud835\udcfa":"\\mbfscrq","\ud835\udcfb":"\\mbfscrr","\ud835\udcfc":"\\mbfscrs","\ud835\udcfd":"\\mbfscrt","\ud835\udcfe":"\\mbfscru","\ud835\udcff":"\\mbfscrv","\ud835\udd00":"\\mbfscrw","\ud835\udd01":"\\mbfscrx","\ud835\udd02":"\\mbfscry","\ud835\udd03":"\\mbfscrz","\ud835\udd04":"\\mfrakA","\ud835\udd05":"\\mfrakB","\ud835\udd07":"\\mfrakD","\ud835\udd08":"\\mfrakE","\ud835\udd09":"\\mfrakF","\ud835\udd0a":"\\mfrakG","\ud835\udd0d":"\\mfrakJ","\ud835\udd0e":"\\mfrakK","\ud835\udd0f":"\\mfrakL","\ud835\udd10":"\\mfrakM","\ud835\udd11":"\\mfrakN","\ud835\udd12":"\\mfrakO","\ud835\udd13":"\\mfrakP","\ud835\udd14":"\\mfrakQ","\ud835\udd16":"\\mfrakS","\ud835\udd17":"\\mfrakT","\ud835\udd18":"\\mfrakU","\ud835\udd19":"\\mfrakV","\ud835\udd1a":"\\mfrakW","\ud835\udd1b":"\\mfrakX","\ud835\udd1c":"\\mfrakY","\ud835\udd1e":"\\mfraka","\ud835\udd1f":"\\mfrakb","\ud835\udd20":"\\mfrakc","\ud835\udd21":"\\mfrakd","\ud835\udd22":"\\mfrake","\ud835\udd23":"\\mfrakf","\ud835\udd24":"\\mfrakg","\ud835\udd25":"\\mfrakh","\ud835\udd26":"\\mfraki","\ud835\udd27":"\\mfrakj","\ud835\udd28":"\\mfrakk","\ud835\udd29":"\\mfrakl","\ud835\udd2a":"\\mfrakm","\ud835\udd2b":"\\mfrakn","\ud835\udd2c":"\\mfrako","\ud835\udd2d":"\\mfrakp","\ud835\udd2e":"\\mfrakq","\ud835\udd2f":"\\mfrakr","\ud835\udd30":"\\mfraks","\ud835\udd31":"\\mfrakt","\ud835\udd32":"\\mfraku","\ud835\udd33":"\\mfrakv","\ud835\udd34":"\\mfrakw","\ud835\udd35":"\\mfrakx","\ud835\udd36":"\\mfraky","\ud835\udd37":"\\mfrakz","\ud835\udd38":"\\BbbA","\ud835\udd39":"\\BbbB","\ud835\udd3b":"\\BbbD","\ud835\udd3c":"\\BbbE","\ud835\udd3d":"\\BbbF","\ud835\udd3e":"\\BbbG","\ud835\udd40":"\\BbbI","\ud835\udd41":"\\BbbJ","\ud835\udd42":"\\BbbK","\ud835\udd43":"\\BbbL","\ud835\udd44":"\\BbbM","\ud835\udd46":"\\BbbO","\ud835\udd4a":"\\BbbS","\ud835\udd4b":"\\BbbT","\ud835\udd4c":"\\BbbU","\ud835\udd4d":"\\BbbV","\ud835\udd4e":"\\BbbW","\ud835\udd4f":"\\BbbX","\ud835\udd50":"\\BbbY","\ud835\udd52":"\\Bbba","\ud835\udd53":"\\Bbbb","\ud835\udd54":"\\Bbbc","\ud835\udd55":"\\Bbbd","\ud835\udd56":"\\Bbbe","\ud835\udd57":"\\Bbbf","\ud835\udd58":"\\Bbbg","\ud835\udd59":"\\Bbbh","\ud835\udd5a":"\\Bbbi","\ud835\udd5b":"\\Bbbj","\ud835\udd5c":"\\Bbbk","\ud835\udd5d":"\\Bbbl","\ud835\udd5e":"\\Bbbm","\ud835\udd5f":"\\Bbbn","\ud835\udd60":"\\Bbbo","\ud835\udd61":"\\Bbbp","\ud835\udd62":"\\Bbbq","\ud835\udd63":"\\Bbbr","\ud835\udd64":"\\Bbbs","\ud835\udd65":"\\Bbbt","\ud835\udd66":"\\Bbbu","\ud835\udd67":"\\Bbbv","\ud835\udd68":"\\Bbbw","\ud835\udd69":"\\Bbbx","\ud835\udd6a":"\\Bbby","\ud835\udd6b":"\\Bbbz","\ud835\udd6c":"\\mbffrakA","\ud835\udd6d":"\\mbffrakB","\ud835\udd6e":"\\mbffrakC","\ud835\udd6f":"\\mbffrakD","\ud835\udd70":"\\mbffrakE","\ud835\udd71":"\\mbffrakF","\ud835\udd72":"\\mbffrakG","\ud835\udd73":"\\mbffrakH","\ud835\udd74":"\\mbffrakI","\ud835\udd75":"\\mbffrakJ","\ud835\udd76":"\\mbffrakK","\ud835\udd77":"\\mbffrakL","\ud835\udd78":"\\mbffrakM","\ud835\udd79":"\\mbffrakN","\ud835\udd7a":"\\mbffrakO","\ud835\udd7b":"\\mbffrakP","\ud835\udd7c":"\\mbffrakQ","\ud835\udd7d":"\\mbffrakR","\ud835\udd7e":"\\mbffrakS","\ud835\udd7f":"\\mbffrakT","\ud835\udd80":"\\mbffrakU","\ud835\udd81":"\\mbffrakV","\ud835\udd82":"\\mbffrakW","\ud835\udd83":"\\mbffrakX","\ud835\udd84":"\\mbffrakY","\ud835\udd85":"\\mbffrakZ","\ud835\udd86":"\\mbffraka","\ud835\udd87":"\\mbffrakb","\ud835\udd88":"\\mbffrakc","\ud835\udd89":"\\mbffrakd","\ud835\udd8a":"\\mbffrake","\ud835\udd8b":"\\mbffrakf","\ud835\udd8c":"\\mbffrakg","\ud835\udd8d":"\\mbffrakh","\ud835\udd8e":"\\mbffraki","\ud835\udd8f":"\\mbffrakj","\ud835\udd90":"\\mbffrakk","\ud835\udd91":"\\mbffrakl","\ud835\udd92":"\\mbffrakm","\ud835\udd93":"\\mbffrakn","\ud835\udd94":"\\mbffrako","\ud835\udd95":"\\mbffrakp","\ud835\udd96":"\\mbffrakq","\ud835\udd97":"\\mbffrakr","\ud835\udd98":"\\mbffraks","\ud835\udd99":"\\mbffrakt","\ud835\udd9a":"\\mbffraku","\ud835\udd9b":"\\mbffrakv","\ud835\udd9c":"\\mbffrakw","\ud835\udd9d":"\\mbffrakx","\ud835\udd9e":"\\mbffraky","\ud835\udd9f":"\\mbffrakz","\ud835\udda0":"\\msansA","\ud835\udda1":"\\msansB","\ud835\udda2":"\\msansC","\ud835\udda3":"\\msansD","\ud835\udda4":"\\msansE","\ud835\udda5":"\\msansF","\ud835\udda6":"\\msansG","\ud835\udda7":"\\msansH","\ud835\udda8":"\\msansI","\ud835\udda9":"\\msansJ","\ud835\uddaa":"\\msansK","\ud835\uddab":"\\msansL","\ud835\uddac":"\\msansM","\ud835\uddad":"\\msansN","\ud835\uddae":"\\msansO","\ud835\uddaf":"\\msansP","\ud835\uddb0":"\\msansQ","\ud835\uddb1":"\\msansR","\ud835\uddb2":"\\msansS","\ud835\uddb3":"\\msansT","\ud835\uddb4":"\\msansU","\ud835\uddb5":"\\msansV","\ud835\uddb6":"\\msansW","\ud835\uddb7":"\\msansX","\ud835\uddb8":"\\msansY","\ud835\uddb9":"\\msansZ","\ud835\uddba":"\\msansa","\ud835\uddbb":"\\msansb","\ud835\uddbc":"\\msansc","\ud835\uddbd":"\\msansd","\ud835\uddbe":"\\msanse","\ud835\uddbf":"\\msansf","\ud835\uddc0":"\\msansg","\ud835\uddc1":"\\msansh","\ud835\uddc2":"\\msansi","\ud835\uddc3":"\\msansj","\ud835\uddc4":"\\msansk","\ud835\uddc5":"\\msansl","\ud835\uddc6":"\\msansm","\ud835\uddc7":"\\msansn","\ud835\uddc8":"\\msanso","\ud835\uddc9":"\\msansp","\ud835\uddca":"\\msansq","\ud835\uddcb":"\\msansr","\ud835\uddcc":"\\msanss","\ud835\uddcd":"\\msanst","\ud835\uddce":"\\msansu","\ud835\uddcf":"\\msansv","\ud835\uddd0":"\\msansw","\ud835\uddd1":"\\msansx","\ud835\uddd2":"\\msansy","\ud835\uddd3":"\\msansz","\ud835\uddd4":"\\mbfsansA","\ud835\uddd5":"\\mbfsansB","\ud835\uddd6":"\\mbfsansC","\ud835\uddd7":"\\mbfsansD","\ud835\uddd8":"\\mbfsansE","\ud835\uddd9":"\\mbfsansF","\ud835\uddda":"\\mbfsansG","\ud835\udddb":"\\mbfsansH","\ud835\udddc":"\\mbfsansI","\ud835\udddd":"\\mbfsansJ","\ud835\uddde":"\\mbfsansK","\ud835\udddf":"\\mbfsansL","\ud835\udde0":"\\mbfsansM","\ud835\udde1":"\\mbfsansN","\ud835\udde2":"\\mbfsansO","\ud835\udde3":"\\mbfsansP","\ud835\udde4":"\\mbfsansQ","\ud835\udde5":"\\mbfsansR","\ud835\udde6":"\\mbfsansS","\ud835\udde7":"\\mbfsansT","\ud835\udde8":"\\mbfsansU","\ud835\udde9":"\\mbfsansV","\ud835\uddea":"\\mbfsansW","\ud835\uddeb":"\\mbfsansX","\ud835\uddec":"\\mbfsansY","\ud835\udded":"\\mbfsansZ","\ud835\uddee":"\\mbfsansa","\ud835\uddef":"\\mbfsansb","\ud835\uddf0":"\\mbfsansc","\ud835\uddf1":"\\mbfsansd","\ud835\uddf2":"\\mbfsanse","\ud835\uddf3":"\\mbfsansf","\ud835\uddf4":"\\mbfsansg","\ud835\uddf5":"\\mbfsansh","\ud835\uddf6":"\\mbfsansi","\ud835\uddf7":"\\mbfsansj","\ud835\uddf8":"\\mbfsansk","\ud835\uddf9":"\\mbfsansl","\ud835\uddfa":"\\mbfsansm","\ud835\uddfb":"\\mbfsansn","\ud835\uddfc":"\\mbfsanso","\ud835\uddfd":"\\mbfsansp","\ud835\uddfe":"\\mbfsansq","\ud835\uddff":"\\mbfsansr","\ud835\ude00":"\\mbfsanss","\ud835\ude01":"\\mbfsanst","\ud835\ude02":"\\mbfsansu","\ud835\ude03":"\\mbfsansv","\ud835\ude04":"\\mbfsansw","\ud835\ude05":"\\mbfsansx","\ud835\ude06":"\\mbfsansy","\ud835\ude07":"\\mbfsansz","\ud835\ude08":"\\mitsansA","\ud835\ude09":"\\mitsansB","\ud835\ude0a":"\\mitsansC","\ud835\ude0b":"\\mitsansD","\ud835\ude0c":"\\mitsansE","\ud835\ude0d":"\\mitsansF","\ud835\ude0e":"\\mitsansG","\ud835\ude0f":"\\mitsansH","\ud835\ude10":"\\mitsansI","\ud835\ude11":"\\mitsansJ","\ud835\ude12":"\\mitsansK","\ud835\ude13":"\\mitsansL","\ud835\ude14":"\\mitsansM","\ud835\ude15":"\\mitsansN","\ud835\ude16":"\\mitsansO","\ud835\ude17":"\\mitsansP","\ud835\ude18":"\\mitsansQ","\ud835\ude19":"\\mitsansR","\ud835\ude1a":"\\mitsansS","\ud835\ude1b":"\\mitsansT","\ud835\ude1c":"\\mitsansU","\ud835\ude1d":"\\mitsansV","\ud835\ude1e":"\\mitsansW","\ud835\ude1f":"\\mitsansX","\ud835\ude20":"\\mitsansY","\ud835\ude21":"\\mitsansZ","\ud835\ude22":"\\mitsansa","\ud835\ude23":"\\mitsansb","\ud835\ude24":"\\mitsansc","\ud835\ude25":"\\mitsansd","\ud835\ude26":"\\mitsanse","\ud835\ude27":"\\mitsansf","\ud835\ude28":"\\mitsansg","\ud835\ude29":"\\mitsansh","\ud835\ude2a":"\\mitsansi","\ud835\ude2b":"\\mitsansj","\ud835\ude2c":"\\mitsansk","\ud835\ude2d":"\\mitsansl","\ud835\ude2e":"\\mitsansm","\ud835\ude2f":"\\mitsansn","\ud835\ude30":"\\mitsanso","\ud835\ude31":"\\mitsansp","\ud835\ude32":"\\mitsansq","\ud835\ude33":"\\mitsansr","\ud835\ude34":"\\mitsanss","\ud835\ude35":"\\mitsanst","\ud835\ude36":"\\mitsansu","\ud835\ude37":"\\mitsansv","\ud835\ude38":"\\mitsansw","\ud835\ude39":"\\mitsansx","\ud835\ude3a":"\\mitsansy","\ud835\ude3b":"\\mitsansz","\ud835\ude3c":"\\mbfitsansA","\ud835\ude3d":"\\mbfitsansB","\ud835\ude3e":"\\mbfitsansC","\ud835\ude3f":"\\mbfitsansD","\ud835\ude40":"\\mbfitsansE","\ud835\ude41":"\\mbfitsansF","\ud835\ude42":"\\mbfitsansG","\ud835\ude43":"\\mbfitsansH","\ud835\ude44":"\\mbfitsansI","\ud835\ude45":"\\mbfitsansJ","\ud835\ude46":"\\mbfitsansK","\ud835\ude47":"\\mbfitsansL","\ud835\ude48":"\\mbfitsansM","\ud835\ude49":"\\mbfitsansN","\ud835\ude4a":"\\mbfitsansO","\ud835\ude4b":"\\mbfitsansP","\ud835\ude4c":"\\mbfitsansQ","\ud835\ude4d":"\\mbfitsansR","\ud835\ude4e":"\\mbfitsansS","\ud835\ude4f":"\\mbfitsansT","\ud835\ude50":"\\mbfitsansU","\ud835\ude51":"\\mbfitsansV","\ud835\ude52":"\\mbfitsansW","\ud835\ude53":"\\mbfitsansX","\ud835\ude54":"\\mbfitsansY","\ud835\ude55":"\\mbfitsansZ","\ud835\ude56":"\\mbfitsansa","\ud835\ude57":"\\mbfitsansb","\ud835\ude58":"\\mbfitsansc","\ud835\ude59":"\\mbfitsansd","\ud835\ude5a":"\\mbfitsanse","\ud835\ude5b":"\\mbfitsansf","\ud835\ude5c":"\\mbfitsansg","\ud835\ude5d":"\\mbfitsansh","\ud835\ude5e":"\\mbfitsansi","\ud835\ude5f":"\\mbfitsansj","\ud835\ude60":"\\mbfitsansk","\ud835\ude61":"\\mbfitsansl","\ud835\ude62":"\\mbfitsansm","\ud835\ude63":"\\mbfitsansn","\ud835\ude64":"\\mbfitsanso","\ud835\ude65":"\\mbfitsansp","\ud835\ude66":"\\mbfitsansq","\ud835\ude67":"\\mbfitsansr","\ud835\ude68":"\\mbfitsanss","\ud835\ude69":"\\mbfitsanst","\ud835\ude6a":"\\mbfitsansu","\ud835\ude6b":"\\mbfitsansv","\ud835\ude6c":"\\mbfitsansw","\ud835\ude6d":"\\mbfitsansx","\ud835\ude6e":"\\mbfitsansy","\ud835\ude6f":"\\mbfitsansz","\ud835\ude70":"\\mttA","\ud835\ude71":"\\mttB","\ud835\ude72":"\\mttC","\ud835\ude73":"\\mttD","\ud835\ude74":"\\mttE","\ud835\ude75":"\\mttF","\ud835\ude76":"\\mttG","\ud835\ude77":"\\mttH","\ud835\ude78":"\\mttI","\ud835\ude79":"\\mttJ","\ud835\ude7a":"\\mttK","\ud835\ude7b":"\\mttL","\ud835\ude7c":"\\mttM","\ud835\ude7d":"\\mttN","\ud835\ude7e":"\\mttO","\ud835\ude7f":"\\mttP","\ud835\ude80":"\\mttQ","\ud835\ude81":"\\mttR","\ud835\ude82":"\\mttS","\ud835\ude83":"\\mttT","\ud835\ude84":"\\mttU","\ud835\ude85":"\\mttV","\ud835\ude86":"\\mttW","\ud835\ude87":"\\mttX","\ud835\ude88":"\\mttY","\ud835\ude89":"\\mttZ","\ud835\ude8a":"\\mtta","\ud835\ude8b":"\\mttb","\ud835\ude8c":"\\mttc","\ud835\ude8d":"\\mttd","\ud835\ude8e":"\\mtte","\ud835\ude8f":"\\mttf","\ud835\ude90":"\\mttg","\ud835\ude91":"\\mtth","\ud835\ude92":"\\mtti","\ud835\ude93":"\\mttj","\ud835\ude94":"\\mttk","\ud835\ude95":"\\mttl","\ud835\ude96":"\\mttm","\ud835\ude97":"\\mttn","\ud835\ude98":"\\mtto","\ud835\ude99":"\\mttp","\ud835\ude9a":"\\mttq","\ud835\ude9b":"\\mttr","\ud835\ude9c":"\\mtts","\ud835\ude9d":"\\mttt","\ud835\ude9e":"\\mttu","\ud835\ude9f":"\\mttv","\ud835\udea0":"\\mttw","\ud835\udea1":"\\mttx","\ud835\udea2":"\\mtty","\ud835\udea3":"\\mttz","\ud835\udea4":"\\imath","\ud835\udea5":"\\jmath","\ud835\udea8":"\\mbfAlpha","\ud835\udea9":"\\mbfBeta","\ud835\udeaa":"\\mbfGamma","\ud835\udeab":"\\mbfDelta","\ud835\udeac":"\\mbfEpsilon","\ud835\udead":"\\mbfZeta","\ud835\udeae":"\\mbfEta","\ud835\udeaf":"\\mbfTheta","\ud835\udeb0":"\\mbfIota","\ud835\udeb1":"\\mbfKappa","\ud835\udeb2":"\\mbfLambda","\ud835\udeb3":"\\mbfMu","\ud835\udeb4":"\\mbfNu","\ud835\udeb5":"\\mbfXi","\ud835\udeb6":"\\mbfOmicron","\ud835\udeb7":"\\mbfPi","\ud835\udeb8":"\\mbfRho","\ud835\udeb9":"\\mbfvarTheta","\ud835\udeba":"\\mbfSigma","\ud835\udebb":"\\mbfTau","\ud835\udebc":"\\mbfUpsilon","\ud835\udebd":"\\mbfPhi","\ud835\udebe":"\\mbfChi","\ud835\udebf":"\\mbfPsi","\ud835\udec0":"\\mbfOmega","\ud835\udec1":"\\mbfnabla","\ud835\udec2":"\\mbfalpha","\ud835\udec3":"\\mbfbeta","\ud835\udec4":"\\mbfgamma","\ud835\udec5":"\\mbfdelta","\ud835\udec6":"\\mbfvarepsilon","\ud835\udec7":"\\mbfzeta","\ud835\udec8":"\\mbfeta","\ud835\udec9":"\\mbftheta","\ud835\udeca":"\\mbfiota","\ud835\udecb":"\\mbfkappa","\ud835\udecc":"\\mbflambda","\ud835\udecd":"\\mbfmu","\ud835\udece":"\\mbfnu","\ud835\udecf":"\\mbfxi","\ud835\uded0":"\\mbfomicron","\ud835\uded1":"\\mbfpi","\ud835\uded2":"\\mbfrho","\ud835\uded3":"\\mbfvarsigma","\ud835\uded4":"\\mbfsigma","\ud835\uded5":"\\mbftau","\ud835\uded6":"\\mbfupsilon","\ud835\uded7":"\\mbfvarphi","\ud835\uded8":"\\mbfchi","\ud835\uded9":"\\mbfpsi","\ud835\udeda":"\\mbfomega","\ud835\udedb":"\\mbfpartial","\ud835\udedc":"\\mbfepsilon","\ud835\udedd":"\\mbfvartheta","\ud835\udede":"\\mbfvarkappa","\ud835\udedf":"\\mbfphi","\ud835\udee0":"\\mbfvarrho","\ud835\udee1":"\\mbfvarpi","\ud835\udee2":"\\mitAlpha","\ud835\udee3":"\\mitBeta","\ud835\udee4":"\\mitGamma","\ud835\udee5":"\\mitDelta","\ud835\udee6":"\\mitEpsilon","\ud835\udee7":"\\mitZeta","\ud835\udee8":"\\mitEta","\ud835\udee9":"\\mitTheta","\ud835\udeea":"\\mitIota","\ud835\udeeb":"\\mitKappa","\ud835\udeec":"\\mitLambda","\ud835\udeed":"\\mitMu","\ud835\udeee":"\\mitNu","\ud835\udeef":"\\mitXi","\ud835\udef0":"\\mitOmicron","\ud835\udef1":"\\mitPi","\ud835\udef2":"\\mitRho","\ud835\udef3":"\\mitvarTheta","\ud835\udef4":"\\mitSigma","\ud835\udef5":"\\mitTau","\ud835\udef6":"\\mitUpsilon","\ud835\udef7":"\\mitPhi","\ud835\udef8":"\\mitChi","\ud835\udef9":"\\mitPsi","\ud835\udefa":"\\mitOmega","\ud835\udefb":"\\mitnabla","\ud835\udefc":"\\mitalpha","\ud835\udefd":"\\mitbeta","\ud835\udefe":"\\mitgamma","\ud835\udeff":"\\mitdelta","\ud835\udf00":"\\mitvarepsilon","\ud835\udf01":"\\mitzeta","\ud835\udf02":"\\miteta","\ud835\udf03":"\\mittheta","\ud835\udf04":"\\mitiota","\ud835\udf05":"\\mitkappa","\ud835\udf06":"\\mitlambda","\ud835\udf07":"\\mitmu","\ud835\udf08":"\\mitnu","\ud835\udf09":"\\mitxi","\ud835\udf0a":"\\mitomicron","\ud835\udf0b":"\\mitpi","\ud835\udf0c":"\\mitrho","\ud835\udf0d":"\\mitvarsigma","\ud835\udf0e":"\\mitsigma","\ud835\udf0f":"\\mittau","\ud835\udf10":"\\mitupsilon","\ud835\udf11":"\\mitvarphi","\ud835\udf12":"\\mitchi","\ud835\udf13":"\\mitpsi","\ud835\udf14":"\\mitomega","\ud835\udf15":"\\mitpartial","\ud835\udf16":"\\mitepsilon","\ud835\udf17":"\\mitvartheta","\ud835\udf18":"\\mitvarkappa","\ud835\udf19":"\\mitphi","\ud835\udf1a":"\\mitvarrho","\ud835\udf1b":"\\mitvarpi","\ud835\udf1c":"\\mbfitAlpha","\ud835\udf1d":"\\mbfitBeta","\ud835\udf1e":"\\mbfitGamma","\ud835\udf1f":"\\mbfitDelta","\ud835\udf20":"\\mbfitEpsilon","\ud835\udf21":"\\mbfitZeta","\ud835\udf22":"\\mbfitEta","\ud835\udf23":"\\mbfitTheta","\ud835\udf24":"\\mbfitIota","\ud835\udf25":"\\mbfitKappa","\ud835\udf26":"\\mbfitLambda","\ud835\udf27":"\\mbfitMu","\ud835\udf28":"\\mbfitNu","\ud835\udf29":"\\mbfitXi","\ud835\udf2a":"\\mbfitOmicron","\ud835\udf2b":"\\mbfitPi","\ud835\udf2c":"\\mbfitRho","\ud835\udf2d":"\\mbfitvarTheta","\ud835\udf2e":"\\mbfitSigma","\ud835\udf2f":"\\mbfitTau","\ud835\udf30":"\\mbfitUpsilon","\ud835\udf31":"\\mbfitPhi","\ud835\udf32":"\\mbfitChi","\ud835\udf33":"\\mbfitPsi","\ud835\udf34":"\\mbfitOmega","\ud835\udf35":"\\mbfitnabla","\ud835\udf36":"\\mbfitalpha","\ud835\udf37":"\\mbfitbeta","\ud835\udf38":"\\mbfitgamma","\ud835\udf39":"\\mbfitdelta","\ud835\udf3a":"\\mbfitvarepsilon","\ud835\udf3b":"\\mbfitzeta","\ud835\udf3c":"\\mbfiteta","\ud835\udf3d":"\\mbfittheta","\ud835\udf3e":"\\mbfitiota","\ud835\udf3f":"\\mbfitkappa","\ud835\udf40":"\\mbfitlambda","\ud835\udf41":"\\mbfitmu","\ud835\udf42":"\\mbfitnu","\ud835\udf43":"\\mbfitxi","\ud835\udf44":"\\mbfitomicron","\ud835\udf45":"\\mbfitpi","\ud835\udf46":"\\mbfitrho","\ud835\udf47":"\\mbfitvarsigma","\ud835\udf48":"\\mbfitsigma","\ud835\udf49":"\\mbfittau","\ud835\udf4a":"\\mbfitupsilon","\ud835\udf4b":"\\mbfitvarphi","\ud835\udf4c":"\\mbfitchi","\ud835\udf4d":"\\mbfitpsi","\ud835\udf4e":"\\mbfitomega","\ud835\udf4f":"\\mbfitpartial","\ud835\udf50":"\\mbfitepsilon","\ud835\udf51":"\\mbfitvartheta","\ud835\udf52":"\\mbfitvarkappa","\ud835\udf53":"\\mbfitphi","\ud835\udf54":"\\mbfitvarrho","\ud835\udf55":"\\mbfitvarpi","\ud835\udf56":"\\mbfsansAlpha","\ud835\udf57":"\\mbfsansBeta","\ud835\udf58":"\\mbfsansGamma","\ud835\udf59":"\\mbfsansDelta","\ud835\udf5a":"\\mbfsansEpsilon","\ud835\udf5b":"\\mbfsansZeta","\ud835\udf5c":"\\mbfsansEta","\ud835\udf5d":"\\mbfsansTheta","\ud835\udf5e":"\\mbfsansIota","\ud835\udf5f":"\\mbfsansKappa","\ud835\udf60":"\\mbfsansLambda","\ud835\udf61":"\\mbfsansMu","\ud835\udf62":"\\mbfsansNu","\ud835\udf63":"\\mbfsansXi","\ud835\udf64":"\\mbfsansOmicron","\ud835\udf65":"\\mbfsansPi","\ud835\udf66":"\\mbfsansRho","\ud835\udf67":"\\mbfsansvarTheta","\ud835\udf68":"\\mbfsansSigma","\ud835\udf69":"\\mbfsansTau","\ud835\udf6a":"\\mbfsansUpsilon","\ud835\udf6b":"\\mbfsansPhi","\ud835\udf6c":"\\mbfsansChi","\ud835\udf6d":"\\mbfsansPsi","\ud835\udf6e":"\\mbfsansOmega","\ud835\udf6f":"\\mbfsansnabla","\ud835\udf70":"\\mbfsansalpha","\ud835\udf71":"\\mbfsansbeta","\ud835\udf72":"\\mbfsansgamma","\ud835\udf73":"\\mbfsansdelta","\ud835\udf74":"\\mbfsansvarepsilon","\ud835\udf75":"\\mbfsanszeta","\ud835\udf76":"\\mbfsanseta","\ud835\udf77":"\\mbfsanstheta","\ud835\udf78":"\\mbfsansiota","\ud835\udf79":"\\mbfsanskappa","\ud835\udf7a":"\\mbfsanslambda","\ud835\udf7b":"\\mbfsansmu","\ud835\udf7c":"\\mbfsansnu","\ud835\udf7d":"\\mbfsansxi","\ud835\udf7e":"\\mbfsansomicron","\ud835\udf7f":"\\mbfsanspi","\ud835\udf80":"\\mbfsansrho","\ud835\udf81":"\\mbfsansvarsigma","\ud835\udf82":"\\mbfsanssigma","\ud835\udf83":"\\mbfsanstau","\ud835\udf84":"\\mbfsansupsilon","\ud835\udf85":"\\mbfsansvarphi","\ud835\udf86":"\\mbfsanschi","\ud835\udf87":"\\mbfsanspsi","\ud835\udf88":"\\mbfsansomega","\ud835\udf89":"\\mbfsanspartial","\ud835\udf8a":"\\mbfsansepsilon","\ud835\udf8b":"\\mbfsansvartheta","\ud835\udf8c":"\\mbfsansvarkappa","\ud835\udf8d":"\\mbfsansphi","\ud835\udf8e":"\\mbfsansvarrho","\ud835\udf8f":"\\mbfsansvarpi","\ud835\udf90":"\\mbfitsansAlpha","\ud835\udf91":"\\mbfitsansBeta","\ud835\udf92":"\\mbfitsansGamma","\ud835\udf93":"\\mbfitsansDelta","\ud835\udf94":"\\mbfitsansEpsilon","\ud835\udf95":"\\mbfitsansZeta","\ud835\udf96":"\\mbfitsansEta","\ud835\udf97":"\\mbfitsansTheta","\ud835\udf98":"\\mbfitsansIota","\ud835\udf99":"\\mbfitsansKappa","\ud835\udf9a":"\\mbfitsansLambda","\ud835\udf9b":"\\mbfitsansMu","\ud835\udf9c":"\\mbfitsansNu","\ud835\udf9d":"\\mbfitsansXi","\ud835\udf9e":"\\mbfitsansOmicron","\ud835\udf9f":"\\mbfitsansPi","\ud835\udfa0":"\\mbfitsansRho","\ud835\udfa1":"\\mbfitsansvarTheta","\ud835\udfa2":"\\mbfitsansSigma","\ud835\udfa3":"\\mbfitsansTau","\ud835\udfa4":"\\mbfitsansUpsilon","\ud835\udfa5":"\\mbfitsansPhi","\ud835\udfa6":"\\mbfitsansChi","\ud835\udfa7":"\\mbfitsansPsi","\ud835\udfa8":"\\mbfitsansOmega","\ud835\udfa9":"\\mbfitsansnabla","\ud835\udfaa":"\\mbfitsansalpha","\ud835\udfab":"\\mbfitsansbeta","\ud835\udfac":"\\mbfitsansgamma","\ud835\udfad":"\\mbfitsansdelta","\ud835\udfae":"\\mbfitsansvarepsilon","\ud835\udfaf":"\\mbfitsanszeta","\ud835\udfb0":"\\mbfitsanseta","\ud835\udfb1":"\\mbfitsanstheta","\ud835\udfb2":"\\mbfitsansiota","\ud835\udfb3":"\\mbfitsanskappa","\ud835\udfb4":"\\mbfitsanslambda","\ud835\udfb5":"\\mbfitsansmu","\ud835\udfb6":"\\mbfitsansnu","\ud835\udfb7":"\\mbfitsansxi","\ud835\udfb8":"\\mbfitsansomicron","\ud835\udfb9":"\\mbfitsanspi","\ud835\udfba":"\\mbfitsansrho","\ud835\udfbb":"\\mbfitsansvarsigma","\ud835\udfbc":"\\mbfitsanssigma","\ud835\udfbd":"\\mbfitsanstau","\ud835\udfbe":"\\mbfitsansupsilon","\ud835\udfbf":"\\mbfitsansvarphi","\ud835\udfc0":"\\mbfitsanschi","\ud835\udfc1":"\\mbfitsanspsi","\ud835\udfc2":"\\mbfitsansomega","\ud835\udfc3":"\\mbfitsanspartial","\ud835\udfc4":"\\mbfitsansepsilon","\ud835\udfc5":"\\mbfitsansvartheta","\ud835\udfc6":"\\mbfitsansvarkappa","\ud835\udfc7":"\\mbfitsansphi","\ud835\udfc8":"\\mbfitsansvarrho","\ud835\udfc9":"\\mbfitsansvarpi","\ud835\udfca":"\\mbfDigamma","\ud835\udfcb":"\\mbfdigamma","\ud835\udfce":"\\mbfzero","\ud835\udfcf":"\\mbfone","\ud835\udfd0":"\\mbftwo","\ud835\udfd1":"\\mbfthree","\ud835\udfd2":"\\mbffour","\ud835\udfd3":"\\mbffive","\ud835\udfd4":"\\mbfsix","\ud835\udfd5":"\\mbfseven","\ud835\udfd6":"\\mbfeight","\ud835\udfd7":"\\mbfnine","\ud835\udfd8":"\\Bbbzero","\ud835\udfd9":"\\Bbbone","\ud835\udfda":"\\Bbbtwo","\ud835\udfdb":"\\Bbbthree","\ud835\udfdc":"\\Bbbfour","\ud835\udfdd":"\\Bbbfive","\ud835\udfde":"\\Bbbsix","\ud835\udfdf":"\\Bbbseven","\ud835\udfe0":"\\Bbbeight","\ud835\udfe1":"\\Bbbnine","\ud835\udfe2":"\\msanszero","\ud835\udfe3":"\\msansone","\ud835\udfe4":"\\msanstwo","\ud835\udfe5":"\\msansthree","\ud835\udfe6":"\\msansfour","\ud835\udfe7":"\\msansfive","\ud835\udfe8":"\\msanssix","\ud835\udfe9":"\\msansseven","\ud835\udfea":"\\msanseight","\ud835\udfeb":"\\msansnine","\ud835\udfec":"\\mbfsanszero","\ud835\udfed":"\\mbfsansone","\ud835\udfee":"\\mbfsanstwo","\ud835\udfef":"\\mbfsansthree","\ud835\udff0":"\\mbfsansfour","\ud835\udff1":"\\mbfsansfive","\ud835\udff2":"\\mbfsanssix","\ud835\udff3":"\\mbfsansseven","\ud835\udff4":"\\mbfsanseight","\ud835\udff5":"\\mbfsansnine","\ud835\udff6":"\\mttzero","\ud835\udff7":"\\mttone","\ud835\udff8":"\\mtttwo","\ud835\udff9":"\\mttthree","\ud835\udffa":"\\mttfour","\ud835\udffb":"\\mttfive","\ud835\udffc":"\\mttsix","\ud835\udffd":"\\mttseven","\ud835\udffe":"\\mtteight","\ud835\udfff":"\\mttnine","\ud83b\udef0":"\\arabicmaj","\ud83b\udef1":"\\arabichad"}};
 
 function det(a, b, c, d, e, f, g, h, i) {
   return a * e * i + b * f * g + c * d * h - a * f * h - b * d * i - c * e * g;
@@ -7139,7 +7742,25 @@ function describeObject(o) {
 function buildNamesRow(obj) {
   var row = document.createElement("div");
   row.style.cssText =
-    "display:grid;grid-template-columns:108px minmax(160px,1fr) 72px 70px 72px 28px;align-items:center;gap:6px;padding:2px 4px;border-radius:6px;min-width:548px;box-sizing:border-box;";
+    "display:grid;grid-template-columns:42px 108px minmax(160px,1fr) 62px 72px 70px 72px 28px;align-items:center;gap:6px;padding:2px 4px;border-radius:6px;min-width:664px;box-sizing:border-box;";
+  var select = document.createElement("input");
+  select.type = "checkbox";
+  select.title = "Add or remove this object from the canvas selection";
+  select.addEventListener("click", function (event) { event.stopPropagation(); });
+  select.addEventListener("change", function () {
+    if (select.checked !== isDiagramObjectSelected(obj)) selectDiagramObject(obj, true);
+    draw();
+  });
+  select.addEventListener("keydown", function (event) {
+    if (event.key === "Delete" || event.key === "Backspace") {
+      deleteSelected();
+    } else if (event.key === "Escape") {
+      selectDiagramObject(null, false);
+      draw();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
   var desc = document.createElement("span");
   desc.style.cssText =
     "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.7;";
@@ -7152,9 +7773,11 @@ function buildNamesRow(obj) {
     input.rows = Math.max(1, Math.min(5, lineCount));
   }
   input.addEventListener("focus", function () {
-    selectedObject = obj;
-    if (typeof selectedNodes !== "undefined") selectedNodes = [];
+    selectDiagramObject(obj, false);
     draw();
+  });
+  input.addEventListener("mousedown", function (event) {
+    if (event.ctrlKey || event.metaKey) event.preventDefault();
   });
   input.addEventListener("input", function () {
     obj.text = input.value;
@@ -7162,6 +7785,17 @@ function buildNamesRow(obj) {
     draw();
     commitHistoryDebounced();
   });
+  var accept = document.createElement("input");
+  accept.type = "checkbox";
+  accept.title = "Accepting state for DFA/NFA machines";
+  accept.addEventListener("click", function (event) { event.stopPropagation(); });
+  accept.addEventListener("change", function () {
+    flushHistory();
+    obj.isAcceptState = accept.checked;
+    draw();
+    commitHistory();
+  });
+  if (!(obj instanceof Node)) accept.style.visibility = "hidden";
   var weightInput = document.createElement("input");
   weightInput.type = "number";
   weightInput.step = "any";
@@ -7199,16 +7833,24 @@ function buildNamesRow(obj) {
   del.title = "Delete";
   del.style.cssText = "padding:4px;";
   del.addEventListener("click", function () {
-    selectedObject = obj;
+    selectDiagramObject(obj, false);
     deleteSelected();
   });
+  row.addEventListener("click", function (event) {
+    var additive = event.ctrlKey || event.metaKey;
+    if (event.target !== row && event.target !== desc && !(event.target === input && additive)) return;
+    selectDiagramObject(obj, additive);
+    draw();
+  });
+  row.appendChild(select);
   row.appendChild(desc);
   row.appendChild(input);
+  row.appendChild(accept);
   row.appendChild(weightInput);
   row.appendChild(lineBreakButton);
   row.appendChild(modeButton);
   row.appendChild(del);
-  return { obj: obj, row: row, desc: desc, input: input, weightInput: weightInput, modeButton: modeButton, lineBreakButton: lineBreakButton };
+  return { obj: obj, row: row, desc: desc, input: input, select: select, accept: accept, weightInput: weightInput, modeButton: modeButton, lineBreakButton: lineBreakButton };
 }
 
 // Called from draw(). Rebuilds the rows only when the set of objects changes,
@@ -7256,8 +7898,14 @@ function refreshNamesPanel() {
     if (document.activeElement !== r.weightInput && r.weightInput.value !== String(weightValue == null ? "0" : weightValue)) {
       r.weightInput.value = weightValue == null ? "0" : String(weightValue);
     }
-    var isSel = r.obj === selectedObject || (typeof selectedNodes !== "undefined" && selectedNodes.indexOf(r.obj) >= 0);
+    var isSel = isDiagramObjectSelected(r.obj);
     r.row.style.background = isSel ? "rgba(99,102,241,0.18)" : "transparent";
+    r.select.checked = isSel;
+    r.select.setAttribute("aria-label", "Select " + d);
+    if (r.obj instanceof Node) {
+      r.accept.checked = !!r.obj.isAcceptState;
+      r.accept.setAttribute("aria-label", "Accepting state " + nameOfNode(r.obj));
+    }
     var mode = labelModeOf(r.obj);
     var modeName = mode === "typst" ? "Typst" : mode === "lean4" ? "Unicode" : "LaTeX";
     r.modeButton.textContent = modeName;
@@ -7298,8 +7946,8 @@ function wireNamesUI() {
   list.style.cssText = "max-height:270px;overflow:auto;";
   var columns = document.createElement("div");
   columns.style.cssText =
-    "display:grid;grid-template-columns:108px minmax(160px,1fr) 72px 70px 72px 28px;gap:6px;padding:4px 4px;color:var(--text-muted);font-size:0.78rem;font-weight:600;min-width:548px;box-sizing:border-box;";
-  ["Object", "Name / label", "Weight", "New line", "Format", ""].forEach(function (name) {
+    "display:grid;grid-template-columns:42px 108px minmax(160px,1fr) 62px 72px 70px 72px 28px;gap:6px;padding:4px 4px;color:var(--text-muted);font-size:0.78rem;font-weight:600;min-width:664px;box-sizing:border-box;";
+  ["Select", "Object", "Name / label", "Accept", "Weight", "New line", "Format", ""].forEach(function (name) {
     var column = document.createElement("span");
     column.textContent = name;
     columns.appendChild(column);
@@ -7309,18 +7957,21 @@ function wireNamesUI() {
   heading.appendChild(title);
   heading.appendChild(allModes);
   panel.appendChild(heading);
+  var help = document.createElement("div");
+  help.style.cssText = "font-size:0.85rem;color:var(--text-muted);margin-bottom:4px;";
+  help.textContent = "Use Select or Ctrl/Cmd+click to add or remove objects; selection is shared with the canvas. Accept marks DFA/NFA accepting states.";
+  panel.appendChild(help);
   list.appendChild(columns);
   list.appendChild(rows);
   panel.appendChild(list);
 
-  // directly below the diagram
-  canvas.parentNode.insertBefore(panel, canvas.nextSibling);
+  var canvasWrap = canvas.parentNode;
+  canvasWrap.parentNode.insertBefore(panel, canvasWrap.nextSibling);
   refreshNamesPanel();
 }
 
-// Page-sized canvas at 96 px per inch, growing downward one page at a time.
-// State x positions stay within the outer page margins. Y remains continuous
-// across pages; rendering clips states and transitions to printable columns.
+// Page-sized canvas at 96 px per inch. Portrait pages stack vertically; landscape
+// and presentation slides share a row. Rendering clips to printable areas.
 
 var PX_PER_INCH = 96;
 var PAGE_MARGIN_PRESETS = {
@@ -7372,7 +8023,16 @@ var constrainToMargins = true; // serialized as before; now locks state and labe
 var showCurveHandles = true;
 var includeCurveHandlesInExports = false;
 var MAX_PAGES = 20;
-var PAGE_SIZES = { letter: { label: "US Letter", w: 8.5, h: 11 }, a4: { label: "A4", w: 210 / 25.4, h: 297 / 25.4 } };
+var PAGE_SIZES = {
+  letter: { label: "US Letter", w: 8.5, h: 11, paper: "us-letter" },
+  a4: { label: "A4", w: 210 / 25.4, h: 297 / 25.4, paper: "a4" },
+  "letter-landscape": { label: "US Letter landscape", w: 11, h: 8.5 },
+  "a4-landscape": { label: "A4 landscape", w: 297 / 25.4, h: 210 / 25.4 },
+  "slide-16-9": { label: "Presentation 16:9", w: 13 + 1 / 3, h: 7.5 },
+  "slide-ieee": { label: "IEEE presentation 16:9 (28 pt text)", w: 13 + 1 / 3, h: 7.5 },
+  "slide-16-10": { label: "Presentation 16:10", w: 12, h: 7.5 },
+  "slide-4-3": { label: "Presentation 4:3", w: 10, h: 7.5 },
+};
 var pageSizeKey = "letter";
 var pageCount = 1;
 var __pagesLast = "";
@@ -7384,6 +8044,105 @@ function editorPixelRatio() { return Math.max(1, Number(window.devicePixelRatio)
 
 function pageHeightPx() {
   return Math.round(PAGE_SIZES[pageSizeKey].h * PX_PER_INCH);
+}
+
+function pagesLayOutHorizontally(key) {
+  key = key || pageSizeKey;
+  return key === "letter-landscape" || key === "a4-landscape" ||
+    key === "slide-16-9" || key === "slide-ieee" || key === "slide-16-10" || key === "slide-4-3";
+}
+
+function pageOrigin(page) {
+  return pagesLayOutHorizontally()
+    ? { x: page * pageWidthPx(), y: 0 }
+    : { x: 0, y: page * pageHeightPx() };
+}
+
+function canvasWidthPx() {
+  return pageWidthPx() * (pagesLayOutHorizontally() ? pageCount : 1);
+}
+
+function canvasHeightPx() {
+  return pageHeightPx() * (pagesLayOutHorizontally() ? 1 : pageCount);
+}
+
+function pageIndexForPosition(x, y) {
+  var coordinate = pagesLayOutHorizontally() ? x / pageWidthPx() : y / pageHeightPx();
+  return Math.max(0, Math.min(Math.max(1, pageCount) - 1, Math.floor(coordinate)));
+}
+
+function remapDiagramForPageSize(oldKey, newKey) {
+  var oldHorizontal = pagesLayOutHorizontally(oldKey);
+  var newHorizontal = pagesLayOutHorizontally(newKey);
+  if (oldHorizontal === newHorizontal && !(oldHorizontal && oldKey !== newKey)) return;
+  var oldSize = PAGE_SIZES[oldKey], newSize = PAGE_SIZES[newKey];
+  var oldWidth = Math.round(oldSize.w * PX_PER_INCH), oldHeight = Math.round(oldSize.h * PX_PER_INCH);
+  var newWidth = Math.round(newSize.w * PX_PER_INCH), newHeight = Math.round(newSize.h * PX_PER_INCH);
+  function remap(point) {
+    if (oldHorizontal && newHorizontal) {
+      var page = Math.max(0, Math.floor(point.x / oldWidth));
+      return {
+        x: page * newWidth + (point.x - page * oldWidth) * newWidth / oldWidth,
+        y: point.y * newHeight / oldHeight,
+      };
+    }
+    if (oldHorizontal) {
+      var page = Math.max(0, Math.floor(point.x / oldWidth));
+      var localX = point.x - page * oldWidth;
+      return {
+        x: point.y * newWidth / oldHeight,
+        y: page * newHeight + localX * newHeight / oldWidth,
+      };
+    }
+    var page = Math.max(0, Math.floor(point.y / oldHeight));
+    var localY = point.y - page * oldHeight;
+    return {
+      x: page * newWidth + localY * newWidth / oldHeight,
+      y: point.x * newHeight / oldWidth,
+    };
+  }
+  if (typeof nodes !== "undefined") nodes.forEach(function (node) {
+    var point = remap(node);
+    node.x = point.x;
+    node.y = point.y;
+  });
+  if (oldHorizontal !== newHorizontal && typeof links !== "undefined") {
+    function transposeCurveHandles(point) {
+      if (!point || typeof point !== "object") return;
+      Object.keys(point).forEach(function (key) {
+        if (key === "perpendicular" && typeof point[key] === "number") point[key] = -point[key];
+        else if (point[key] && typeof point[key] === "object") transposeCurveHandles(point[key]);
+      });
+    }
+    var linksToTranspose = links.slice();
+    if (typeof currentLink !== "undefined" && currentLink && linksToTranspose.indexOf(currentLink) < 0) {
+      linksToTranspose.push(currentLink);
+    }
+    linksToTranspose.forEach(function (link) {
+      if (!link) return;
+      var labelDx = link.labelDx;
+      link.labelDx = link.labelDy;
+      link.labelDy = labelDx;
+      if (typeof link.deltaX === "number" && typeof link.deltaY === "number") {
+        var deltaX = link.deltaX;
+        link.deltaX = link.deltaY;
+        link.deltaY = deltaX;
+      }
+      if (typeof link.anchorAngle === "number") link.anchorAngle = Math.PI / 2 - link.anchorAngle;
+      if (typeof link.perpendicularPart === "number") link.perpendicularPart = -link.perpendicularPart;
+      transposeCurveHandles(link.curvePoints);
+    });
+  }
+  [
+    ["captionX", "captionY"],
+    ["captionAlphabetX", "captionAlphabetY"],
+    ["captionLanguageX", "captionLanguageY"],
+  ].forEach(function (pair) {
+    if (typeof window === "undefined" || typeof window[pair[0]] !== "number" || typeof window[pair[1]] !== "number") return;
+    var point = remap({ x: window[pair[0]], y: window[pair[1]] });
+    window[pair[0]] = point.x;
+    window[pair[1]] = point.y;
+  });
 }
 
 // ---- per-page margins ------------------------------------------------------------------------
@@ -7507,7 +8266,7 @@ function marginsAt(margins, p) {
 }
 
 function pageIndexForY(y) {
-  return Math.max(0, Math.min(Math.max(1, pageCount) - 1, Math.floor(y / pageHeightPx())));
+  return pageIndexForPosition(0, y);
 }
 
 function afterMarginChange(redraw) {
@@ -7590,6 +8349,7 @@ function setPageMargins(margins, redraw) {
 }
 
 function setPageSize(key, redraw) {
+  if (PAGE_SIZES[key] && key !== pageSizeKey) remapDiagramForPageSize(pageSizeKey, key);
   pageSizeKey = PAGE_SIZES[key] ? key : "letter";
   if (pageMargins.preset !== "custom" && pageMargins.preset !== "custom2") {
     var preset = marginPresetValues(pageMargins.preset, pageSizeKey);
@@ -7606,6 +8366,18 @@ function setPageSize(key, redraw) {
   if (redraw && typeof draw === "function") draw();
 }
 
+function selectPageSize(key) {
+  if (key === "slide-ieee") {
+    var fontSize = Math.ceil((28 / 0.75 / styleDiagramScale) * 1000) / 1000;
+    applyStyle({ stateFontSize: fontSize, linkFontSize: fontSize }, true);
+    syncStyleInputs();
+    clearPageMarginOverrides();
+    pageMarginMode = "all";
+    setPageMargins({ preset: "custom", top: 0, bottom: 0, left: 0, right: 0 }, false);
+  }
+  setPageSize(key, true);
+}
+
 // The plain fields are the effective outer margins. .base preserves the selected
 // profile margins so two-column exports can keep edge/per-column overrides local.
 function pageMarginsForExport() {
@@ -7619,12 +8391,13 @@ function pageMarginsForExport() {
 }
 
 function printableColumnRects(page, margins) {
+  var origin = pageOrigin(page);
   var base = margins && margins.base ? margins.base : pageMargins;
   if (pageColumnCount() !== 2) {
     var pageMargin = marginsForColumn(page, 0);
-    var left = pageMargin.left * PX_PER_INCH;
-    var right = pageWidthPx() - pageMargin.right * PX_PER_INCH;
-    var top = page * pageHeightPx() + pageMargin.top * PX_PER_INCH;
+    var left = origin.x + pageMargin.left * PX_PER_INCH;
+    var right = origin.x + pageWidthPx() - pageMargin.right * PX_PER_INCH;
+    var top = origin.y + pageMargin.top * PX_PER_INCH;
     var height = Math.max(0, pageHeightPx() - (pageMargin.top + pageMargin.bottom) * PX_PER_INCH);
     return [{ x: left, y: top, width: Math.max(0, right - left), height: height }];
   }
@@ -7638,8 +8411,8 @@ function printableColumnRects(page, margins) {
   function rect(column) {
     var cm = columnMargins[column];
     return {
-      x: left + column * (columnWidth + gutter) + (cm.left - base.left) * PX_PER_INCH,
-      y: page * pageHeightPx() + cm.top * PX_PER_INCH,
+      x: origin.x + left + column * (columnWidth + gutter) + (cm.left - base.left) * PX_PER_INCH,
+      y: origin.y + cm.top * PX_PER_INCH,
       width: Math.max(0, columnWidth - ((cm.left - base.left) + (cm.right - base.right)) * PX_PER_INCH),
       height: Math.max(0, pageHeightPx() - (cm.top + cm.bottom) * PX_PER_INCH),
     };
@@ -7658,8 +8431,11 @@ function nodeColumnCopies(node, page, margins) {
   if (!constrainToMargins || pageColumnCount() !== 2) return [{ x: node.x, columnIndex: null }];
   var columns = printableColumnRects(page, margins);
   if (columns.length !== 2) return [{ x: node.x, columnIndex: null }];
+  var localX = node.x - pageOrigin(page).x;
   var leftEdge = columns[0].x + columns[0].width;
   var rightEdge = columns[1].x;
+  leftEdge -= pageOrigin(page).x;
+  rightEdge -= pageOrigin(page).x;
   var gap = rightEdge - leftEdge;
   if (gap <= 0) return [{ x: node.x, columnIndex: null }];
   var textWidth = 0;
@@ -7667,16 +8443,17 @@ function nodeColumnCopies(node, page, margins) {
     textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || "", node.labelMode), styleStateFontSize);
   }
   var reach = Math.max(nodeRadius, textWidth / 2) + 2;
-  if (node.x >= leftEdge && node.x <= rightEdge) {
-    return [{ x: leftEdge, columnIndex: 0 }, { x: rightEdge, columnIndex: 1 }];
+  var offsetX = pageOrigin(page).x;
+  if (localX >= leftEdge && localX <= rightEdge) {
+    return [{ x: offsetX + leftEdge, columnIndex: 0 }, { x: offsetX + rightEdge, columnIndex: 1 }];
   }
-  if (node.x < leftEdge && leftEdge - node.x <= reach) {
+  if (localX < leftEdge && leftEdge - localX <= reach) {
     return [{ x: node.x, columnIndex: 0 }, { x: node.x + gap, columnIndex: 1 }];
   }
-  if (node.x > rightEdge && node.x - rightEdge <= reach) {
+  if (localX > rightEdge && localX - rightEdge <= reach) {
     return [{ x: node.x - gap, columnIndex: 0 }, { x: node.x, columnIndex: 1 }];
   }
-  return [{ x: node.x, columnIndex: node.x > rightEdge ? 1 : 0 }];
+  return [{ x: node.x, columnIndex: localX > rightEdge ? 1 : 0 }];
 }
 
 function nodeColumnCenters(node, page, margins) {
@@ -7692,7 +8469,8 @@ function pageFitLayout(margins) {
   var width = pageWidthPx(), height = pageHeightPx();
   var innerW = width - (margins.left + margins.right) * PX_PER_INCH;
   var innerH = height - (margins.top + margins.bottom) * PX_PER_INCH;
-  var safe = Math.max(nodeRadius + styleLinkFontSize + styleArrowSize, styleStateFontSize * 3);
+  var scale = typeof styleDiagramScale === "number" && isFinite(styleDiagramScale) ? styleDiagramScale : 1;
+  var safe = Math.max((nodeRadius + styleLinkFontSize + styleArrowSize) * scale, styleStateFontSize * 3 * scale);
   safe = Math.min(safe, Math.max(0, Math.min(innerW, innerH) / 2 - 2));
   var scale = Math.max(0.01, Math.min((innerW - safe * 2) / width, (innerH - safe * 2) / height));
   return {
@@ -7725,43 +8503,50 @@ function setPageColumnGapInches(value, redraw) {
 function clampToPrintable(x, y, insetX, insetY) {
   insetX = Math.max(0, Number(insetX) || 0);
   insetY = Math.max(0, Number(insetY == null ? insetX : insetY) || 0);
-  var h = pageHeightPx();
-  var p = 0, bestDistance = Infinity, bestY = y;
+  var best = null;
   for (var candidate = 0; candidate < pageCount; candidate++) {
     var cm = marginsForPage(candidate);
-    var candidateMin = candidate * h + cm.top * PX_PER_INCH + insetY;
-    var candidateMax = (candidate + 1) * h - cm.bottom * PX_PER_INCH - insetY;
-    if (candidateMax < candidateMin) candidateMin = candidateMax = candidate * h + h / 2;
-    var candidateY = Math.max(candidateMin, Math.min(candidateMax, y));
-    var distance = Math.abs(candidateY - y);
-    if (distance < bestDistance) { bestDistance = distance; p = candidate; bestY = candidateY; }
+    var origin = pageOrigin(candidate);
+    var minX = origin.x + cm.left * PX_PER_INCH + insetX;
+    var maxX = origin.x + pageWidthPx() - cm.right * PX_PER_INCH - insetX;
+    var minY = origin.y + cm.top * PX_PER_INCH + insetY;
+    var maxY = origin.y + pageHeightPx() - cm.bottom * PX_PER_INCH - insetY;
+    if (maxX < minX) minX = maxX = origin.x + pageWidthPx() / 2;
+    if (maxY < minY) minY = maxY = origin.y + pageHeightPx() / 2;
+    var candidateX = Math.max(minX, Math.min(maxX, x));
+    var candidateY = Math.max(minY, Math.min(maxY, y));
+    var dx = candidateX - x, dy = candidateY - y;
+    var distance = dx * dx + dy * dy;
+    if (!best || distance < best.distance) best = { x: candidateX, y: candidateY, page: candidate, distance: distance };
   }
-  var pm = marginsForPage(p);
-  var minX = pm.left * PX_PER_INCH + insetX;
-  var maxX = pageWidthPx() - pm.right * PX_PER_INCH - insetX;
-  var minY = p * h + pm.top * PX_PER_INCH + insetY;
-  var maxY = (p + 1) * h - pm.bottom * PX_PER_INCH - insetY;
-  if (maxX < minX) minX = maxX = w / 2;
-  if (maxY < minY) minY = maxY = p * h + h / 2;
-  return { x: Math.max(minX, Math.min(maxX, x)), y: bestY, page: p };
+  return best;
 }
 
 function constrainNodeToMargins(node) {
   if (!constrainToMargins || !node) return;
+  var scale = typeof styleDiagramScale === "number" && isFinite(styleDiagramScale) ? styleDiagramScale : 1;
   var textWidth = 0;
   if (canvas && typeof labelSegments === "function") {
     textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || "", node.labelMode), styleStateFontSize);
   }
-  var insetX = Math.max(nodeRadius, textWidth / 2) + 2;
-  var insetY = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
-  var pm = marginsForPage(pageIndexForY(node.y));       // left/right come from the page the state sits on
-  var minX = pm.left * PX_PER_INCH + insetX;
-  var maxX = pageWidthPx() - pm.right * PX_PER_INCH - insetX;
-  if (maxX < minX) minX = maxX = w / 2;
+  var insetX = Math.max(nodeRadius, textWidth / 2) * scale + 2;
+  var insetY = Math.max(nodeRadius, styleStateFontSize * 0.75) * scale + 2;
+  var page = pageIndexForPosition(node.x, node.y);
+  var origin = pageOrigin(page);
+  var pm = marginsForPage(page);       // left/right come from the page the state sits on
+  var minX = origin.x + pm.left * PX_PER_INCH + insetX;
+  var maxX = origin.x + pageWidthPx() - pm.right * PX_PER_INCH - insetX;
+  if (maxX < minX) minX = maxX = origin.x + pageWidthPx() / 2;
   node.x = Math.max(minX, Math.min(maxX, node.x));
-  // Keep the first page's top boundary, but let states cross every lower
-  // page seam. Rendering projects the crossing fragment into the next page.
-  node.y = Math.max(marginsForPage(0).top * PX_PER_INCH + insetY, node.y);
+  if (pagesLayOutHorizontally()) {
+    var minY = origin.y + pm.top * PX_PER_INCH + insetY;
+    var maxY = origin.y + pageHeightPx() - pm.bottom * PX_PER_INCH - insetY;
+    if (maxY < minY) minY = maxY = origin.y + pageHeightPx() / 2;
+    node.y = Math.max(minY, Math.min(maxY, node.y));
+  } else {
+    // In paper layout, states may cross lower page seams; rendering projects them onto both pages.
+    node.y = Math.max(marginsForPage(0).top * PX_PER_INCH + insetY, node.y);
+  }
 }
 
 function clampNodePosition(x, y) {
@@ -7771,9 +8556,55 @@ function clampNodePosition(x, y) {
 }
 
 function lowestContentY() {
-  var y = 0;
-  for (var i = 0; i < nodes.length; i++) y = Math.max(y, nodes[i].y + nodeRadius);
-  return y;
+  var edge = 0;
+  var scale = typeof styleDiagramScale === "number" && isFinite(styleDiagramScale) ? styleDiagramScale : 1;
+  for (var i = 0; i < nodes.length; i++) {
+    var coordinate = pagesLayOutHorizontally() ? nodes[i].x : nodes[i].y;
+    edge = Math.max(edge, coordinate + nodeRadius * scale);
+  }
+  return edge;
+}
+
+function lastPageStartCoordinate() {
+  return (pageCount - 1) * (pagesLayOutHorizontally() ? pageWidthPx() : pageHeightPx());
+}
+
+function syncCanvasScroll() {
+  var controls = document.getElementById("canvas-scroll-controls");
+  var wrap = document.getElementById("canvas-wrap");
+  var scrollbar = document.getElementById("canvas-scrollbar");
+  if (!controls || !wrap || !scrollbar) return;
+  var overflow = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+  controls.hidden = overflow <= 1;
+  if (controls.hidden) return;
+  scrollbar.firstElementChild.style.width = (scrollbar.clientWidth + overflow) + "px";
+  scrollbar.scrollLeft = wrap.scrollLeft;
+}
+
+function wireCanvasScroll() {
+  var wrap = document.getElementById("canvas-wrap");
+  var scrollbar = document.getElementById("canvas-scrollbar");
+  var left = document.getElementById("canvas-scroll-left");
+  var right = document.getElementById("canvas-scroll-right");
+  if (!wrap || !scrollbar || !left || !right) return;
+  wrap.addEventListener("scroll", function () { scrollbar.scrollLeft = wrap.scrollLeft; });
+  scrollbar.addEventListener("scroll", function () { wrap.scrollLeft = scrollbar.scrollLeft; });
+  scrollbar.addEventListener("wheel", function (event) {
+    if (!event.deltaY || event.ctrlKey) return;
+    var before = scrollbar.scrollLeft;
+    scrollbar.scrollLeft += event.deltaY;
+    if (scrollbar.scrollLeft !== before) event.preventDefault();
+  }, { passive: false });
+  left.addEventListener("click", function () { wrap.scrollLeft -= wrap.clientWidth * 0.8; });
+  right.addEventListener("click", function () { wrap.scrollLeft += wrap.clientWidth * 0.8; });
+  if (typeof ResizeObserver === "function") {
+    var observer = new ResizeObserver(syncCanvasScroll);
+    observer.observe(wrap);
+    observer.observe(canvas);
+  } else {
+    window.addEventListener("resize", syncCanvasScroll);
+  }
+  syncCanvasScroll();
 }
 
 function setPageCount(n) {
@@ -7782,15 +8613,22 @@ function setPageCount(n) {
   if (n > MAX_PAGES) n = MAX_PAGES;
   pageCount = n;
   if (typeof canvas !== "undefined" && canvas) {
-    var w = pageWidthPx();
-    var h = pageHeightPx() * n;
+    var w = canvasWidthPx();
+    var h = canvasHeightPx();
     var ratio = editorPixelRatio();
     if (canvas.width !== Math.round(w * ratio)) canvas.width = Math.round(w * ratio);
     if (canvas.height !== Math.round(h * ratio)) canvas.height = Math.round(h * ratio);
-    canvas.style.width = "100%";
-    canvas.style.maxWidth = w + "px";
+    var zoom = typeof editorZoom === "number" && isFinite(editorZoom) ? editorZoom : 1;
+    if (pagesLayOutHorizontally() && n > 1) {
+      canvas.style.width = (w * zoom) + "px";
+      canvas.style.maxWidth = "none";
+    } else {
+      canvas.style.width = (100 * zoom) + "%";
+      canvas.style.maxWidth = (pageWidthPx() * zoom) + "px";
+    }
     canvas.style.height = "auto";
   }
+  syncCanvasScroll();
   __pagesLast = "";
   syncPagesUI();
 }
@@ -7807,11 +8645,11 @@ function drawPageGuides(c) {
   c.fillStyle = fg;
   c.lineWidth = 1;
   for (var p = 0; p < pageCount; p++) {
-    var top = p * h;
+    var origin = pageOrigin(p);
     var pm = marginsForPage(p);
     c.globalAlpha = 0.35;
     c.setLineDash([]);
-    c.strokeRect(0.5, top + 0.5, w - 1, h - 1);
+    c.strokeRect(origin.x + 0.5, origin.y + 0.5, w - 1, h - 1);
     c.globalAlpha = 0.18;
     c.setLineDash([6, 6]);
     printableColumnRects(p, pm).forEach(function (rect) {
@@ -7820,7 +8658,7 @@ function drawPageGuides(c) {
     c.globalAlpha = 0.45;
     c.setLineDash([]);
     c.font = "12px sans-serif";
-    c.fillText("Page " + (p + 1), 8, top + 16);
+    c.fillText("Page " + (p + 1), origin.x + 8, origin.y + 16);
   }
   c.restore();
 }
@@ -7834,7 +8672,7 @@ function addPage() {
 }
 
 function removeLastPage() {
-  if (pageCount <= 1 || lowestContentY() > (pageCount - 1) * pageHeightPx()) return;
+  if (pageCount <= 1 || lowestContentY() > lastPageStartCoordinate()) return;
   flushHistory();
   setPageCount(pageCount - 1);
   draw();
@@ -7847,7 +8685,7 @@ function syncPagesUI() {
   var add = document.getElementById("pages-add");
   var remove = document.getElementById("pages-remove");
   if (!info || !add || !remove) return;
-  var canRemove = pageCount > 1 && lowestContentY() <= (pageCount - 1) * pageHeightPx();
+  var canRemove = pageCount > 1 && lowestContentY() <= lastPageStartCoordinate();
   var key = pageCount + "|" + canRemove + "|" + JSON.stringify(pageMargins) + "|" + constrainToMargins + "|" + pageSizeKey;
   if (key === __pagesLast) return;
   __pagesLast = key;
@@ -7856,6 +8694,9 @@ function syncPagesUI() {
     pageCount + (pageCount === 1 ? " page" : " pages") + " \u00b7 " + size.label + " " +
     size.w.toFixed(2) + "\u00d7" + size.h.toFixed(2) + " in \u00b7 " + PAGE_MARGIN_PRESETS[pageMargins.preset].label +
     " margins (T " + pageMargins.top + ' in, B ' + pageMargins.bottom + ' in, L ' + pageMargins.left + ' in, R ' + pageMargins.right + " in)" +
+    (pagesLayOutHorizontally()
+      ? " \u00b7 FSM flow left to right" + (pageCount > 1 ? " \u00b7 slides arranged left to right" : "")
+      : "") +
     (pageColumnCount() === 2 ? " \u00b7 each paper page has left and right columns" : "") + marginModeSummary();
   remove.disabled = !canRemove;
   remove.title = canRemove || pageCount === 1 ? "" : "Move everything off the last page first";
@@ -8079,6 +8920,7 @@ function wirePageMarginModes(anchor) {
 
 function wirePagesUI() {
   if (document.getElementById("pages-row")) return;
+  wireCanvasScroll();
   var row = document.createElement("div");
   row.id = "pages-row";
   row.style.cssText =
@@ -8118,7 +8960,7 @@ function wirePagesUI() {
     sizeSelect.appendChild(option);
   });
   sizeSelect.value = pageSizeKey;
-  sizeSelect.addEventListener("change", function () { setPageSize(sizeSelect.value, true); preset.value = pageMargins.preset; syncPagesUI(); commitHistory(); });
+  sizeSelect.addEventListener("change", function () { selectPageSize(sizeSelect.value); preset.value = pageMargins.preset; syncPagesUI(); commitHistory(); });
   settings.appendChild(sizeSelect);
   settings.appendChild(preset);
   var columnGapLabel = document.createElement("label");
@@ -8181,10 +9023,17 @@ function wirePagesUI() {
     commitHistory();
   });
   row.appendChild(info);
-  canvas.parentNode.insertBefore(row, canvas.nextSibling); // directly under the diagram
-  canvas.parentNode.insertBefore(settings, row.nextSibling);
+  var canvasWrap = canvas.parentNode;
+  var canvasArea = canvasWrap.parentNode;
+  canvasArea.insertBefore(row, canvasWrap.nextSibling);
+  canvasArea.insertBefore(settings, row.nextSibling);
   setPageCount(pageCount); // size the canvas even when nothing was loaded
   wirePageMarginModes(settings);
+  var standardsGuide = document.getElementById("standards-guide");
+  if (standardsGuide) {
+    var marginControls = document.getElementById("page-margin-modes") || settings;
+    canvasArea.insertBefore(standardsGuide, marginControls.nextSibling);
+  }
   wireTypstHelp(document.getElementById("typst-compile-help-slot") || document.getElementById("page-margin-modes") || settings);
 }
 
@@ -8232,6 +9081,7 @@ function serializeState() {
     style: getStyle(),
     pages: pageCount,
     pageSize: pageSizeKey,
+    pageLayout: pagesLayOutHorizontally() ? "horizontal" : "vertical",
     margins: typeof pageBaseMarginsForSave === "function" ? pageBaseMarginsForSave() : pageMarginsForExport(),
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
@@ -8324,6 +9174,7 @@ function deserializeState(data) {
   selectedObject = null;
   if (typeof selectedCaption !== "undefined") selectedCaption = null;
   if (typeof selectedNodes !== "undefined") selectedNodes = [];
+  if (typeof selectedLinks !== "undefined") selectedLinks = [];
   labelModeDefault = normalizeLabelMode(data && data.labelModeDefault);
   sourceRegex = data && typeof data.sourceRegex === "string" ? data.sourceRegex : null;
   sourceRegexSyntax = data && typeof data.sourceRegexSyntax === "string" ? data.sourceRegexSyntax : null;
@@ -8409,6 +9260,21 @@ function deserializeState(data) {
       link.weight = bl.weight == null ? "0" : String(bl.weight);
     }
     if (link) links.push(link);
+  }
+  if ((data.pageSize === "letter-landscape" || data.pageSize === "a4-landscape") && data.pageLayout !== "horizontal") {
+    function moveLegacyLandscapePoint(point) {
+      var page = Math.max(0, Math.min(pageCount - 1, Math.floor(point.y / pageHeightPx())));
+      point.x += page * pageWidthPx();
+      point.y -= page * pageHeightPx();
+    }
+    nodes.forEach(moveLegacyLandscapePoint);
+    [["captionX", "captionY"], ["captionAlphabetX", "captionAlphabetY"], ["captionLanguageX", "captionLanguageY"]].forEach(function (pair) {
+      if (typeof window[pair[0]] !== "number" || typeof window[pair[1]] !== "number") return;
+      var point = { x: window[pair[0]], y: window[pair[1]] };
+      moveLegacyLandscapePoint(point);
+      window[pair[0]] = point.x;
+      window[pair[1]] = point.y;
+    });
   }
   if (constrainToMargins) nodes.forEach(function (node) { constrainNodeToMargins(node); });
   if (typeof document !== "undefined" && data) {
@@ -8742,6 +9608,10 @@ var styleStateLineWidth = 1; // state outlines
 var styleLineWidth = 1; // arrows / lines
 var styleArrowSize = 8;
 var styleFontName = "Times New Roman";
+var styleStateColor = "";
+var styleArrowColor = "";
+var styleDiagramScale = 1;
+var editorZoom = 1;
 
 // [name shown in the menu (also the Typst font name), canvas CSS font stack]
 var STYLE_FONTS = [
@@ -8765,18 +9635,37 @@ var STYLE_DEFAULTS = {
   stateLineWidth: 1,
   lineWidth: 1,
   arrowSize: 8,
+  stateColor: "",
+  arrowColor: "",
+  diagramScale: 1,
   fontName: "Times New Roman",
 };
 
 // [key, label, min, max, step]
 var STYLE_FIELDS = [
-  ["stateFontSize", "State text (px)", 8, 72, 1],
-  ["linkFontSize", "Line text (px)", 8, 72, 1],
+  ["stateFontSize", "State text (px)", 4, 192, "any"],
+  ["linkFontSize", "Transition text (px)", 4, 192, "any"],
   ["nodeRadius", "State radius", 12, 120, 1],
   ["stateLineWidth", "State outline", 0.5, 8, 0.5],
   ["lineWidth", "Line width", 0.5, 8, 0.5],
   ["arrowSize", "Arrowhead", 4, 40, 1],
+  ["diagramScale", "Diagram scale", 0.5, 2, 0.05],
 ];
+
+function validStyleColor(value) {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : null;
+}
+
+function styleColorForPicker(value) {
+  if (validStyleColor(value)) return value.toLowerCase();
+  var ctx = document.createElement("canvas").getContext("2d");
+  ctx.fillStyle = "#000000";
+  ctx.fillStyle = value || "#000000";
+  var normalized = ctx.fillStyle;
+  if (/^#[0-9a-f]{6}$/i.test(normalized)) return normalized.toLowerCase();
+  var rgb = /^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/i.exec(normalized);
+  return rgb ? "#" + rgb.slice(1).map(function (part) { return Number(part).toString(16).padStart(2, "0"); }).join("") : "#000000";
+}
 
 function styleFontKnown(name) {
   for (var i = 0; i < STYLE_FONTS.length; i++) {
@@ -8804,6 +9693,9 @@ function getStyle() {
     stateLineWidth: styleStateLineWidth,
     lineWidth: styleLineWidth,
     arrowSize: styleArrowSize,
+    stateColor: styleStateColor,
+    arrowColor: styleArrowColor,
+    diagramScale: styleDiagramScale,
     fontName: styleFontName,
   };
 }
@@ -8828,6 +9720,8 @@ function applyStyle(s, partial) {
     var v = parseFloat(src[f[0]]);
     out[f[0]] = isNaN(v) ? base[f[0]] : Math.min(f[3], Math.max(f[2], v));
   }
+  out.stateColor = src.stateColor === "" ? "" : (validStyleColor(src.stateColor) || base.stateColor);
+  out.arrowColor = src.arrowColor === "" ? "" : (validStyleColor(src.arrowColor) || base.arrowColor);
   out.fontName = styleFontKnown(src.fontName) ? src.fontName : base.fontName;
   styleStateFontSize = out.stateFontSize;
   styleLinkFontSize = out.linkFontSize;
@@ -8835,7 +9729,44 @@ function applyStyle(s, partial) {
   styleStateLineWidth = out.stateLineWidth;
   styleLineWidth = out.lineWidth;
   styleArrowSize = out.arrowSize;
+  styleStateColor = out.stateColor;
+  styleArrowColor = out.arrowColor;
+  styleDiagramScale = out.diagramScale;
   styleFontName = out.fontName;
+}
+
+function setEditorZoom(value, persist) {
+  var zoom = Number(value);
+  if (!isFinite(zoom)) return;
+  editorZoom = Math.max(0.5, Math.min(2, zoom));
+  if (persist && typeof localStorage !== "undefined") {
+    try { localStorage.setItem("fsm-editor-zoom", String(editorZoom)); } catch (e) {}
+  }
+  var input = document.getElementById("style-editorZoom");
+  if (input) input.value = String(Math.round(editorZoom * 100));
+  var valueLabel = document.getElementById("style-editorZoom-value");
+  if (valueLabel) valueLabel.textContent = Math.round(editorZoom * 100) + "%";
+  if (typeof setPageCount === "function") setPageCount(pageCount);
+}
+
+function syncStylePointHint() {
+  var ptHint = document.getElementById("style-pt-hint");
+  if (ptHint) {
+    var stPt = Math.round(styleStateFontSize * styleDiagramScale * 0.75 * 100) / 100;
+    var lkPt = Math.round(styleLinkFontSize * styleDiagramScale * 0.75 * 100) / 100;
+    ptHint.textContent = "Export size at page scale (96 px = 72 pt): state " + stPt + " pt, transition " + lkPt + " pt";
+  }
+}
+
+function syncStylePointInputs() {
+  [["stateFontSize", styleStateFontSize], ["linkFontSize", styleLinkFontSize]].forEach(function (field) {
+    var input = document.getElementById("style-" + field[0] + "-pt");
+    if (!input) return;
+    var fieldSpec = STYLE_FIELDS.filter(function (f) { return f[0] === field[0]; })[0];
+    input.min = String(fieldSpec[2] * styleDiagramScale * 0.75);
+    input.max = String(fieldSpec[3] * styleDiagramScale * 0.75);
+    input.value = String(Math.round(field[1] * styleDiagramScale * 0.75 * 100) / 100);
+  });
 }
 
 function syncStyleInputs() {
@@ -8846,12 +9777,16 @@ function syncStyleInputs() {
   }
   var sel = document.getElementById("style-fontName");
   if (sel) sel.value = s.fontName;
-  var ptHint = document.getElementById("style-pt-hint");
-  if (ptHint) {
-    var stPt = (Math.round(s.stateFontSize * 0.75 * 100) / 100);
-    var lkPt = (Math.round(s.linkFontSize * 0.75 * 100) / 100);
-    ptHint.textContent = "Export size (96 px = 72 pt): state " + stPt + " pt, line " + lkPt + " pt";
-  }
+  var stateColor = document.getElementById("style-stateColor");
+  if (stateColor) stateColor.value = styleColorForPicker(s.stateColor || (typeof getDrawColors === "function" ? getDrawColors().state : "#000000"));
+  var arrowColor = document.getElementById("style-arrowColor");
+  if (arrowColor) arrowColor.value = styleColorForPicker(s.arrowColor || (typeof getDrawColors === "function" ? getDrawColors().arrow : "#000000"));
+  var zoom = document.getElementById("style-editorZoom");
+  if (zoom) zoom.value = String(Math.round(editorZoom * 100));
+  var zoomValue = document.getElementById("style-editorZoom-value");
+  if (zoomValue) zoomValue.textContent = Math.round(editorZoom * 100) + "%";
+  syncStylePointInputs();
+  syncStylePointHint();
 }
 
 function readStyleInputs() {
@@ -8862,24 +9797,53 @@ function readStyleInputs() {
   }
   var sel = document.getElementById("style-fontName");
   if (sel) s.fontName = sel.value;
+  var stateColor = document.getElementById("style-stateColor");
+  if (stateColor) s.stateColor = stateColor.value;
+  var arrowColor = document.getElementById("style-arrowColor");
+  if (arrowColor) s.arrowColor = arrowColor.value;
   return s;
 }
 
 function wireStyleUI() {
   if (document.getElementById("style-panel")) return;
+  try {
+    var savedZoom = localStorage.getItem("fsm-editor-zoom");
+    if (savedZoom != null) setEditorZoom(savedZoom, false);
+  } catch (e) {}
   var panel = document.createElement("div");
   panel.id = "style-panel";
-  panel.style.cssText =
-    "display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0;font-size:0.85rem;";
+  panel.className = "style-panel";
+
+  var header = document.createElement("div");
+  header.className = "style-panel-header";
+  var title = document.createElement("strong");
+  title.textContent = "Diagram appearance";
+  header.appendChild(title);
+  panel.appendChild(header);
+
+  var groups = document.createElement("div");
+  groups.className = "style-groups";
+  panel.appendChild(groups);
+  function styleGroup(name) {
+    var group = document.createElement("fieldset");
+    group.className = "style-group";
+    var legend = document.createElement("legend");
+    legend.textContent = name;
+    group.appendChild(legend);
+    var controls = document.createElement("div");
+    controls.className = "style-group-controls";
+    group.appendChild(controls);
+    groups.appendChild(group);
+    return controls;
+  }
+  var stateControls = styleGroup("States");
+  var transitionControls = styleGroup("Transitions");
+  var generalControls = styleGroup("General");
 
   function onLive() {
     applyStyle(readStyleInputs(), true);
-    var ptHint = document.getElementById("style-pt-hint");
-    if (ptHint) {
-      var stPt = (Math.round(styleStateFontSize * 0.75 * 100) / 100);
-      var lkPt = (Math.round(styleLinkFontSize * 0.75 * 100) / 100);
-      ptHint.textContent = "Export size (96 px = 72 pt): state " + stPt + " pt, line " + lkPt + " pt";
-    }
+    syncStylePointInputs();
+    syncStylePointHint();
     draw();
   }
   function onCommit() {
@@ -8890,7 +9854,7 @@ function wireStyleUI() {
   }
 
   var fontLabel = document.createElement("label");
-  fontLabel.style.cssText = "display:flex;align-items:center;gap:4px;";
+  fontLabel.className = "style-control style-control-wide";
   fontLabel.appendChild(document.createTextNode("Font"));
   var select = document.createElement("select");
   select.id = "style-fontName";
@@ -8902,11 +9866,34 @@ function wireStyleUI() {
   });
   select.addEventListener("change", onCommit);
   fontLabel.appendChild(select);
-  panel.appendChild(fontLabel);
+  generalControls.appendChild(fontLabel);
+
+  [["stateColor", "State color"], ["arrowColor", "Arrow color"]].forEach(function (field) {
+    var label = document.createElement("label");
+    label.className = "style-control style-control-wide";
+    label.appendChild(document.createTextNode(field[1]));
+    var input = document.createElement("input");
+    input.type = "color";
+    input.id = "style-" + field[0];
+    input.addEventListener("change", onCommit);
+    label.appendChild(input);
+    (field[0] === "stateColor" ? stateControls : transitionControls).appendChild(label);
+  });
+
+  var pointSizes = document.createElement("datalist");
+  pointSizes.id = "style-point-sizes";
+  [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 54, 72].forEach(function (size) {
+    var option = document.createElement("option");
+    option.value = String(size);
+    pointSizes.appendChild(option);
+  });
+  panel.appendChild(pointSizes);
 
   STYLE_FIELDS.forEach(function (f) {
+    var controls = f[0] === "stateFontSize" || f[0] === "nodeRadius" || f[0] === "stateLineWidth"
+      ? stateControls : f[0] === "diagramScale" ? generalControls : transitionControls;
     var label = document.createElement("label");
-    label.style.cssText = "display:flex;align-items:center;gap:4px;";
+    label.className = "style-control";
     label.appendChild(document.createTextNode(f[1]));
     var input = document.createElement("input");
     input.type = "number";
@@ -8914,12 +9901,70 @@ function wireStyleUI() {
     input.min = f[2];
     input.max = f[3];
     input.step = f[4];
-    input.style.width = "64px";
+    if (f[0] === "diagramScale") {
+      input.title = "Scales state positions, sizes, labels, and arrows together. The setting is saved with this FSM and applied to visual exports.";
+    }
     input.addEventListener("input", onLive);
     input.addEventListener("change", onCommit);
     label.appendChild(input);
-    panel.appendChild(label);
+    controls.appendChild(label);
+    if (f[0] === "stateFontSize" || f[0] === "linkFontSize") {
+      var ptLabel = document.createElement("label");
+      ptLabel.className = "style-control";
+      ptLabel.appendChild(document.createTextNode(f[0] === "stateFontSize" ? "State text (pt)" : "Transition text (pt)"));
+      var ptInput = document.createElement("input");
+      ptInput.type = "number";
+      ptInput.id = "style-" + f[0] + "-pt";
+      ptInput.setAttribute("list", "style-point-sizes");
+      ptInput.step = "any";
+      ptInput.required = true;
+      ptInput.title = "Export size at the current diagram scale. Choose a suggested size or enter a custom value.";
+      function updatePointSize() {
+        if (!ptInput.validity.valid) return false;
+        var update = {};
+        update[f[0]] = Number(ptInput.value) / (0.75 * styleDiagramScale);
+        applyStyle(update, true);
+        input.value = getStyle()[f[0]];
+        syncStylePointHint();
+        draw();
+        return true;
+      }
+      ptInput.addEventListener("input", updatePointSize);
+      ptInput.addEventListener("change", function () {
+        if (!updatePointSize()) {
+          ptInput.reportValidity();
+          return;
+        }
+        syncStyleInputs();
+        commitHistory();
+      });
+      ptLabel.appendChild(ptInput);
+      controls.appendChild(ptLabel);
+    }
   });
+
+  var zoomLabel = document.createElement("label");
+  zoomLabel.className = "style-control style-control-wide";
+  zoomLabel.appendChild(document.createTextNode("View zoom"));
+  var zoomRow = document.createElement("span");
+  zoomRow.className = "style-zoom";
+  var zoomInput = document.createElement("input");
+  zoomInput.type = "range";
+  zoomInput.id = "style-editorZoom";
+  zoomInput.min = "50";
+  zoomInput.max = "200";
+  zoomInput.step = "10";
+  zoomInput.addEventListener("input", function () { setEditorZoom(Number(zoomInput.value) / 100, true); });
+  zoomRow.appendChild(zoomInput);
+  var zoomValue = document.createElement("span");
+  zoomValue.id = "style-editorZoom-value";
+  zoomRow.appendChild(zoomValue);
+  zoomLabel.appendChild(zoomRow);
+  generalControls.appendChild(zoomLabel);
+  var zoomHelp = document.createElement("span");
+  zoomHelp.textContent = "View zoom affects the editor only.";
+  zoomHelp.className = "style-help style-control-wide";
+  generalControls.appendChild(zoomHelp);
 
   var reset = document.createElement("button");
   reset.type = "button";
@@ -8930,12 +9975,12 @@ function wireStyleUI() {
     draw();
     commitHistory();
   };
-  panel.appendChild(reset);
+  header.appendChild(reset);
 
   var ptHint = document.createElement("span");
   ptHint.id = "style-pt-hint";
-  ptHint.style.cssText = "opacity:0.75;font-size:0.8rem;";
-  ptHint.title = "Editor sizes are in CSS pixels at 96 px/in. LaTeX and Typst export at physical size: 1 px = 0.75 pt (so 20 px = 15 pt).";
+  ptHint.className = "style-help";
+  ptHint.title = "Editor sizes are CSS pixels at 96 px/in. Diagram scale affects exported text size; fitting or resizing an export can change it further.";
   panel.appendChild(ptHint);
 
   var anchorBtn = document.getElementById("btn-typst") || document.getElementById("btn-latex");
@@ -9103,6 +10148,11 @@ function wireUI() {
   var examplesTab = document.getElementById("tab-example-fsms");
   var yourFsmsPanel = document.getElementById("your-fsms-panel");
   var exampleFsmsPanel = document.getElementById("example-fsms-panel");
+  var exampleLabelMode = document.getElementById("example-label-mode");
+  var exampleRegexOutput = document.getElementById("example-regex-output");
+  var exampleRegexInput = document.getElementById("example-regex-input");
+  var exampleRegexSyntax = document.getElementById("example-regex-syntax");
+  var exampleRegexGenerate = document.getElementById("example-regex-generate");
   var newBtn = document.getElementById("btn-new-fsm");
   var selectAllBtn = document.getElementById("btn-select-all-fsms");
   var deleteSelectedBtn = document.getElementById("btn-delete-selected-fsms");
@@ -9220,7 +10270,8 @@ function wireUI() {
     flushHistory();
     saveBackup();
     try {
-      var id = Workspace.createWithData(example.name, example.data);
+      var data = fsmExampleDataWithLabelMode(example, exampleLabelMode ? exampleLabelMode.value : "lean4");
+      var id = Workspace.createWithData(example.name, data);
       selectedFsmIds.clear();
       setSidebarTab("your");
       Workspace.switchTo(id);
@@ -9234,25 +10285,51 @@ function wireUI() {
     }
   }
 
-  function generateRegexExample(example) {
+  function generateRegexExample(example, button) {
     var regexInput = document.getElementById("automata-regex");
-    var modeSelect = document.getElementById("automata-regex-mode");
-    var labelModeSelect = document.getElementById("automata-regex-label-mode");
     if (!regexInput || typeof automataGenerateRegex !== "function") {
       showToast("Regex examples are unavailable.", "error");
       return;
     }
-    if ((example.states > 64 || example.transitions > 256) &&
+    var selectedOutput = exampleRegexOutput ? exampleRegexOutput.value : "suggested";
+    var suggestedOutput = example.mode || "nfa";
+    var outputMode = fsmRegexExampleOutputMode(example, selectedOutput);
+    if (outputMode === suggestedOutput && (example.states > 64 || example.transitions > 256) &&
       !confirm("This example may create a large diagram (" + example.states + " states and " +
         example.transitions + " transitions). Continue?")) return;
-    var syntaxSelect = ensureRegexSyntaxSelect();
-    regexInput.value = example.regex;
-    if (modeSelect) modeSelect.value = example.mode || "nfa";
-    if (labelModeSelect) labelModeSelect.value = "lean4";
-    if (syntaxSelect) syntaxSelect.value = "python";
     selectedFsmIds.clear();
     setSidebarTab("your");
-    automataGenerateRegex("Example: " + example.name);
+    automataGenerateRegex("Example: " + example.name, {
+      regex: example.regex,
+      mode: outputMode,
+      syntax: "python",
+      labelMode: exampleLabelMode ? exampleLabelMode.value : "lean4",
+      button: button,
+      onError: function (error) { showToast(error.message, "error"); },
+    });
+  }
+
+  function generateCustomRegex() {
+    var expression = exampleRegexInput ? exampleRegexInput.value.trim() : "";
+    if (!expression) {
+      showToast("Enter a regular expression first.", "error");
+      return;
+    }
+    if (typeof automataGenerateRegex !== "function") {
+      showToast("Regex generation is unavailable.", "error");
+      return;
+    }
+    var selectedOutput = exampleRegexOutput ? exampleRegexOutput.value : "suggested";
+    selectedFsmIds.clear();
+    setSidebarTab("your");
+    automataGenerateRegex(null, {
+      regex: expression,
+      mode: selectedOutput === "dfa" ? "dfa" : "nfa",
+      syntax: exampleRegexSyntax ? exampleRegexSyntax.value : "python",
+      labelMode: exampleLabelMode ? exampleLabelMode.value : "lean4",
+      button: exampleRegexGenerate,
+      onError: function (error) { showToast(error.message, "error"); },
+    });
   }
 
   function renderSidebar() {
@@ -9350,7 +10427,7 @@ function wireUI() {
       useBtn.style.opacity = "0.75";
       useBtn.title = "Generate an FSM from this Pyformlang PythonRegex";
       useBtn.textContent = "+";
-      useBtn.onclick = function () { generateRegexExample(example); };
+      useBtn.onclick = function () { generateRegexExample(example, useBtn); };
       li.appendChild(name);
       li.appendChild(useBtn);
       exampleList.appendChild(li);
@@ -9505,6 +10582,25 @@ function wireUI() {
   examplesTab.onclick = function () {
     setSidebarTab("examples");
   };
+  if (exampleLabelMode) {
+    var regexLabelMode = document.getElementById("automata-regex-label-mode");
+    if (regexLabelMode) regexLabelMode.value = exampleLabelMode.value;
+    exampleLabelMode.addEventListener("change", function () {
+      var regexLabelMode = document.getElementById("automata-regex-label-mode");
+      if (regexLabelMode) regexLabelMode.value = exampleLabelMode.value;
+    });
+  }
+  if (exampleRegexGenerate) {
+    exampleRegexGenerate.onclick = generateCustomRegex;
+  }
+  if (exampleRegexInput) {
+    exampleRegexInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        generateCustomRegex();
+      }
+    });
+  }
   selectAllBtn.onclick = function () {
     var fsms = Workspace.list();
     if (fsms.length && selectedFsmIds.size === fsms.length) {
@@ -9572,6 +10668,9 @@ function wireUI() {
   }
   bindExport(pngBtn, saveAsPNG);
   bindExport(webpBtn, saveAsWebP);
+  ["avif", "jpg", "gif", "ico", "bmp", "jxl", "tiff", "apng"].forEach(function (format) {
+    bindExport(document.getElementById("btn-" + format), function () { saveAsAdditionalRaster(format); });
+  });
   bindExport(svgBtn, saveAsSVG);
   bindExport(latexBtn, saveAsLaTeX);
   bindExport(document.getElementById("btn-pyfoma"), saveAsPyFoma);
@@ -10016,13 +11115,68 @@ function Link(a, b) {
   this.curvePoints = null; // optional route handles for the whole link
 }
 
+function autoCurveBidirectionalLink(link, existingLinks, radius) {
+  if (link.nodeA == null || link.nodeB == null || link.nodeA === link.nodeB) return;
+  var reverse = existingLinks.filter(function (other) {
+    return other.nodeA === link.nodeB && other.nodeB === link.nodeA;
+  });
+  if (!reverse.length) return;
+
+  function hasCurve(arrow) {
+    return !!arrow.perpendicularPart || (Array.isArray(arrow.curvePoints) && arrow.curvePoints.length > 0);
+  }
+  function curveDirection(arrow) {
+    if (Array.isArray(arrow.curvePoints) && arrow.curvePoints.length) {
+      var offsets = [];
+      arrow.curvePoints.forEach(function (point) {
+        if (typeof point.perpendicular === "number") offsets.push(point.perpendicular);
+        else {
+          if (point.c1 && typeof point.c1.perpendicular === "number") offsets.push(point.c1.perpendicular);
+          if (point.c2 && typeof point.c2.perpendicular === "number") offsets.push(point.c2.perpendicular);
+        }
+      });
+      var total = offsets.reduce(function (sum, offset) { return sum + offset; }, 0);
+      if (total) return Math.sign(total);
+      var first = offsets.find(function (offset) { return offset !== 0; });
+      if (first) return Math.sign(first);
+    }
+    return Math.sign(arrow.perpendicularPart || 0);
+  }
+  var reference = reverse.find(hasCurve) || (hasCurve(link) ? link : null);
+  var direction = reference ? curveDirection(reference) || 1 : 1;
+  var offset = direction * Math.max(24, (Number(radius) || 30) * 1.2);
+  if (!hasCurve(link)) link.perpendicularPart = offset;
+  reverse.forEach(function (arrow) {
+    if (!hasCurve(arrow)) arrow.perpendicularPart = offset;
+  });
+}
+
+function linkPageIndex(x, y) {
+  return typeof pageIndexForPosition === "function"
+    ? pageIndexForPosition(x, y)
+    : Math.max(0, Math.min(pageCount - 1, Math.floor(y / pageHeightPx())));
+}
+
+function linkCanvasWidth() {
+  return typeof canvasWidthPx === "function" ? canvasWidthPx() : pageWidthPx();
+}
+
+function linkCanvasHeight() {
+  return typeof canvasHeightPx === "function" ? canvasHeightPx() : pageHeightPx() * pageCount;
+}
+
 Link.prototype._curvePageBreaks = function (start, end) {
-  var ph = typeof pageHeightPx === "function" ? pageHeightPx() : 1056;
-  var lo = Math.min(start.y, end.y), hi = Math.max(start.y, end.y);
+  var horizontal = typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally();
+  var dimension = horizontal
+    ? (typeof pageWidthPx === "function" ? pageWidthPx() : 816)
+    : (typeof pageHeightPx === "function" ? pageHeightPx() : 1056);
+  var startPosition = horizontal ? start.x : start.y;
+  var endPosition = horizontal ? end.x : end.y;
+  var lo = Math.min(startPosition, endPosition), hi = Math.max(startPosition, endPosition);
   var breaks = [0, 1];
-  if (Math.abs(end.y - start.y) > 1e-6) {
-    for (var y = (Math.floor(lo / ph) + 1) * ph; y < hi - 1e-6; y += ph) {
-      var t = (y - start.y) / (end.y - start.y);
+  if (Math.abs(endPosition - startPosition) > 1e-6) {
+    for (var position = (Math.floor(lo / dimension) + 1) * dimension; position < hi - 1e-6; position += dimension) {
+      var t = (position - startPosition) / (endPosition - startPosition);
       if (t > 1e-6 && t < 1 - 1e-6) breaks.push(t);
     }
   }
@@ -10031,33 +11185,51 @@ Link.prototype._curvePageBreaks = function (start, end) {
 };
 
 Link.prototype._linkCenters = function () {
-  var ph = pageHeightPx(), gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
+  var horizontal = typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally();
+  var pageW = pageWidthPx(), pageH = pageHeightPx();
   var reach = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
   function candidates(node) {
     var out = [];
-    function addAt(y) {
-      var page = Math.max(0, Math.min(pageCount - 1, Math.floor(y / ph)));
+    function addAt(x, y) {
+      var page = linkPageIndex(x, y);
       var margins = typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins;
-      var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(node, page, margins) : [node.x];
-      centers.forEach(function (x) { out.push({ x: x, y: y }); });
+      var positionedNode = { x: x, y: y, text: node.text, labelMode: node.labelMode };
+      var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(positionedNode, page, margins) : [x];
+      centers.forEach(function (centerX) { out.push({ x: centerX, y: y }); });
     }
-    addAt(node.y);
-    for (var p = 0; p + 1 < pageCount; p++) {
-      var nextTop = (p + 1) * ph + pageMargins.top * PX_PER_INCH;
-      var priorBottom = (p + 1) * ph - pageMargins.bottom * PX_PER_INCH;
-      if (Math.abs(node.y - nextTop) <= reach) addAt(node.y - gap);
-      if (Math.abs(node.y - priorBottom) <= reach) addAt(node.y + gap);
+    addAt(node.x, node.y);
+    if (horizontal) {
+      for (var hp = 0; hp + 1 < pageCount; hp++) {
+        var priorMargins = marginsForPage(hp), nextMargins = marginsForPage(hp + 1);
+        var nextLeft = (hp + 1) * pageW + nextMargins.left * PX_PER_INCH;
+        var priorRight = (hp + 1) * pageW - priorMargins.right * PX_PER_INCH;
+        var gap = (priorMargins.right + nextMargins.left) * PX_PER_INCH;
+        if (Math.abs(node.x - nextLeft) <= reach) addAt(node.x - gap, node.y);
+        if (Math.abs(node.x - priorRight) <= reach) addAt(node.x + gap, node.y);
+      }
+    } else {
+      var gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
+      for (var p = 0; p + 1 < pageCount; p++) {
+        var nextTop = (p + 1) * pageH + pageMargins.top * PX_PER_INCH;
+        var priorBottom = (p + 1) * pageH - pageMargins.bottom * PX_PER_INCH;
+        if (Math.abs(node.y - nextTop) <= reach) addAt(node.x, node.y - gap);
+        if (Math.abs(node.y - priorBottom) <= reach) addAt(node.x, node.y + gap);
+      }
     }
     return out;
   }
-  function choose(node, highY, towardX) {
+  function choose(node, high, toward) {
     var list = candidates(node), best = list[0];
     for (var i = 1; i < list.length; i++) {
-      if (highY ? list[i].y > best.y : list[i].y < best.y) best = list[i];
-      else if (list[i].y === best.y) {
-        if (towardX > node.x && list[i].x > best.x) best = list[i];
-        else if (towardX < node.x && list[i].x < best.x) best = list[i];
-        else if (towardX === node.x && Math.abs(list[i].x - node.x) < Math.abs(best.x - node.x)) best = list[i];
+      var position = horizontal ? list[i].x : list[i].y;
+      var bestPosition = horizontal ? best.x : best.y;
+      if (high ? position > bestPosition : position < bestPosition) best = list[i];
+      else if (position === bestPosition) {
+        if (!horizontal && toward.x > node.x && list[i].x > best.x) best = list[i];
+        else if (!horizontal && toward.x < node.x && list[i].x < best.x) best = list[i];
+        else if (!horizontal && toward.x === node.x && Math.abs(list[i].x - node.x) < Math.abs(best.x - node.x)) best = list[i];
+        else if (horizontal && toward.y > node.y && list[i].y > best.y) best = list[i];
+        else if (horizontal && toward.y < node.y && list[i].y < best.y) best = list[i];
       }
     }
     return best;
@@ -10065,8 +11237,8 @@ Link.prototype._linkCenters = function () {
   // When either state straddles a page seam, route from the fragment on the
   // source side toward the fragment on the destination side. This lets the
   // curve continue across the printable-area gap instead of ending in it.
-  var down = this.nodeB.y >= this.nodeA.y;
-  var a = choose(this.nodeA, !down, this.nodeB.x), b = choose(this.nodeB, down, this.nodeA.x);
+  var forward = horizontal ? this.nodeB.x >= this.nodeA.x : this.nodeB.y >= this.nodeA.y;
+  var a = choose(this.nodeA, !forward, this.nodeB), b = choose(this.nodeB, forward, this.nodeA);
   return { a: a, b: b };
 };
 
@@ -10077,39 +11249,54 @@ Link.prototype._visibleCirclePoint = function (node, center, toward, inset, pref
     var vl = Math.sqrt(vx * vx + vy * vy) || 1;
     return { x: center.x + vx / vl * radius, y: center.y + vy / vl * radius };
   }
-  var ph = pageHeightPx();
+  var horizontal = typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally();
+  var pageW = pageWidthPx(), pageH = pageHeightPx();
   var pad = Math.max(0, inset || 0) + Math.max(1, styleLineWidth || 1);
-  var left = pageMargins.left * PX_PER_INCH + pad;
-  var right = pageWidthPx() - pageMargins.right * PX_PER_INCH - pad;
   var reach = Math.max(radius, styleStateFontSize * 0.75) + 2;
-  var gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
   var circleCenters = [];
-  function addCircleCenters(y) {
-    var page = Math.max(0, Math.min(pageCount - 1, Math.floor(y / ph)));
+  function addCircleCenters(x, y) {
+    var page = linkPageIndex(x, y);
     var margins = typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins;
-    var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(node, page, margins) : [node.x];
-    centers.forEach(function (x) { circleCenters.push({ x: x, y: y }); });
+    var positionedNode = { x: x, y: y, text: node.text, labelMode: node.labelMode };
+    var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(positionedNode, page, margins) : [x];
+    centers.forEach(function (centerX) { circleCenters.push({ x: centerX, y: y }); });
   }
-  addCircleCenters(node.y);
-  for (var p = 0; p + 1 < pageCount; p++) {
-    var nextTop = (p + 1) * ph + pageMargins.top * PX_PER_INCH;
-    var priorBottom = (p + 1) * ph - pageMargins.bottom * PX_PER_INCH;
-    if (Math.abs(node.y - nextTop) <= reach) addCircleCenters(node.y - gap);
-    if (Math.abs(node.y - priorBottom) <= reach) addCircleCenters(node.y + gap);
+  addCircleCenters(node.x, node.y);
+  if (horizontal) {
+    for (var hp = 0; hp + 1 < pageCount; hp++) {
+      var priorMargins = marginsForPage(hp), nextMargins = marginsForPage(hp + 1);
+      var nextLeft = (hp + 1) * pageW + nextMargins.left * PX_PER_INCH;
+      var priorRight = (hp + 1) * pageW - priorMargins.right * PX_PER_INCH;
+      var gap = (priorMargins.right + nextMargins.left) * PX_PER_INCH;
+      if (Math.abs(node.x - nextLeft) <= reach) addCircleCenters(node.x - gap, node.y);
+      if (Math.abs(node.x - priorRight) <= reach) addCircleCenters(node.x + gap, node.y);
+    }
+  } else {
+    var gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
+    for (var p = 0; p + 1 < pageCount; p++) {
+      var nextTop = (p + 1) * pageH + pageMargins.top * PX_PER_INCH;
+      var priorBottom = (p + 1) * pageH - pageMargins.bottom * PX_PER_INCH;
+      if (Math.abs(node.y - nextTop) <= reach) addCircleCenters(node.x, node.y - gap);
+      if (Math.abs(node.y - priorBottom) <= reach) addCircleCenters(node.x, node.y + gap);
+    }
   }
   preferredPage = preferredPage == null
-    ? Math.max(0, Math.min(pageCount - 1, Math.floor(node.y / ph)))
+    ? linkPageIndex(node.x, node.y)
     : Math.max(0, Math.min(pageCount - 1, preferredPage));
   var best = null, bestScore = Infinity;
   // Check every rendered fragment of a split state, preferring the fragment
   // at the state's actual page position. That lets an arrow from page 2 attach
   // to the visible page 1 arc instead of being stuck on its duplicate.
   circleCenters.forEach(function (circleCenter) {
-    var page = Math.max(0, Math.min(pageCount - 1, Math.floor(circleCenter.y / ph)));
-    var top = page * ph + pageMargins.top * PX_PER_INCH + pad;
-    var bottom = (page + 1) * ph - pageMargins.bottom * PX_PER_INCH - pad;
+    var page = linkPageIndex(circleCenter.x, circleCenter.y);
+    var origin = typeof pageOrigin === "function" ? pageOrigin(page) : { x: 0, y: page * pageH };
+    var margins = typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins;
+    var left = origin.x + margins.left * PX_PER_INCH + pad;
+    var right = origin.x + pageW - margins.right * PX_PER_INCH - pad;
+    var top = origin.y + margins.top * PX_PER_INCH + pad;
+    var bottom = origin.y + pageH - margins.bottom * PX_PER_INCH - pad;
     var columns = typeof printableColumnRects === "function"
-      ? printableColumnRects(page, typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins)
+      ? printableColumnRects(page, margins)
       : [];
     var column = null;
     if (columns.length === 2) {
@@ -10226,14 +11413,15 @@ Link.prototype.moveCurveHandle = function (handleIndex, x, y) {
   var dx = centers.b.x - centers.a.x, dy = centers.b.y - centers.a.y;
   var length2 = dx * dx + dy * dy || 1;
   if (typeof pageHeightPx === "function") {
-    x = Math.max(2, Math.min(pageWidthPx() - 2, x));
-    y = Math.max(2, Math.min(pageCount * pageHeightPx() - 2, y));
+    x = Math.max(2, Math.min(linkCanvasWidth() - 2, x));
+    y = Math.max(2, Math.min(linkCanvasHeight() - 2, y));
   }
   var parallel = ((x - centers.a.x) * dx + (y - centers.a.y) * dy) / length2;
   var perpendicular = (dx * (y - centers.a.y) - dy * (x - centers.a.x)) / Math.sqrt(length2);
   var spec = this.curvePoints[handle.segment];
   spec.t = Math.max(-0.5, Math.min(1.5, parallel));
-  spec.perpendicular = Math.max(-pageHeightPx(), Math.min(pageHeightPx(), perpendicular));
+  var routeLimit = Math.max(pageWidthPx(), pageHeightPx());
+  spec.perpendicular = Math.max(-routeLimit, Math.min(routeLimit, perpendicular));
   this.perpendicularPart = Math.abs(spec.perpendicular) > 0.5 ? this.perpendicularPart || 1 : this.perpendicularPart;
 };
 
@@ -10251,9 +11439,9 @@ Link.prototype.getAnchorPoint = function () {
     dy * this.parallelPart +
     (dx * this.perpendicularPart) / scale;
   var padding = Math.max(2, styleLineWidth || 1);
-  var maxX = typeof pageWidthPx === "function" ? pageWidthPx() - padding : Infinity;
+  var maxX = typeof pageWidthPx === "function" ? linkCanvasWidth() - padding : Infinity;
   var maxY = typeof pageHeightPx === "function" && typeof pageCount !== "undefined"
-    ? pageHeightPx() * pageCount - padding
+    ? linkCanvasHeight() - padding
     : Infinity;
   return {
     x: Math.max(padding, Math.min(maxX, x)),
@@ -10268,8 +11456,8 @@ Link.prototype.setAnchorPoint = function (x, y) {
   var scale = Math.sqrt(dx * dx + dy * dy);
   if (scale < 1e-6) return;
   if (typeof pageWidthPx === "function" && typeof pageHeightPx === "function") {
-    x = Math.max(2, Math.min(pageWidthPx() - 2, x));
-    y = Math.max(2, Math.min(pageHeightPx() * pageCount - 2, y));
+    x = Math.max(2, Math.min(linkCanvasWidth() - 2, x));
+    y = Math.max(2, Math.min(linkCanvasHeight() - 2, y));
   }
   this.parallelPart =
     (dx * (x - this.nodeA.x) + dy * (y - this.nodeA.y)) / (scale * scale);
@@ -10295,8 +11483,8 @@ Link.prototype.setAnchorPoint = function (x, y) {
 Link.prototype.getEndPointsAndCircle = function () {
   if (this.perpendicularPart == 0 && !this.curvePoints) {
     var centers = this._linkCenters();
-    var sourcePage = Math.max(0, Math.min(pageCount - 1, Math.floor(centers.a.y / pageHeightPx())));
-    var targetPage = Math.max(0, Math.min(pageCount - 1, Math.floor(centers.b.y / pageHeightPx())));
+    var sourcePage = linkPageIndex(centers.a.x, centers.a.y);
+    var targetPage = linkPageIndex(centers.b.x, centers.b.y);
     var start = this._visibleCirclePoint(this.nodeA, centers.a, centers.b, 0, sourcePage);
     var end = this._visibleCirclePoint(this.nodeB, centers.b, centers.a, styleArrowSize || 0, targetPage);
     return {
@@ -10320,12 +11508,12 @@ Link.prototype.getEndPointsAndCircle = function () {
   var al = Math.sqrt(ax * ax + ay * ay), bl = Math.sqrt(bx * bx + by * by);
   if (al < 1e-6) { ax = b.x - a.x; ay = b.y - a.y; al = Math.sqrt(ax * ax + ay * ay) || 1; }
   if (bl < 1e-6) { bx = b.x - a.x; by = b.y - a.y; bl = Math.sqrt(bx * bx + by * by) || 1; }
-  var sourcePage = Math.max(0, Math.min(pageCount - 1, Math.floor(a.y / pageHeightPx())));
+  var sourcePage = linkPageIndex(a.x, a.y);
   var start = this._visibleCirclePoint(this.nodeA, a, { x: a.x + ax, y: a.y + ay }, 0, sourcePage);
   // The final route handle selects which visible copy of a split destination
   // receives the arrowhead. Dragging that handle across a page break switches
   // between the page fragments instead of locking the tip to the source page.
-  var targetPage = Math.max(0, Math.min(pageCount - 1, Math.floor(last.y / pageHeightPx())));
+  var targetPage = linkPageIndex(last.x, last.y);
   var end = this._visibleCirclePoint(this.nodeB, b, { x: b.x - bx, y: b.y - by }, styleArrowSize || 0, targetPage);
   var startX = start.x, startY = start.y;
   var endX = end.x, endY = end.y;

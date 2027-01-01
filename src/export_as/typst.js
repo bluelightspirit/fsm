@@ -73,7 +73,7 @@ function stripTypstMathDelimiters(text) {
 
 function labelToMiTeX(text, labelMode) {
   if (labelMode === "lean4") return labelToLatexMath(text, "lean4").replace(/\\mbox\{ \}/g, " ");
-  return labelUnwrapMath(text, labelMode)
+  return labelSymbolsToUnicode(labelUnwrapMath(text, labelMode))
     .replace(/Σ/g, "\\Sigma ")
     .replace(/∖/g, "\\setminus ")
     .replace(/<->/g, "\\leftrightarrow ")
@@ -92,6 +92,24 @@ function flowTextTypst(text) {
     var escaped = paragraph.replace(/\s*\n\s*/g, " ").replace(/[\\"]/g, "\\$&");
     return '#text("' + escaped + '")';
   }).join("\n\n");
+}
+
+function typstColor(value) {
+  var match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(value || ""));
+  if (!match) return value || "black";
+  return "rgb(" + match.slice(1).map(function (channel) {
+    return fixed(parseInt(channel, 16) / 255 * 100, 2) + "%";
+  }).join(", ") + ")";
+}
+
+function typstStroke(value, width) {
+  return "(paint: " + typstColor(value) + ", thickness: " + fixed(width * 0.75, 2) + "pt)";
+}
+
+function typstPageSpec(size) {
+  return size.paper
+    ? 'paper: "' + size.paper + '"'
+    : "width: " + size.w.toFixed(4) + "in, height: " + size.h.toFixed(4) + "in";
 }
 
 function ExportAsTypst() {
@@ -121,7 +139,7 @@ function ExportAsTypst() {
 
   // json: optional snapshot string, embedded as a comment so the diagram
   // can be restored later from the .typ file itself.
-  this.toTypst = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText) {
+  this.toTypst = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText, presentation) {
     var header = json
       ? "// fsm-data: " + String(json).replace(/[\r\n]+/g, " ") + "\n"
       : "";
@@ -130,11 +148,16 @@ function ExportAsTypst() {
     var pageSize = PAGE_SIZES[pageSizeKey], pw = pageSize.w, ph = pageSize.h;
     var pwCm = pw * 2.54, phCm = ph * 2.54;
     var exportProfile = margins.preset || (pageMargins && pageMargins.preset) || "apa";
-    var ieeeTwoColumn = exportProfile === "ieee2";
-    var customTwoColumn = exportProfile === "custom2";
+    var ieeeTwoColumn = exportProfile === "ieee2" && !!pageSize.paper;
+    var customTwoColumn = exportProfile === "custom2" || (exportProfile === "ieee2" && !pageSize.paper);
     var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
     var out = header + '#import "@preview/cetz:0.4.2"\n';
     if (this._usesMiTeX) out += '#import "@preview/mitex:0.2.8": mi\n';
+    if (presentation) {
+      out += '#import "@preview/touying:0.8.1": *\n#import themes.simple: *\n';
+      out += "#show: simple-theme.with(config-page(width: " + pw.toFixed(4) + "in, height: " + ph.toFixed(4) + "in, margin: 0pt), subslide-preamble: none)\n";
+      pageMode = true;
+    }
     // With no prose to flow around the FSM, "Fit to content" should still
     // preserve the editor's paper pages. The auto-height flow page below turns
     // a multi-page diagram into one unusually tall PDF page.
@@ -145,11 +168,11 @@ function ExportAsTypst() {
       if (twoColumnProfile && flowOptions) {
         var gutter = pageColumnGapInches(exportProfile).toFixed(4);
         var flowGap = (flowOptions.gap / 96).toFixed(4);
-        var paperName = pageSizeKey === "a4" ? "a4" : "us-letter";
+        var paperName = pageSize.paper || "us-letter";
         var fontName = typeof styleFontName === "string" ? styleFontName : "Times New Roman";
         var beforeBody = flowTextTypst(precedingText), afterBody = flowTextTypst(followingText);
         if (ieeeTwoColumn) {
-          if (standalone) {
+                if (standalone) {
             out += '#import "@preview/charged-ieee:0.1.4": ieee\n';
             out += '#show: ieee.with(title: [], authors: (), paper-size: "' + paperName + '")\n';
           } else {
@@ -158,7 +181,7 @@ function ExportAsTypst() {
         } else {
           if (standalone) {
             var pageSetupMargins = customTwoColumn && margins.base ? margins.base : margins;
-            out += '#set page(paper: "' + paperName + '", margin: (top: ' + pageSetupMargins.top + 'in, bottom: ' + pageSetupMargins.bottom + 'in, left: ' + pageSetupMargins.left + 'in, right: ' + pageSetupMargins.right + 'in))\n';
+            out += '#set page(' + typstPageSpec(pageSize) + ', margin: (top: ' + pageSetupMargins.top + 'in, bottom: ' + pageSetupMargins.bottom + 'in, left: ' + pageSetupMargins.left + 'in, right: ' + pageSetupMargins.right + 'in))\n';
           } else {
             out += "// Column region using the selected page size, margins, and " + gutter + "in gutter.\n";
           }
@@ -167,9 +190,10 @@ function ExportAsTypst() {
         }
         if (beforeBody) out += beforeBody + '\n#v(' + flowGap + 'in)\n';
         function shiftPageData(data, page) {
-          var yOffset = page * phCm;
+          var origin = pageOrigin(page);
+          var xOffset = origin.x * (2.54 / 96), yOffset = origin.y * (2.54 / 96);
           return String(data || "").replace(/\((-?[0-9.]+),\s*(-?[0-9.]+)\)/g, function (match, x, y) {
-            return "(" + x + ", " + fixed(Number(y) + yOffset, 3) + ")";
+            return "(" + fixed(Number(x) - xOffset, 3) + ", " + fixed(Number(y) + yOffset, 3) + ")";
           });
         }
         for (var cp = 0; cp < pages; cp++) {
@@ -186,8 +210,9 @@ function ExportAsTypst() {
             var pageBoxName = "fsmColumnBox" + cp + "x" + column;
             var widthIn = Math.max(0.01, rect.width / 96);
             var heightIn = Math.max(0.01, rect.height / 96);
-            var xIn = rect.x / 96;
-            var yIn = (rect.y - cp * ph * 96) / 96;
+            var pageOriginHere = pageOrigin(cp);
+            var xIn = (rect.x - pageOriginHere.x) / 96;
+            var yIn = (rect.y - pageOriginHere.y) / 96;
             out += "#let " + pageBoxName + " = box(width: " + widthIn.toFixed(4) + "in, height: " + heightIn.toFixed(4) + "in, clip: true)[\n";
             out += "  #place(top + left, dx: -" + xIn.toFixed(4) + "in, dy: -" + yIn.toFixed(4) + "in)[#" + pageCanvasName + "]\n]\n";
             out += "#block(width: 100%)[\n#layout(size => {\n";
@@ -254,9 +279,9 @@ function ExportAsTypst() {
         }
         return out;
       }
-      var flowPaper = pageSizeKey === "a4" ? "a4" : "us-letter";
+      var flowPaper = typstPageSpec(pageSize);
       if (standalone) {
-        out += '#set page(paper: "' + flowPaper + '", margin: (top: ' + margins.top + 'in, bottom: ' + margins.bottom + 'in, left: ' + margins.left + 'in, right: ' + margins.right + 'in))\n';
+        out += '#set page(' + flowPaper + ', margin: (top: ' + margins.top + 'in, bottom: ' + margins.bottom + 'in, left: ' + margins.left + 'in, right: ' + margins.right + 'in))\n';
       } else {
         out += "// Host page margins: top " + margins.top + "in, bottom " + margins.bottom + "in, left " + margins.left + "in, right " + margins.right + "in.\n";
       }
@@ -266,13 +291,17 @@ function ExportAsTypst() {
       return out + "\n";
     }
     var pagedMode = pageMode !== false;
-    var totalHeight = ph * pages;
-    var paperName = pageSizeKey === "a4" ? "a4" : "us-letter";
+    var horizontalPages = typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally();
+    var totalWidth = pw * (horizontalPages ? pages : 1);
+    var totalHeight = ph * (horizontalPages ? 1 : pages);
+    var paperName = typstPageSpec(pageSize);
     var pm0 = typeof marginsAt === "function" ? marginsAt(margins, 0) : (margins && margins.pages ? margins.pages[0] : margins);
     var pageSetup = pagedMode
-      ? "#set page(paper: \"" + paperName + "\", margin: (top: " + pm0.top + "in, bottom: " + pm0.bottom + "in, left: " + pm0.left + "in, right: " + pm0.right + "in))\n"
-      : "#set page(width: " + pw.toFixed(4) + "in, height: " + totalHeight.toFixed(4) + "in, margin: 0pt)\n";
-    if (standalone) {
+      ? "#set page(" + paperName + ", margin: (top: " + pm0.top + "in, bottom: " + pm0.bottom + "in, left: " + pm0.left + "in, right: " + pm0.right + "in))\n"
+      : "#set page(width: " + totalWidth.toFixed(4) + "in, height: " + totalHeight.toFixed(4) + "in, margin: 0pt)\n";
+    if (presentation) {
+      // The Touying theme supplies the slide page size.
+    } else if (standalone) {
       out += pageSetup;
     } else {
       out += "// Host document page setup: " + pageSetup.replace(/\n/g, " ") + "\n";
@@ -287,21 +316,22 @@ function ExportAsTypst() {
       }
     }
     if (!pagedMode) {
-      out += "#place(top + left)[\n  #box(width: " + pw.toFixed(4) + "in, height: " + totalHeight.toFixed(4) + "in, clip: true)[\n";
+      out += "#place(top + left)[\n  #box(width: " + totalWidth.toFixed(4) + "in, height: " + totalHeight.toFixed(4) + "in, clip: true)[\n";
       out += "    #cetz.canvas({\n      import cetz.draw: *\n";
-      out += "      line((0, 0), (" + pwCm.toFixed(3) + ", -" + (phCm * pages).toFixed(3) + "), stroke: rgb(0%, 0%, 0%, 0%))\n";
+      out += "      line((0, 0), (" + (pwCm * (horizontalPages ? pages : 1)).toFixed(3) + ", -" + (phCm * (horizontalPages ? 1 : pages)).toFixed(3) + "), stroke: rgb(0%, 0%, 0%, 0%))\n";
       out += this._data.replace(/\n/g, "\n      ");
       return out + "    })\n  ]\n]\n";
     }
     for (var p = 0; p < pages; p++) {
       var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
-      if (p) {
+      if (p && !presentation) {
         out += "#pagebreak()\n";
         if (standalone && margins && margins.pages && margins.pages.length > 1) {
           out += "#set page(margin: (top: " + pm.top + "in, bottom: " + pm.bottom + "in, left: " + pm.left + "in, right: " + pm.right + "in))\n";
         }
       }
-      out += "#place(top + left, dx: -" + pm.left + "in, dy: -" + pm.top + "in)[\n";
+      if (presentation) out += "#centered-slide[\n";
+      out += presentation ? "#place(top + left)[\n" : "#place(top + left, dx: -" + pm.left + "in, dy: -" + pm.top + "in)[\n";
       out += "  #box(width: " + pw.toFixed(4) + "in, height: " + ph.toFixed(4) + "in, clip: true)[\n";
       function canvasCode(data) {
         return "#cetz.canvas({\n        import cetz.draw: *\n" +
@@ -359,7 +389,8 @@ function ExportAsTypst() {
           var origin = canvasOrigin(pageDiagramData);
           var dxAdjust = origin.minX < 0 ? " - " + fixed(-origin.minX, 3) + "cm" : (origin.minX > 0 ? " + " + fixed(origin.minX, 3) + "cm" : "");
           var dyAdjust = origin.maxY < 0 ? " + " + fixed(-origin.maxY, 3) + "cm" : (origin.maxY > 0 ? " - " + fixed(origin.maxY, 3) + "cm" : "");
-          out += "        #place(top + left, dx: -" + pm.left + "in" + dxAdjust + ", dy: -" + (p * ph + pm.top) + "in" + dyAdjust + ")[" + canvasCode(pageDiagramData) + "]\n";
+          var pageOriginHere = pageOrigin(p);
+          out += "        #place(top + left, dx: -" + (pageOriginHere.x / 96 + pm.left).toFixed(4) + "in" + dxAdjust + ", dy: -" + (pageOriginHere.y / 96 + pm.top).toFixed(4) + "in" + dyAdjust + ")[" + canvasCode(pageDiagramData) + "]\n";
         }
         out += "      ]\n    ]\n";
       } else {
@@ -368,10 +399,12 @@ function ExportAsTypst() {
           var fullOrigin = canvasOrigin(fullPageData);
           var fullDxAdjust = fixed(fullOrigin.minX, 3) + "cm";
           var fullDyAdjust = fullOrigin.maxY < 0 ? " + " + fixed(-fullOrigin.maxY, 3) + "cm" : (fullOrigin.maxY > 0 ? " - " + fixed(fullOrigin.maxY, 3) + "cm" : "");
-          out += "    #place(top + left, dx: " + fullDxAdjust + ", dy: -" + (p * ph) + "in" + fullDyAdjust + ")[" + canvasCode(fullPageData) + "]\n";
+          var pageOriginHere = pageOrigin(p);
+          out += "    #place(top + left, dx: -" + (pageOriginHere.x / 96).toFixed(4) + "in + " + fullDxAdjust + ", dy: -" + (pageOriginHere.y / 96).toFixed(4) + "in" + fullDyAdjust + ")[" + canvasCode(fullPageData) + "]\n";
         }
       }
       out += "  ]\n]\n";
+      if (presentation) out += "]\n";
     }
     return out;
   };
@@ -396,8 +429,8 @@ function ExportAsTypst() {
         ", radius: " +
         fixed(radius, 3) +
         ", stroke: " +
-        fixed(this.lineWidth * 0.75, 2) +
-        "pt)\n");
+        typstStroke(this.strokeStyle, this.lineWidth) +
+        ")\n");
       return;
     }
     if (isReversed) {
@@ -432,8 +465,8 @@ function ExportAsTypst() {
       "deg, radius: " +
       fixed(radius, 3) +
       ", stroke: " +
-      fixed(this.lineWidth * 0.75, 2) +
-      "pt)\n");
+      typstStroke(this.strokeStyle, this.lineWidth) +
+      ")\n");
   };
 
   this.moveTo = this.lineTo = function (x, y) {
@@ -461,7 +494,7 @@ function ExportAsTypst() {
       var previous = this._points[0];
       for (var ci = 1; ci < this._points.length; ci++) {
         var curvePoint = this._points[ci];
-        if (curvePoint.c1) this._append("  bezier(" + this._pt(previous.x, previous.y, 3) + ", " + this._pt(curvePoint.x, curvePoint.y, 3) + ", " + this._pt(curvePoint.c1.x, curvePoint.c1.y, 3) + ", " + this._pt(curvePoint.c2.x, curvePoint.c2.y, 3) + ", stroke: " + fixed(this.lineWidth * 0.75, 2) + "pt)\n");
+        if (curvePoint.c1) this._append("  bezier(" + this._pt(previous.x, previous.y, 3) + ", " + this._pt(curvePoint.x, curvePoint.y, 3) + ", " + this._pt(curvePoint.c1.x, curvePoint.c1.y, 3) + ", " + this._pt(curvePoint.c2.x, curvePoint.c2.y, 3) + ", stroke: " + typstStroke(this.strokeStyle, this.lineWidth) + ")\n");
         previous = curvePoint;
       }
       return;
@@ -470,15 +503,15 @@ function ExportAsTypst() {
       var a = this._points[0], b = this._points[this._points.length - 1], q = this._quadratic;
       var c1 = { x: a.x + (2 / 3) * (q.x - a.x), y: a.y + (2 / 3) * (q.y - a.y) };
       var c2 = { x: b.x + (2 / 3) * (q.x - b.x), y: b.y + (2 / 3) * (q.y - b.y) };
-      this._append("  bezier(" + this._pt(a.x, a.y, 3) + ", " + this._pt(b.x, b.y, 3) + ", " + this._pt(c1.x, c1.y, 3) + ", " + this._pt(c2.x, c2.y, 3) + ", stroke: " + fixed(this.lineWidth * 0.75, 2) + "pt)\n");
+      this._append("  bezier(" + this._pt(a.x, a.y, 3) + ", " + this._pt(b.x, b.y, 3) + ", " + this._pt(c1.x, c1.y, 3) + ", " + this._pt(c2.x, c2.y, 3) + ", stroke: " + typstStroke(this.strokeStyle, this.lineWidth) + ")\n");
       return;
     }
     this._append(
       "  line(" +
       this._pointList() +
       ", stroke: " +
-      fixed(this.lineWidth * 0.75, 2) +
-      "pt)\n");
+      typstStroke(this.strokeStyle, this.lineWidth) +
+      ")\n");
   };
 
   // only used for arrowheads
@@ -487,7 +520,7 @@ function ExportAsTypst() {
     this._append(
       "  line(" +
       this._pointList() +
-      ", close: true, fill: black, stroke: none)\n");
+      ", close: true, fill: " + typstColor(this.fillStyle) + ", stroke: none)\n");
   };
 
   this.measureText = function (text) {

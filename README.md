@@ -107,7 +107,11 @@ MIT. Original copyright © 2010 Evan Wallace. See the header in `src/_license.js
 
 A .dot file from a NetworkX graph at https://pyformlang.readthedocs.io/en/latest/usage.html#finite-state-transducer and https://networkx.org/documentation/networkx-2.5/auto_examples/pygraphviz/plot_write_dotfile.html may exist. I do not have all the time in the world, so feel free to make a PR for this.
 
-Similarly, WebP is another export option commonly used in the web - I don't have all the time in the world so feel free to make a PR.
+Image downloads include PNG, SVG, WebP, AVIF, JPEG, GIF, ICO, BMP, JPEG XL, TIFF, and APNG.
+GIF and APNG contain a single still frame; ICO fits the diagram into a transparent 256×256 icon.
+JPEG and BMP use a white background, and clipboard image copies are PNG. Some image viewers do not support
+every format, especially JPEG XL. The additional browser encoders require a one-time local build; see
+[Running the FSM Designer](RUNNING.md).
 
 PDF is another export option commonly used in the web - for this one, I'd want a ton of options before exporting as PDF - do I want multiple pages, just the first page, just a specific page, do I want to export a Typst-based PDF or a LaTeX-based PDF, do I want to use some native Python or JavaScript PDF generating library, do I want to have SVGs or PNGs be merged into every PDF page instead, and stuff like that. I don't have all the time in the world to make this, so feel free to make a PR. 
 
@@ -117,7 +121,7 @@ These are deterministic FSTs per page 75 at https://www.cs.utexas.edu/~ear/cs341
 
 ## more proposed features
 
-touying (typst presentations) and beamer (latex presentations) alongside following IEEE presentation rules of 28+ point text fonts with custom margins combined with making this designer left-to-right for presentations is on the table. there would be 4 main sizes. 4:3 and 16:9 for pixel-based, and A4 and US Letter horizontally for paper based.
+Touying and Beamer slide-document exports are available. The **IEEE presentation 16:9 (28 pt text)** page-size preset starts with zero margins and sets state, arrow, and caption text to 28 pt at the current diagram scale, following the [IEEE EIPATD 2024 presentation guidance](https://standards.ieee.org/wp-content/uploads/2024/01/2024-eipatd-presentation-guidelines.pdf). Margins and sizes remain editable; resizing or fitting the exported diagram can change the final text size. Check subscripts and other smaller text separately. This preset is distinct from the IEEE conference paper-margin presets.
 
 ## Wheres NFSTs?
 
@@ -171,7 +175,9 @@ https://github.com/fauzikliman/fsm to https://fauzikliman.github.io/fsm/ has the
 
 ## Presentation size export?
 
-This is in scope. It'd be left-to-right oriented rather than up-to-down like papers are. 4:3, 16:9, and A4/US Letter flipped to be horizontal are planned. 
+Presentation presets (4:3, 16:9, 16:10, and landscape A4/US Letter) arrange slides left to right. Use the controls above the canvas to scroll between slides. To create a slide deck, select **Presentation document (Beamer / Touying)** before exporting LaTeX or Typst. Each editor page becomes one slide; TikZ and CeTZ still draw the diagrams. This option creates a complete document and overrides the document-layout and standalone settings. Clear surrounding text first; Touying decks currently require a one-column margin profile.
+
+Compile Beamer exports with XeLaTeX twice (TikZ needs a second pass for slide positioning). Touying exports require Typst 0.15 or later and fetch `@preview/touying:0.8.1` and `@preview/cetz:0.4.2` on first compilation.
 
 ## What about Büchi Automata?
 
@@ -233,10 +239,11 @@ Typst-mode state and arrow labels can be converted to LaTeX with the optional Ty
 - **Multiple FSMs** per browser, each stored separately in `localStorage`; create, rename, switch, delete from the sidebar.
 - **Undo / redo** (up to 100 steps per FSM), **auto‑save**, light / dark / auto theme.
 - LaTeX‑style text: `\beta` → β, subscripts `q_0` and `q_{12}`.
-- Style panel: text sizes, state radius, outlines, line width, arrowhead size, fonts. Alt‑drag moves a label.
+- Style panel: synchronized pixel and point text sizes (choose a suggested point size or enter a custom value), state radius, outlines, line width, arrowhead size, fonts. Point sizes reflect diagram scale; view zoom affects only the editor. Alt‑drag moves a label.
 
 **Paged output**
 - US Letter or A4 pages with margin presets (IEEE conference, Chicago, MLA, APA, custom), page zoom, and an option to keep states and labels inside the margins.
+- The collapsible standards guide beside the page settings links to paper-format references and the IEEE EIPATD 2024 presentation guidelines.
 - Export to **PNG** (per page), **SVG**, **LaTeX (TikZ)** and **Typst (CeTZ)**, either as paper pages or one full diagram; optional standalone, compile‑ready files. Exports are black on transparent regardless of theme.
 - Export a validated **NFA, DFA, Moore, or Mealy machine** as weighted or unweighted PyFoma, or as unweighted Pyformlang Python source. Enable **Weighted PyFoma export** to enter transition and final-state weights in the States & arrows list; weights are separate from labels, so Mealy `input/output` notation is unchanged. Weighted diagram labels render in PyFoma style (`input:output/weight`, final state `name/weight`); the stored labels remain unchanged. Non-zero weights block unweighted machine exports rather than being silently discarded. Each Python file includes an importable diagram snapshot comment; importing reads the comment only and never executes Python. See the [PyFoma Getting Started guide](https://mhulden.github.io/pyfoma/get_started.html), the [visual designer format](https://verbs.colorado.edu/~mahu0110/fsmdesign/), and our [export test notes](./tests/pyfoma-pyformlang/README.md).
 - **Flowing document export** for LaTeX and Typst places the FSM as a sized figure and lets following prose continue immediately after it. Choose **FSM then flowing text**, enter paragraphs in the text box, and use the full-document checkbox for a compile-ready file or turn it off for an embeddable snippet.

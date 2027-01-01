@@ -6,6 +6,7 @@
 - Git, to clone the repository
 
 Lean checking and Typst-label-to-LaTeX conversion have separate optional setup steps below.
+Node.js 20 or newer and npm are needed to build the additional browser image encoders.
 
 ## Install and start
 
@@ -40,6 +41,16 @@ python src/python/server.py
 
 On Windows, the same command works after activating the virtual environment. Open
 <http://localhost:8000> in your browser. Press **Ctrl+C** in the terminal to stop the server.
+
+For AVIF, GIF, ICO, BMP, JPEG XL, TIFF, and APNG downloads, first build the browser codecs from the repository root:
+
+```bash
+npm ci
+npm run build:image-codecs
+```
+
+GitHub Pages builds these assets automatically. PNG, SVG, WebP, and JPEG do not require this build.
+Rebuild the codecs after updating the npm dependencies or their worker source.
 
 The editor and its saved diagrams run in your browser; diagrams are stored in that browser's local storage. Keep the
 server running for regex conversion and the optional Lean buttons.
@@ -79,6 +90,8 @@ Run the standard test suite from the repository root:
 
 ```bash
 python -m unittest discover -s tests -t . -v
+npm run build:image-codecs
+node --test tests/*.js
 ```
 
 The optional Lean tests can be run after installing the Lean integration:

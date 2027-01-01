@@ -711,10 +711,12 @@ function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) 
 
     var nodesOnPage = Math.min(count - page * perPage, perPage);
     var actualRows = Math.ceil(nodesOnPage / columns);
-    var x = minX + (columns === 1 ? 0 : (maxX - minX) * col / (columns - 1));
-    var y = page * height + (actualRows <= 1
+    var pageOffset = typeof pageOrigin === "function" ? pageOrigin(page) : { x: 0, y: page * height };
+    var localY = actualRows <= 1
       ? (minY + maxY) / 2
-      : minY + (maxY - minY) * row / (actualRows - 1));
+      : minY + (maxY - minY) * row / (actualRows - 1);
+    var x = pageOffset.x + minX + (columns === 1 ? 0 : (maxX - minX) * col / (columns - 1));
+    var y = pageOffset.y + localY;
     var generatedNode = {
       text: displayGeneratedStateName(node.name, i), isAcceptState: !!node.accepting,
       x: x, y: y
@@ -829,6 +831,7 @@ function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) 
       perpendicularPart: curveOffsetFor(edge.from, edge.to, curveIndex++), curvePoints: null
     };
     if (generatedLabelMode) generatedLink.labelMode = generatedLabelMode;
+    if (generatedLink.type === "Link") autoCurveBidirectionalLink(generatedLink, generatedLinks, radius);
     generatedLinks.push(generatedLink);
   });
   flushHistory(); saveBackup();
@@ -844,6 +847,7 @@ function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) 
     style: getStyle(),
     pages: generatedPages,
     pageSize: pageSizeKey,
+    pageLayout: pagesLayOutHorizontally() ? "horizontal" : "vertical",
     margins: typeof pageBaseMarginsForSave === "function" ? pageBaseMarginsForSave() : pageMarginsForExport(),
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
@@ -948,14 +952,26 @@ function automataVerifyRegexWithLean() {
     });
 }
 
-function automataGenerateRegex(nameOverride) {
+function automataGenerateRegex(nameOverride, options) {
+  options = options || {};
   var input = document.getElementById("automata-regex");
-  var mode = document.getElementById("automata-regex-mode").value;
+  var modeSelect = document.getElementById("automata-regex-mode");
+  var mode = options.mode || (modeSelect ? modeSelect.value : "nfa");
   var syntaxSelect = ensureRegexSyntaxSelect();
-  var syntax = syntaxSelect ? syntaxSelect.value : "theory";
-  var button = document.getElementById("automata-regex-create");
-  var expression = input.value.trim();
+  var syntax = options.syntax || (syntaxSelect ? syntaxSelect.value : "theory");
+  var button = options.button || document.getElementById("automata-regex-create");
+  var labelModeSelect = document.getElementById("automata-regex-label-mode");
+  if (!input || !button) {
+    automataStatusMessage = "Regex generation controls are unavailable.";
+    refreshAutomataPanel(true);
+    return;
+  }
+  var expression = typeof options.regex === "string" ? options.regex.trim() : input.value.trim();
   if (!expression) { automataStatusMessage = "Enter a regular expression first."; refreshAutomataPanel(true); return; }
+  input.value = expression;
+  if (modeSelect) modeSelect.value = mode;
+  if (syntaxSelect) syntaxSelect.value = syntax;
+  if (labelModeSelect && options.labelMode) labelModeSelect.value = options.labelMode;
   button.disabled = true;
   var engineLabel = syntax === "theory" ? "the experimental formal-theory engine"
     : syntax === "pyfoma" ? "the PyFoma-style regex engine"
@@ -971,8 +987,7 @@ function automataGenerateRegex(nameOverride) {
         : syntax === "pyfoma" ? " [PyFoma]"
           : syntax === "pyformlang" ? " [Pyformlang Regex]"
             : " [Pyformlang PythonRegex]";
-      var labelModeSelect = document.getElementById("automata-regex-label-mode");
-      var generatedLabelMode = labelModeSelect ? labelModeSelect.value : "latex";
+      var generatedLabelMode = options.labelMode || (labelModeSelect ? labelModeSelect.value : "latex");
       var workspaceName = typeof nameOverride === "string" && nameOverride
         ? nameOverride
         : "From regex: " + expression + tag;
@@ -982,7 +997,11 @@ function automataGenerateRegex(nameOverride) {
         refreshAutomataPanel(true);
       }
     })
-    .catch(function (error) { automataStatusMessage = error.message; refreshAutomataPanel(true); })
+    .catch(function (error) {
+      automataStatusMessage = error.message;
+      refreshAutomataPanel(true);
+      if (typeof options.onError === "function") options.onError(error);
+    })
     .finally(function () { button.disabled = false; });
 }
 

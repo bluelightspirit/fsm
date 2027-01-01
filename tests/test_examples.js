@@ -32,6 +32,24 @@ test("built-in FSM examples have valid, editable graph data", () => {
   assert.ok(context.FSM_EXAMPLES.some((example) => example.name === "ε-NFA for a or b"));
 });
 
+test("example label preference updates a copy without changing the preset", () => {
+  const example = context.FSM_EXAMPLES[0];
+  const data = context.fsmExampleDataWithLabelMode(example, "typst");
+
+  assert.equal(data.labelModeDefault, "typst");
+  assert.ok(data.nodes.every((node) => node.labelMode === "typst"));
+  assert.ok(data.links.every((link) => link.labelMode === "typst"));
+  assert.ok(example.data.nodes.every((node) => node.labelMode === "lean4"));
+});
+
+test("regex output preference can use a preset, NFA, or DFA", () => {
+  const example = { mode: "dfa" };
+
+  assert.equal(context.fsmRegexExampleOutputMode(example, "suggested"), "dfa");
+  assert.equal(context.fsmRegexExampleOutputMode(example, "nfa"), "nfa");
+  assert.equal(context.fsmRegexExampleOutputMode(example, "dfa"), "dfa");
+});
+
 test("regex example catalog stays within backend conversion limits", () => {
   assert.ok(context.FSM_REGEX_EXAMPLES.length >= 20);
   for (const example of context.FSM_REGEX_EXAMPLES) {

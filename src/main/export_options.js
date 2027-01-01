@@ -115,15 +115,21 @@ function defaultCaptionPosition(type) {
   var pw = typeof pageWidthPx === "function" ? pageWidthPx() : 816;
   var ph = typeof pageHeightPx === "function" ? pageHeightPx() : 1056;
   var totalPages = typeof pageCount === "number" ? pageCount : 1;
+  var horizontal = typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally();
   var lowest = 0;
   if (typeof nodes !== "undefined") {
-    nodes.forEach(function (n) { lowest = Math.max(lowest, n.y + (typeof nodeRadius === "number" ? nodeRadius : 30)); });
+    nodes.forEach(function (n) {
+      if (!horizontal || (typeof pageIndexForPosition === "function" && pageIndexForPosition(n.x, n.y) === totalPages - 1)) {
+        lowest = Math.max(lowest, n.y + (typeof nodeRadius === "number" ? nodeRadius : 30));
+      }
+    });
   }
   var lastMargins = typeof marginsForPage === "function" ? marginsForPage(totalPages - 1) : { bottom: 1 };
-  var printableBottom = ph * totalPages - (lastMargins.bottom * (typeof PX_PER_INCH === "number" ? PX_PER_INCH : 96)) - 22;
-  var y = lowest > 0 ? Math.min(printableBottom, lowest + 42) : Math.round(ph * 0.5);
+  var origin = typeof pageOrigin === "function" ? pageOrigin(totalPages - 1) : { x: 0, y: ph * (totalPages - 1) };
+  var printableBottom = origin.y + ph - (lastMargins.bottom * (typeof PX_PER_INCH === "number" ? PX_PER_INCH : 96)) - 22;
+  var y = lowest > 0 ? Math.min(printableBottom, lowest + 42) : origin.y + Math.round(ph * 0.5);
   if (type === "language" && captionShowAlphabet) y += Math.max(24, Math.round(styleStateFontSize * 1.5));
-  return { x: pw / 2, y: Math.max(24, y) };
+  return { x: origin.x + pw / 2, y: Math.max(origin.y + 24, y) };
 }
 
 function getCaptionPosition(type) {
@@ -172,6 +178,7 @@ function exportFlow() { return exportLayoutMode === "flow" || !!String(exportFol
 function exportDiagramGapInches() { return exportDiagramGap; }
 function exportCopyEnabled() { var el = document.getElementById("export-copy"); return el ? el.checked : true; }
 function exportDownloadEnabled() { var el = document.getElementById("export-download"); return el ? el.checked : true; }
+function exportPresentation() { var el = document.getElementById("export-presentation"); return !!(el && el.checked); }
 
 // true: full page-sized LaTeX document / Typst document.
 // false: only the drawing code, ready to paste into your own file.
@@ -186,7 +193,10 @@ function wireExportOptionsUI() {
   row.id = "export-options";
   row.style.cssText = "margin:8px 0;font-size:0.9rem;display:flex;flex-direction:column;gap:8px;";
   var checksRow = document.createElement("div");
-  checksRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;";
+  checksRow.className = "export-checks";
+  var checksTitle = document.createElement("strong");
+  checksTitle.textContent = "Canvas & export options";
+  checksRow.appendChild(checksTitle);
   var settingsRow = document.createElement("div");
   settingsRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;";
   var documentSettingsRow = document.createElement("div");
@@ -322,12 +332,26 @@ function wireExportOptionsUI() {
   layoutLabel.appendChild(layout);
   documentSettingsRow.appendChild(layoutLabel);
 
+  var presentationLabel = document.createElement("label");
+  presentationLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
+  presentationLabel.title = "Export a complete Beamer (LaTeX) or Touying (Typst) document with one editor page per slide. Overrides document layout and standalone settings; surrounding text is not supported.";
+  var presentationBox = document.createElement("input");
+  presentationBox.type = "checkbox";
+  presentationBox.id = "export-presentation";
+  presentationLabel.appendChild(presentationBox);
+  presentationLabel.appendChild(document.createTextNode("Presentation document (Beamer / Touying; one page per slide)"));
+  documentSettingsRow.appendChild(presentationLabel);
+  var presentationHelp = document.createElement("span");
+  presentationHelp.style.cssText = "font-size:0.85rem;opacity:0.8;flex-basis:100%;";
+  presentationHelp.textContent = "Presentation documents override document layout and standalone settings. Clear surrounding text first; Touying presentations currently require a one-column margin profile.";
+  documentSettingsRow.appendChild(presentationHelp);
+
   var imageModeLabel = document.createElement("label");
   imageModeLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
   imageModeLabel.appendChild(document.createTextNode("Image layout"));
   var imageMode = document.createElement("select");
   imageMode.id = "export-image-mode";
-  imageMode.title = "Controls PNG, SVG, and WebP only. Document layout is set separately below.";
+  imageMode.title = "Controls image exports only. Document layout is set separately below.";
   [["pages", "Paper pages (one image per page)"], ["region", "One printable page / column"], ["full", "Full canvas (all margins and gutters)"], ["flow", "Fit to content (FSM + text)"]].forEach(function (item) {
     var option = document.createElement("option");
     option.value = item[0];
@@ -372,9 +396,9 @@ function wireExportOptionsUI() {
   });
   syncImageExportUI();
   var imageHelp = document.createElement("div");
-  imageHelp.textContent = "Paper pages follow the canvas page size and printable-area clipping. One printable area crops to the selected page or column. Full canvas keeps all pages, margins, and gutters. PPI applies only to PNG and WebP.";
+  imageHelp.textContent = "Paper pages follow the canvas page size and printable-area clipping. One printable area crops to the selected page or column. Full canvas keeps all pages, margins, and gutters. Raster resolution applies to raster formats; ICO is fitted to 256×256 pixels.";
   imageHelp.style.cssText = "font-size:0.85rem;opacity:0.8;margin-top:4px;";
-  var imageGroup = settingsGroup("image-export-settings", "Image exports · PNG / SVG / WebP",
+  var imageGroup = settingsGroup("image-export-settings", "Image exports",
     "Choose image output extent and resolution. These settings do not change LaTeX or Typst.", settingsRow);
   imageGroup.insertBefore(imageHelp, settingsRow);
 
@@ -443,10 +467,10 @@ function wireExportOptionsUI() {
 
   var ppiLabel = document.createElement("label");
   ppiLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
-  ppiLabel.appendChild(document.createTextNode("PNG / WebP resolution"));
+  ppiLabel.appendChild(document.createTextNode("Raster resolution"));
   var ppi = document.createElement("select");
   ppi.id = "export-ppi";
-  ppi.title = "Raster export resolution for PNG and WebP.";
+  ppi.title = "Raster export resolution; ICO is fitted to 256×256 pixels.";
   [[96, "96 PPI (screen)"], [144, "144 PPI"], [300, "300 PPI (print)"], [600, "600 PPI"], ["custom", "Custom…"]].forEach(function (item) {
     var option = document.createElement("option"); option.value = item[0]; option.textContent = item[1]; ppi.appendChild(option);
   });

@@ -8,6 +8,7 @@ function serializeState() {
     style: getStyle(),
     pages: pageCount,
     pageSize: pageSizeKey,
+    pageLayout: pagesLayOutHorizontally() ? "horizontal" : "vertical",
     margins: typeof pageBaseMarginsForSave === "function" ? pageBaseMarginsForSave() : pageMarginsForExport(),
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
@@ -100,6 +101,7 @@ function deserializeState(data) {
   selectedObject = null;
   if (typeof selectedCaption !== "undefined") selectedCaption = null;
   if (typeof selectedNodes !== "undefined") selectedNodes = [];
+  if (typeof selectedLinks !== "undefined") selectedLinks = [];
   labelModeDefault = normalizeLabelMode(data && data.labelModeDefault);
   sourceRegex = data && typeof data.sourceRegex === "string" ? data.sourceRegex : null;
   sourceRegexSyntax = data && typeof data.sourceRegexSyntax === "string" ? data.sourceRegexSyntax : null;
@@ -185,6 +187,21 @@ function deserializeState(data) {
       link.weight = bl.weight == null ? "0" : String(bl.weight);
     }
     if (link) links.push(link);
+  }
+  if ((data.pageSize === "letter-landscape" || data.pageSize === "a4-landscape") && data.pageLayout !== "horizontal") {
+    function moveLegacyLandscapePoint(point) {
+      var page = Math.max(0, Math.min(pageCount - 1, Math.floor(point.y / pageHeightPx())));
+      point.x += page * pageWidthPx();
+      point.y -= page * pageHeightPx();
+    }
+    nodes.forEach(moveLegacyLandscapePoint);
+    [["captionX", "captionY"], ["captionAlphabetX", "captionAlphabetY"], ["captionLanguageX", "captionLanguageY"]].forEach(function (pair) {
+      if (typeof window[pair[0]] !== "number" || typeof window[pair[1]] !== "number") return;
+      var point = { x: window[pair[0]], y: window[pair[1]] };
+      moveLegacyLandscapePoint(point);
+      window[pair[0]] = point.x;
+      window[pair[1]] = point.y;
+    });
   }
   if (constrainToMargins) nodes.forEach(function (node) { constrainNodeToMargins(node); });
   if (typeof document !== "undefined" && data) {

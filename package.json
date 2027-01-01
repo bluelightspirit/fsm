@@ -1,0 +1,17 @@
+{
+  "name": "fsm-designer-image-encoders",
+  "private": true,
+  "scripts": {
+    "build:image-codecs": "node scripts/build-image-codecs.mjs"
+  },
+  "dependencies": {
+    "@jsquash/avif": "3.0.0",
+    "@jsquash/jxl": "2.0.0",
+    "gifenc": "1.0.3",
+    "upng-js": "2.1.0",
+    "utif": "3.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

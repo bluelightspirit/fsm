@@ -8,6 +8,11 @@ function wireUI() {
   var examplesTab = document.getElementById("tab-example-fsms");
   var yourFsmsPanel = document.getElementById("your-fsms-panel");
   var exampleFsmsPanel = document.getElementById("example-fsms-panel");
+  var exampleLabelMode = document.getElementById("example-label-mode");
+  var exampleRegexOutput = document.getElementById("example-regex-output");
+  var exampleRegexInput = document.getElementById("example-regex-input");
+  var exampleRegexSyntax = document.getElementById("example-regex-syntax");
+  var exampleRegexGenerate = document.getElementById("example-regex-generate");
   var newBtn = document.getElementById("btn-new-fsm");
   var selectAllBtn = document.getElementById("btn-select-all-fsms");
   var deleteSelectedBtn = document.getElementById("btn-delete-selected-fsms");
@@ -125,7 +130,8 @@ function wireUI() {
     flushHistory();
     saveBackup();
     try {
-      var id = Workspace.createWithData(example.name, example.data);
+      var data = fsmExampleDataWithLabelMode(example, exampleLabelMode ? exampleLabelMode.value : "lean4");
+      var id = Workspace.createWithData(example.name, data);
       selectedFsmIds.clear();
       setSidebarTab("your");
       Workspace.switchTo(id);
@@ -139,25 +145,51 @@ function wireUI() {
     }
   }
 
-  function generateRegexExample(example) {
+  function generateRegexExample(example, button) {
     var regexInput = document.getElementById("automata-regex");
-    var modeSelect = document.getElementById("automata-regex-mode");
-    var labelModeSelect = document.getElementById("automata-regex-label-mode");
     if (!regexInput || typeof automataGenerateRegex !== "function") {
       showToast("Regex examples are unavailable.", "error");
       return;
     }
-    if ((example.states > 64 || example.transitions > 256) &&
+    var selectedOutput = exampleRegexOutput ? exampleRegexOutput.value : "suggested";
+    var suggestedOutput = example.mode || "nfa";
+    var outputMode = fsmRegexExampleOutputMode(example, selectedOutput);
+    if (outputMode === suggestedOutput && (example.states > 64 || example.transitions > 256) &&
       !confirm("This example may create a large diagram (" + example.states + " states and " +
         example.transitions + " transitions). Continue?")) return;
-    var syntaxSelect = ensureRegexSyntaxSelect();
-    regexInput.value = example.regex;
-    if (modeSelect) modeSelect.value = example.mode || "nfa";
-    if (labelModeSelect) labelModeSelect.value = "lean4";
-    if (syntaxSelect) syntaxSelect.value = "python";
     selectedFsmIds.clear();
     setSidebarTab("your");
-    automataGenerateRegex("Example: " + example.name);
+    automataGenerateRegex("Example: " + example.name, {
+      regex: example.regex,
+      mode: outputMode,
+      syntax: "python",
+      labelMode: exampleLabelMode ? exampleLabelMode.value : "lean4",
+      button: button,
+      onError: function (error) { showToast(error.message, "error"); },
+    });
+  }
+
+  function generateCustomRegex() {
+    var expression = exampleRegexInput ? exampleRegexInput.value.trim() : "";
+    if (!expression) {
+      showToast("Enter a regular expression first.", "error");
+      return;
+    }
+    if (typeof automataGenerateRegex !== "function") {
+      showToast("Regex generation is unavailable.", "error");
+      return;
+    }
+    var selectedOutput = exampleRegexOutput ? exampleRegexOutput.value : "suggested";
+    selectedFsmIds.clear();
+    setSidebarTab("your");
+    automataGenerateRegex(null, {
+      regex: expression,
+      mode: selectedOutput === "dfa" ? "dfa" : "nfa",
+      syntax: exampleRegexSyntax ? exampleRegexSyntax.value : "python",
+      labelMode: exampleLabelMode ? exampleLabelMode.value : "lean4",
+      button: exampleRegexGenerate,
+      onError: function (error) { showToast(error.message, "error"); },
+    });
   }
 
   function renderSidebar() {
@@ -255,7 +287,7 @@ function wireUI() {
       useBtn.style.opacity = "0.75";
       useBtn.title = "Generate an FSM from this Pyformlang PythonRegex";
       useBtn.textContent = "+";
-      useBtn.onclick = function () { generateRegexExample(example); };
+      useBtn.onclick = function () { generateRegexExample(example, useBtn); };
       li.appendChild(name);
       li.appendChild(useBtn);
       exampleList.appendChild(li);
@@ -410,6 +442,25 @@ function wireUI() {
   examplesTab.onclick = function () {
     setSidebarTab("examples");
   };
+  if (exampleLabelMode) {
+    var regexLabelMode = document.getElementById("automata-regex-label-mode");
+    if (regexLabelMode) regexLabelMode.value = exampleLabelMode.value;
+    exampleLabelMode.addEventListener("change", function () {
+      var regexLabelMode = document.getElementById("automata-regex-label-mode");
+      if (regexLabelMode) regexLabelMode.value = exampleLabelMode.value;
+    });
+  }
+  if (exampleRegexGenerate) {
+    exampleRegexGenerate.onclick = generateCustomRegex;
+  }
+  if (exampleRegexInput) {
+    exampleRegexInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        generateCustomRegex();
+      }
+    });
+  }
   selectAllBtn.onclick = function () {
     var fsms = Workspace.list();
     if (fsms.length && selectedFsmIds.size === fsms.length) {
@@ -477,6 +528,9 @@ function wireUI() {
   }
   bindExport(pngBtn, saveAsPNG);
   bindExport(webpBtn, saveAsWebP);
+  ["avif", "jpg", "gif", "ico", "bmp", "jxl", "tiff", "apng"].forEach(function (format) {
+    bindExport(document.getElementById("btn-" + format), function () { saveAsAdditionalRaster(format); });
+  });
   bindExport(svgBtn, saveAsSVG);
   bindExport(latexBtn, saveAsLaTeX);
   bindExport(document.getElementById("btn-pyfoma"), saveAsPyFoma);

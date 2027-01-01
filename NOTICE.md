@@ -11,6 +11,14 @@ not legal advice.
 | **FSM Designer** by Evan Wallace | MIT | Copyright © 2010 Evan Wallace. This project is a fork; the original notice is kept in `src/_license.js`. |
 | Multi-FSM workspaces, undo/redo, theming, refreshed UI by Moeein Aali | MIT | From the fork this repository builds on ([MoeeinAali/fsm](https://github.com/MoeeinAali/fsm)). |
 
+## Browser image encoders (included in built assets)
+
+The image-codec build bundles jSquash (Apache-2.0), gifenc, UPNG.js, UTIF.js, and pako (MIT).
+Its AVIF WebAssembly contains libavif 1.0.1, libaom 3.7.0, and libwebp's libsharpyuv.
+Its JPEG XL WebAssembly contains libjxl 0.13.0, Brotli, Highway, and skcms. Their license and
+applicable patent notices are included in `licenses/image-codecs/`; the build copies them and
+the npm packages' licenses into `www/vendor/image-codecs/licenses/` for redistribution.
+
 ## Used, but not included (installed separately)
 
 | Component | License | How it is used |

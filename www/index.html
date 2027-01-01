@@ -165,6 +165,12 @@
     }
 
     aside.sidebar {
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      max-height: max(400px, calc(100vh - 140px));
+      min-height: 0;
+      overflow: hidden;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
@@ -182,6 +188,7 @@
       justify-content: space-between;
       align-items: center;
       margin-bottom: 10px;
+      flex: 0 0 auto;
     }
 
     .sidebar-header h2 {
@@ -214,6 +221,33 @@
       grid-template-columns: 1fr 1fr;
       gap: 6px;
       margin-bottom: 8px;
+      flex: 0 0 auto;
+    }
+
+    aside.sidebar > [role="tabpanel"] {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    #your-fsms-panel:not([hidden]) {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #fsm-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    #your-fsms-panel > :not(#fsm-list) {
+      flex: 0 0 auto;
     }
 
     .sidebar-tabs button,
@@ -239,8 +273,6 @@
       list-style: none;
       margin: 0;
       padding: 0;
-      max-height: 60vh;
-      overflow-y: auto;
     }
 
     .fsm-list li {
@@ -327,6 +359,92 @@
       color: var(--text-muted);
       font-size: 11px;
       line-height: 1.4;
+    }
+
+    .example-setup {
+      display: grid;
+      gap: 7px;
+      margin: 8px 0;
+      padding: 9px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--hover-bg);
+    }
+
+    .example-setup h3,
+    .example-list-heading {
+      margin: 0;
+      font-size: 12px;
+    }
+
+    .example-setup p,
+    .example-setup label,
+    .example-setup details {
+      margin: 0;
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
+    .example-setup p,
+    .example-setup label,
+    .example-setup details,
+    .example-list-heading {
+      color: var(--text-muted);
+    }
+
+    .example-setup label {
+      display: grid;
+      gap: 3px;
+    }
+
+    .example-setup select,
+    .example-setup input {
+      box-sizing: border-box;
+      min-width: 0;
+      width: 100%;
+      padding: 6px;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      font-size: 12px;
+    }
+
+    .example-setup button {
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .example-setup button:hover:not(:disabled) {
+      background: var(--hover-bg);
+      border-color: var(--border-strong);
+    }
+
+    .example-setup button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    .example-setup details summary {
+      cursor: pointer;
+    }
+
+    .example-setup details ul {
+      margin: 5px 0 0;
+      padding-left: 17px;
+    }
+
+    .example-setup details li + li {
+      margin-top: 3px;
+    }
+
+    .example-list-heading {
+      margin: 9px 0 4px;
     }
 
     .workspace-selection-actions,
@@ -709,6 +827,110 @@
       border-color: var(--border-strong);
     }
 
+    .style-panel {
+      margin: 14px 0;
+      font-size: 0.85rem;
+      container-type: inline-size;
+    }
+
+    .style-panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+
+    .style-groups {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+      gap: 10px;
+    }
+
+    .style-group {
+      min-width: 0;
+      margin: 0;
+      padding: 10px 12px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+    }
+
+    .style-group legend {
+      padding: 0 5px;
+      font-weight: 600;
+      color: var(--text-strong);
+    }
+
+    .style-group-controls {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .style-control {
+      display: flex;
+      min-width: 0;
+      flex-direction: column;
+      gap: 4px;
+      color: var(--text-subtle);
+    }
+
+    .style-control-wide {
+      grid-column: 1 / -1;
+    }
+
+    .style-control input[type="number"],
+    .style-control select {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .style-control input[type="color"] {
+      width: 56px;
+      height: 30px;
+    }
+
+    @container (min-width: 470px) and (max-width: 709px) {
+      .style-group:last-child {
+        grid-column: 1 / -1;
+      }
+
+      .style-group:last-child .style-control-wide:first-child {
+        grid-column: auto;
+      }
+    }
+
+    .style-zoom {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .style-zoom input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .style-help {
+      display: block;
+      margin-top: 6px;
+      color: var(--text-subtle);
+      font-size: 0.8rem;
+    }
+
+    .export-checks {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .export-checks strong {
+      flex-basis: 100%;
+    }
+
     .toolbar .current-name {
       color: var(--text-subtle);
       font-size: 13px;
@@ -738,6 +960,42 @@
 
     .canvas-wrap {
       overflow-x: auto;
+    }
+
+    .standards-guide {
+      margin: 8px 0;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+      font-size: 0.9rem;
+    }
+
+    .standards-guide summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    .standards-guide ul {
+      margin: 8px 0;
+      padding-left: 1.5em;
+    }
+
+    .canvas-scroll-controls:not([hidden]) {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .canvas-scrollbar {
+      flex: 1;
+      min-width: 0;
+      overflow-x: scroll;
+    }
+
+    .canvas-scrollbar > div {
+      height: 1px;
     }
 
     .toast {
@@ -897,6 +1155,12 @@
       padding: 30px;
     }
 
+    @media (max-height: 440px) {
+      aside.sidebar {
+        position: static;
+      }
+    }
+
     @media (max-width: 760px) {
       main {
         grid-template-columns: 1fr;
@@ -904,10 +1168,24 @@
 
       aside.sidebar {
         position: static;
+        height: auto;
+        max-height: none;
+        overflow: visible;
+      }
+
+      aside.sidebar > [role="tabpanel"] {
+        flex: 0 1 auto;
+        min-height: auto;
+        overflow: visible;
+      }
+
+      #your-fsms-panel:not([hidden]) {
+        overflow: visible;
       }
 
       .fsm-list {
         max-height: 200px;
+        overflow-y: auto;
       }
 
       aside.analysis-sidebar {
@@ -1001,7 +1279,49 @@
         <div class="sidebar-note">Workspace JSON includes all your FSMs and is separate from per-diagram exports. Import appends by default; replacing requires confirmation.</div>
       </section>
       <section id="example-fsms-panel" role="tabpanel" aria-labelledby="tab-example-fsms" hidden>
-        <div class="sidebar-note">Choose an example to add an editable copy to Your FSMs. Regex examples use whole-input matching; large diagrams ask before generation. Anchors are literal here, <code>mi.....ft</code> exceeds the 512-state limit, and patterns with alphabet symbols the comma-delimited field cannot represent (such as a literal comma or control characters) are omitted.</div>
+        <section class="example-setup" aria-labelledby="example-setup-title">
+          <h3 id="example-setup-title">Set up an example</h3>
+          <p>1. Choose a label style. 2. Choose NFA/DFA output for regexes. 3. Add a preset below or generate your own expression.</p>
+          <label>State and transition labels
+            <select id="example-label-mode">
+              <option value="lean4" selected>Lean 4 / Unicode</option>
+              <option value="typst">Typst</option>
+              <option value="latex">LaTeX</option>
+            </select>
+          </label>
+          <label>Regex machine output
+            <select id="example-regex-output">
+              <option value="suggested" selected>Suggested for each example</option>
+              <option value="nfa">ε-NFA</option>
+              <option value="dfa">DFA</option>
+            </select>
+          </label>
+          <p class="example-setup-help">Label style applies to every example. Regex output applies to regex examples; classic FSM examples keep their designed NFA or DFA type. “Suggested” uses ε-NFA for your own regex. Curated regexes use PythonRegex syntax.</p>
+          <label>Your regex
+            <input id="example-regex-input" type="text" placeholder="e.g. (a|b)*abb" autocomplete="off" />
+          </label>
+          <label>Regex syntax for your expression
+            <select id="example-regex-syntax">
+              <option value="python">Pyformlang PythonRegex</option>
+              <option value="pyformlang">Pyformlang textbook Regex</option>
+              <option value="pyfoma">PyFoma-style</option>
+              <option value="theory">Formal theory (experimental)</option>
+            </select>
+          </label>
+          <button id="example-regex-generate" type="button">Generate my regex</button>
+          <details>
+            <summary>Quick guide to regex syntax and labels</summary>
+            <ul>
+              <li><b>PythonRegex:</b> Python-style patterns, including character classes and <code>{m,n}</code>.</li>
+              <li><b>Textbook Regex:</b> <code>+</code> means union and <code>.</code> means concatenation; e.g. <code>(a+b)*.a.b</code>.</li>
+              <li><b>PyFoma:</b> single-tape acceptor syntax; enter patterns without surrounding slashes.</li>
+              <li><b>Formal theory:</b> experimental; each character is its own symbol.</li>
+              <li><b>Labels:</b> Lean 4 / Unicode shows glyphs such as <code>q₀</code>; Typst and LaTeX use math markup.</li>
+            </ul>
+          </details>
+        </section>
+        <div class="sidebar-note">Regex examples match whole strings; anchors are literal, <code>mi.....ft</code> exceeds the state limit, and patterns requiring a literal comma or control-character alphabet symbol are omitted.</div>
+        <h3 class="example-list-heading">Built-in FSM and regex examples</h3>
         <ul class="fsm-list" id="example-fsm-list" aria-label="Example FSMs"></ul>
       </section>
     </aside>
@@ -1021,21 +1341,56 @@
         <button id="btn-theme" title="Theme">◐ Auto</button>
       </div>
 
-      <div class="canvas-wrap">
+      <div id="canvas-scroll-controls" class="canvas-scroll-controls" hidden>
+        <button id="canvas-scroll-left" type="button" aria-label="Scroll canvas left">◀</button>
+        <div id="canvas-scrollbar" class="canvas-scrollbar" tabindex="0" role="region" aria-label="Scroll canvas horizontally" aria-controls="canvas"><div></div></div>
+        <button id="canvas-scroll-right" type="button" aria-label="Scroll canvas right">▶</button>
+      </div>
+      <div id="canvas-wrap" class="canvas-wrap">
         <canvas id="canvas" width="800" height="600">
           <span class="error">Your browser does not support<br />the HTML5 &lt;canvas&gt;
             element</span>
         </canvas>
       </div>
+      <details id="standards-guide" class="standards-guide">
+        <summary>Paper and presentation standards guide</summary>
+        <p>These presets are starting points, not complete formatting checks. Follow your conference,
+          publisher, or instructor's requirements when they differ.</p>
+        <ul>
+          <li><a href="https://standards.ieee.org/wp-content/uploads/2024/01/2024-eipatd-presentation-guidelines.pdf"
+              target="_blank" rel="noopener noreferrer">IEEE EIPATD 2024 presentation guidelines</a>:
+            16:9 slides and at least 28 pt diagram text. This is guidance for that event, not a universal IEEE rule.
+            The IEEE presentation preset starts with zero margins and sets diagram text to 28 pt; resizing exports and smaller subscripts can change the final size.</li>
+          <li><a href="https://conferences.ieeeauthorcenter.ieee.org/write-your-paper/authoring-tools-and-templates/"
+              target="_blank" rel="noopener noreferrer">IEEE conference paper templates</a>:
+            use the IEEE two-column paper preset as a starting point and check the specific conference template.</li>
+          <li><a href="https://www.chicagomanualofstyle.org/turabian/Student-Tip-Sheets.html"
+              target="_blank" rel="noopener noreferrer">Chicago / Turabian paper-formatting tip sheets</a>.</li>
+          <li><a href="https://apastyle.apa.org/style-grammar-guidelines/paper-format/margins"
+              target="_blank" rel="noopener noreferrer">APA paper margins</a>
+            (<a href="https://owl.purdue.edu/owl/research_and_citation/apa_style/apa_formatting_and_style_guide/general_format.html"
+              target="_blank" rel="noopener noreferrer">Purdue OWL APA general format</a>).</li>
+          <li><a href="https://style.mla.org/formatting-papers/"
+              target="_blank" rel="noopener noreferrer">MLA research-project formatting</a>.</li>
+        </ul>
+      </details>
 
       <section class="export-area" aria-label="Export">
         <div class="export-formats" id="export-formats">
           <strong>Diagram exports:</strong>
-          <button id="btn-png">PNG</button>
-          <button id="btn-svg">SVG</button>
-          <button id="btn-webp">WebP</button>
           <button id="btn-latex">LaTeX</button>
           <button id="btn-typst">Typst</button>
+          <button id="btn-png">PNG</button>
+          <button id="btn-svg">SVG</button>
+          <button id="btn-jpg">JPEG</button>
+          <button id="btn-webp">WebP</button>
+          <button id="btn-gif">GIF</button>
+          <button id="btn-avif">AVIF</button>
+          <button id="btn-ico">ICO</button>
+          <button id="btn-bmp">BMP</button>
+          <button id="btn-tiff">TIFF</button>
+          <button id="btn-jxl">JPEG XL</button>
+          <button id="btn-apng">APNG</button>
           <span style="flex-basis: 100%; height: 4px;"></span>
           <strong>Validated machine exports:</strong>
           <button id="btn-pyfoma" hidden>PyFoma</button>
@@ -1060,18 +1415,21 @@
           <ul>
             <li><b>Add a state:</b> double-click on the canvas</li>
             <li><b>Add an arrow:</b> Shift-drag from one state to another, or Shift-click the source and click the
-              destination</li>
+              destination. Adding an arrow in the opposite direction curves straight arrows apart; existing manually
+              shaped curves stay unchanged.</li>
             <li><b>Select something:</b> click it once</li>
             <li><b>Move something:</b> drag it around</li>
-            <li><b>Select a thin line:</b> Ctrl+click it (Cmd+click on Mac) for a wider hit area</li>
+            <li><b>Multi-select:</b> Ctrl+click (Cmd+click on Mac) states and arrows to add or remove them; use the Select checkboxes in States &amp; arrows too. Ctrl+click also gives thin lines a wider hit area.</li>
+            <li><b>Accepting states:</b> use the Accept checkbox in States &amp; arrows, or double-click a state on the canvas.</li>
             <li><b>Adjust a curve:</b> select its arrow to show route handles; drag any handle to shape the curve.
               With <i>Show curve handles</i> enabled, Ctrl+double-click (Cmd+double-click on Mac) on the path to add a
               handle, or on a visible handle to remove it.
               Move the last handle to the page fragment where the arrowhead should land</li>
             <li><b>Move an arrow's label:</b> select the arrow, then alt-drag (alt-double-click resets it)</li>
             <li><b>Clear selection:</b> press Escape</li>
-            <li><b>Manage FSMs:</b> use the Your FSMs and Examples tabs. Ctrl/Cmd-click FSMs to select several, or use Select all; Delete selected asks for confirmation and keeps one empty FSM if you remove everything.</li>
+            <li><b>Manage FSMs:</b> use the Your FSMs and Examples tabs. Ctrl/Cmd-click FSMs to select several, or use Select all below the scrollable FSM list; Delete selected asks for confirmation and keeps one empty FSM if you remove everything.</li>
             <li><b>Import/export a workspace:</b> use the JSON buttons below Your FSMs. Export all saves one JSON file; import appends by default, or replace the current workspace after a separate confirmation. This is separate from per-diagram exports.</li>
+            <li><b>Appearance and scale:</b> set state radius, state/arrow colors, arrowhead size, and saved diagram scale below the canvas. View zoom changes only the editor view. Presentation sizes (4:3, 16:9, 16:10, and landscape Letter/A4) arrange slides side-by-side; use the scrollbar or arrows above the canvas to move across them. Portrait paper pages remain vertically stacked.</li>
           </ul>
           <ul>
             <li><b>Create a new FSM from a regex:</b> in <i>Machine properties</i>, enter a regex under <i>Regex →
@@ -1101,14 +1459,17 @@
               or double-click it to edit on the canvas. Captions use the State text font and size.</li>
             <li><b>Multi-select states:</b> drag a rectangle on empty canvas (or press <kbd>Cmd/Ctrl</kbd>+<kbd>A</kbd>)
               to select multiple states, then drag any selected state to move them together, double-click to toggle
-              accept, or press <kbd>Delete</kbd> to remove them all</li>
+              accept, or press <kbd>Delete</kbd> or <kbd>Backspace</kbd> to remove them all</li>
             <li><b>Simulate an NFA/DFA:</b> in <i>Machine properties</i>, enter an input under <i>Simulate input</i>,
               then use Start / reset, Previous, Next, or Run. One-character symbols can be typed together; separate
               multi-character symbols with commas. ε-closures are automatic, and active states are highlighted on the
               canvas.</li>
             <li>
-              <b>Delete something:</b> select it, press <kbd>Delete</kbd> or
-              <kbd>Cmd/Ctrl</kbd>+<kbd>⌫</kbd>
+              <b>Delete something:</b> select it and press <kbd>Delete</kbd> (forward Delete;
+              <kbd>Fn</kbd>+<kbd>Delete</kbd> on many Macs) or <kbd>Cmd/Ctrl</kbd>+<kbd>Backspace</kbd>.
+              The Mac <kbd>Delete</kbd>/<kbd>⌫</kbd> key is Backspace: it removes label text while typing,
+              or deletes the selection after pressing Enter to finish typing. Backspace also deletes a
+              selection when a <i>States &amp; arrows</i> selection checkbox has focus.
             </li>
             <li><b>Pyformlang-style regex docs:</b> <a href="https://pyformlang.readthedocs.io/en/latest/usage.html"
                 target="_blank" rel="noopener">Pyformlang usage guide</a></li>
@@ -1154,6 +1515,9 @@
               label text. Unicode subscripts export as LaTeX <code>q_{0}</code> and Typst <code>$q_0$</code>; Lean
               string literals encode newlines as <code>\n</code>.
             </li>
+            <li><b>Symbol catalogs:</b> LaTeX, Typst, and Lean aliases map through their Unicode symbols. Alias mappings
+              are not one-to-one, so reverse exports choose a representative name. The bundled catalog sources and
+              licenses are listed in <a href="../src/symbols/README.md">the symbol-catalog notes</a>.</li>
             <li><b>Multiline labels:</b> LaTeX uses <code>\\</code> inside centered TikZ nodes; Typst uses
               <code>\</code> line breaks; Lean 4 string literals use <code>\n</code>. In transition labels, each
               comma- or newline-separated item is treated as a separate input symbol; for example,
@@ -1292,6 +1656,12 @@
               from 1 to 2400; use a higher PPI for print than for screen viewing.</li>
           </ul>
         </div>
+        <p><b>Image format references:</b>
+          <a href="https://w3techs.com/technologies/overview/image_format" target="_blank" rel="noopener noreferrer">W3Techs usage statistics</a> ·
+          <a href="https://www.hawkview.co/guides/avif-vs-webp" target="_blank" rel="noopener noreferrer">AVIF, WebP and JPEG XL comparison</a>.
+          GIF and APNG export one still frame; ICO fits the image into 256×256. JPEG and BMP use a white background; clipboard images are PNG.
+          <a href="vendor/image-codecs/licenses/index.html" target="_blank" rel="noopener noreferrer">Codec licenses</a>.
+        </p>
         <p><b>Export format links:</b>
           <a href="https://www.latex-project.org/help/documentation/" target="_blank" rel="noopener">LaTeX</a> ·
           <a href="https://typst.app/docs/" target="_blank" rel="noopener">Typst</a> ·

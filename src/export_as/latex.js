@@ -5,8 +5,18 @@ function ExportAsLaTeX() {
   this._texData = "";
   this.lineWidth = 1; // set by drawUsing()
   this.strokeStyle = "black";
+  this.fillStyle = "black";
   this._opts = function () {
-    return this.strokeStyle + ", line width=" + fixed(this.lineWidth * 0.75, 2) + "pt";
+    var color = this.strokeStyle === styleStateColor && styleStateColor ? "fsmStateColor"
+      : this.strokeStyle === styleArrowColor && styleArrowColor ? "fsmArrowColor"
+        : this.strokeStyle || "black";
+    return "draw=" + color + ", line width=" + fixed(this.lineWidth * 0.75, 2) + "pt";
+  };
+  this._fillOpts = function () {
+    var color = this.fillStyle === styleStateColor && styleStateColor ? "fsmStateColor"
+      : this.fillStyle === styleArrowColor && styleArrowColor ? "fsmArrowColor"
+        : this.fillStyle || "black";
+    return "fill=" + color;
   };
   // Clip edges are pulled inward by CLIP_INSET picture units (1 unit = 10 px), and in standalone
   // mode the page is trimmed from the top/right by ~1.37e-5 of its size (see patch_latex_trim_final.py).
@@ -14,9 +24,16 @@ function ExportAsLaTeX() {
   // Real paper size in px. The editor's pageW/pageH are rounded to a whole-pixel grid; margins must be
   // measured from the real paper edges (see patch_latex_a4_margins.py).
   function paperPx(ppi) { var s = PAGE_SIZES[pageSizeKey]; return { w: s.w * ppi, h: s.h * ppi }; }
+  function latexColorDefinitions() {
+    var state = styleStateColor || "#000000";
+    var arrow = styleArrowColor || state;
+    return "\\definecolor{fsmStateColor}{HTML}{" + state.replace(/^#/, "").toUpperCase() + "}\n" +
+      "\\definecolor{fsmArrowColor}{HTML}{" + arrow.replace(/^#/, "").toUpperCase() + "}\n";
+  }
   this.beginNodeClip = function (page, margins, ppi, pageW, pageH) {
+    var origin = typeof pageOrigin === "function" ? pageOrigin(page) : { x: 0, y: page * pageH };
     var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
-    if (!rects.length) rects = [{ x: margins.left * ppi, y: page * pageH + margins.top * ppi,
+    if (!rects.length) rects = [{ x: origin.x + margins.left * ppi, y: origin.y + margins.top * ppi,
       width: paperPx(ppi).w - (margins.left + margins.right) * ppi, height: paperPx(ppi).h - (margins.top + margins.bottom) * ppi }];
     this._texData += "\\begin{scope}\n\\clip ";
     this._texData += rects.map(function (rect) {
@@ -37,10 +54,11 @@ function ExportAsLaTeX() {
   this.beginArrowClip = function (pages, margins, ppi, pageW, pageH) {
     this._texData += "\\begin{scope}\n\\clip ";
     for (var p = 0; p < pages; p++) {
+      var origin = typeof pageOrigin === "function" ? pageOrigin(p) : { x: 0, y: p * pageH };
       var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(p, margins) : [];
       if (!rects.length) {
         var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
-        rects = [{ x: pm.left * ppi, y: p * pageH + pm.top * ppi,
+        rects = [{ x: origin.x + pm.left * ppi, y: origin.y + pm.top * ppi,
           width: paperPx(ppi).w - (pm.left + pm.right) * ppi, height: paperPx(ppi).h - (pm.top + pm.bottom) * ppi }];
       }
       if (p) this._texData += " ";
@@ -108,24 +126,24 @@ function ExportAsLaTeX() {
     return textFontLine + mathFontLine +
       "% Selected text font: " + fontName + " (OpenType math companion: " + preferredMath + ", fallback: Latin Modern Math).\n";
   }
-  this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText) {
+  this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText, presentation) {
     var data = json ? "% fsm-data: " + String(json).replace(/[\r\n]+/g, " ") + "\n" : "";
     pages = Math.max(1, Math.min(20, Math.round(pages || 1)));
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var paged = "";
     var pageSize = PAGE_SIZES[pageSizeKey];
     var exportProfile = margins.preset || (pageMargins && pageMargins.preset) || "apa";
-    var ieeeTwoColumn = exportProfile === "ieee2";
-    var customTwoColumn = exportProfile === "custom2";
+    var ieeeTwoColumn = exportProfile === "ieee2" && !!pageSize.paper;
+    var customTwoColumn = exportProfile === "custom2" || (exportProfile === "ieee2" && !pageSize.paper);
     var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
     function marginFor(p) {
       return typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages && margins.pages.length ? margins.pages[Math.max(0, Math.min(margins.pages.length - 1, p))] : margins);
     }
     function shiftPageData(texData, p) {
       if (!p) return texData;
-      var dy = p * pageHeightPx() * 0.1;
+      var origin = pageOrigin(p), dx = origin.x * 0.1, dy = origin.y * 0.1;
       return texData.replace(/\((-?[0-9.]+),(-?[0-9.]+)\)/g, function (m, x, y) {
-        return "(" + x + "," + fixed(Number(y) + dy, 4) + ")";
+        return "(" + fixed(Number(x) - dx, 4) + "," + fixed(Number(y) + dy, 4) + ")";
       });
     }
     function texCoordBounds(texData, yMinLimit, yMaxLimit) {
@@ -185,11 +203,30 @@ function ExportAsLaTeX() {
         clipLeft = boxLeft; clipRight = boxRight; clipTop = boxTop; clipBottom = boxBottom;
       }
       return "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm]\n" +
+        latexColorDefinitions() +
         "\\path[use as bounding box] (" + boxLeft.toFixed(4) + "," + boxTop.toFixed(4) + ") rectangle (" + boxRight.toFixed(4) + "," + boxBottom.toFixed(4) + ");\n" +
         "\\clip (" + clipLeft.toFixed(4) + "," + clipTop.toFixed(4) + ") rectangle (" + clipRight.toFixed(4) + "," + clipBottom.toFixed(4) + ");\n" +
         "\\tikzstyle{every node}+=[inner sep=0pt]\n" +
         pageData +
         "\\end{tikzpicture}\n";
+    }
+    if (presentation) {
+      var frames = "";
+      for (var slide = 0; slide < pages; slide++) {
+        frames += "\\begin{frame}[plain]\n" +
+          "\\begin{tikzpicture}[remember picture,overlay]\n" +
+          "\\begin{scope}[shift={(current page.north west)}]\n" +
+          "\\begin{scope}[x=0.264583cm,y=0.264583cm]\n" +
+          "\\clip (0,0) rectangle (" + (pageSize.w * 9.6).toFixed(3) + "," + (-pageSize.h * 9.6).toFixed(3) + ");\n" +
+          "\\tikzstyle{every node}+=[inner sep=0pt]\n" +
+          latexColorDefinitions() + shiftPageData(this._texData, slide) +
+          "\\end{scope}\n\\end{scope}\n\\end{tikzpicture}\n\\end{frame}\n";
+      }
+      return data + "\\documentclass{beamer}\n" +
+        "\\geometry{paperwidth=" + pageSize.w.toFixed(5) + "in,paperheight=" + pageSize.h.toFixed(5) + "in}\n" +
+        "\\usepackage{amsmath,amssymb}\n\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n" +
+        latexFontPreamble() + "\\setbeamertemplate{navigation symbols}{}\n" +
+        "\\begin{document}\n" + frames + "\\end{document}\n";
     }
     if (pageMode === "flow") {
       var pwPx = paperPx(96).w, phPx = paperPx(96).h;
@@ -221,9 +258,10 @@ function ExportAsLaTeX() {
         var rect = rects[column];
         if (!rect) return "";
         var pageData = shiftPageData(this._texData, page);
-        var rectTop = rect.y - page * pageHeightPx();
+        var origin = pageOrigin(page);
+        var rectLeft = rect.x - origin.x, rectTop = rect.y - origin.y;
         pageData = pageData.replace(/\((-?[0-9.]+),(-?[0-9.]+)\)/g, function (match, x, y) {
-          return "(" + fixed(Number(x) - rect.x * 0.1, 4) + "," + fixed(Number(y) + rectTop * 0.1, 4) + ")";
+          return "(" + fixed(Number(x) - rectLeft * 0.1, 4) + "," + fixed(Number(y) + rectTop * 0.1, 4) + ")";
         });
         return flowPagePicture(pageData, { left: 0, right: 0, top: 0, bottom: 0 },
           Math.max(1, rect.width), Math.max(1, rect.height), constrainMargins, false, null);
@@ -315,10 +353,14 @@ function ExportAsLaTeX() {
     var outputPages = pageMode === false ? 1 : pages;
     var trimW = standalone ? width * PAGE_TRIM_RATIO_W : 0;
     var trimH = standalone ? height * PAGE_TRIM_RATIO_H : 0;
-    if (pageMode === false) height *= pages;
+    if (pageMode === false) {
+      if (typeof pagesLayOutHorizontally === "function" && pagesLayOutHorizontally()) width *= pages;
+      else height *= pages;
+    }
     for (var p = 0; p < outputPages; p++) {
       if (p && !standalone) paged += "\\FSMPageBreak\n";
       var pageData = pageMode !== false ? shiftPageData(this._texData, p) : this._texData;
+      pageData = latexColorDefinitions() + pageData;
       var picture =
         "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm]\n" +
         "\\path[use as bounding box] (0," + (-trimH).toFixed(6) + ") rectangle (" + (width - trimW).toFixed(6) + "," + (-height).toFixed(3) + ");\n" +
@@ -464,7 +506,7 @@ function ExportAsLaTeX() {
   };
   this.fill = function () {
     if (this._points.length == 0) return;
-    this._texData += "\\fill [" + this._opts() + "]";
+    this._texData += "\\fill [" + this._fillOpts() + "]";
     for (var i = 0; i < this._points.length; i++) {
       var p = this._points[i];
       this._texData +=

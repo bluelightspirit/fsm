@@ -66,7 +66,25 @@ function describeObject(o) {
 function buildNamesRow(obj) {
   var row = document.createElement("div");
   row.style.cssText =
-    "display:grid;grid-template-columns:108px minmax(160px,1fr) 72px 70px 72px 28px;align-items:center;gap:6px;padding:2px 4px;border-radius:6px;min-width:548px;box-sizing:border-box;";
+    "display:grid;grid-template-columns:42px 108px minmax(160px,1fr) 62px 72px 70px 72px 28px;align-items:center;gap:6px;padding:2px 4px;border-radius:6px;min-width:664px;box-sizing:border-box;";
+  var select = document.createElement("input");
+  select.type = "checkbox";
+  select.title = "Add or remove this object from the canvas selection";
+  select.addEventListener("click", function (event) { event.stopPropagation(); });
+  select.addEventListener("change", function () {
+    if (select.checked !== isDiagramObjectSelected(obj)) selectDiagramObject(obj, true);
+    draw();
+  });
+  select.addEventListener("keydown", function (event) {
+    if (event.key === "Delete" || event.key === "Backspace") {
+      deleteSelected();
+    } else if (event.key === "Escape") {
+      selectDiagramObject(null, false);
+      draw();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
   var desc = document.createElement("span");
   desc.style.cssText =
     "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.7;";
@@ -79,9 +97,11 @@ function buildNamesRow(obj) {
     input.rows = Math.max(1, Math.min(5, lineCount));
   }
   input.addEventListener("focus", function () {
-    selectedObject = obj;
-    if (typeof selectedNodes !== "undefined") selectedNodes = [];
+    selectDiagramObject(obj, false);
     draw();
+  });
+  input.addEventListener("mousedown", function (event) {
+    if (event.ctrlKey || event.metaKey) event.preventDefault();
   });
   input.addEventListener("input", function () {
     obj.text = input.value;
@@ -89,6 +109,17 @@ function buildNamesRow(obj) {
     draw();
     commitHistoryDebounced();
   });
+  var accept = document.createElement("input");
+  accept.type = "checkbox";
+  accept.title = "Accepting state for DFA/NFA machines";
+  accept.addEventListener("click", function (event) { event.stopPropagation(); });
+  accept.addEventListener("change", function () {
+    flushHistory();
+    obj.isAcceptState = accept.checked;
+    draw();
+    commitHistory();
+  });
+  if (!(obj instanceof Node)) accept.style.visibility = "hidden";
   var weightInput = document.createElement("input");
   weightInput.type = "number";
   weightInput.step = "any";
@@ -126,16 +157,24 @@ function buildNamesRow(obj) {
   del.title = "Delete";
   del.style.cssText = "padding:4px;";
   del.addEventListener("click", function () {
-    selectedObject = obj;
+    selectDiagramObject(obj, false);
     deleteSelected();
   });
+  row.addEventListener("click", function (event) {
+    var additive = event.ctrlKey || event.metaKey;
+    if (event.target !== row && event.target !== desc && !(event.target === input && additive)) return;
+    selectDiagramObject(obj, additive);
+    draw();
+  });
+  row.appendChild(select);
   row.appendChild(desc);
   row.appendChild(input);
+  row.appendChild(accept);
   row.appendChild(weightInput);
   row.appendChild(lineBreakButton);
   row.appendChild(modeButton);
   row.appendChild(del);
-  return { obj: obj, row: row, desc: desc, input: input, weightInput: weightInput, modeButton: modeButton, lineBreakButton: lineBreakButton };
+  return { obj: obj, row: row, desc: desc, input: input, select: select, accept: accept, weightInput: weightInput, modeButton: modeButton, lineBreakButton: lineBreakButton };
 }
 
 // Called from draw(). Rebuilds the rows only when the set of objects changes,
@@ -183,8 +222,14 @@ function refreshNamesPanel() {
     if (document.activeElement !== r.weightInput && r.weightInput.value !== String(weightValue == null ? "0" : weightValue)) {
       r.weightInput.value = weightValue == null ? "0" : String(weightValue);
     }
-    var isSel = r.obj === selectedObject || (typeof selectedNodes !== "undefined" && selectedNodes.indexOf(r.obj) >= 0);
+    var isSel = isDiagramObjectSelected(r.obj);
     r.row.style.background = isSel ? "rgba(99,102,241,0.18)" : "transparent";
+    r.select.checked = isSel;
+    r.select.setAttribute("aria-label", "Select " + d);
+    if (r.obj instanceof Node) {
+      r.accept.checked = !!r.obj.isAcceptState;
+      r.accept.setAttribute("aria-label", "Accepting state " + nameOfNode(r.obj));
+    }
     var mode = labelModeOf(r.obj);
     var modeName = mode === "typst" ? "Typst" : mode === "lean4" ? "Unicode" : "LaTeX";
     r.modeButton.textContent = modeName;
@@ -225,8 +270,8 @@ function wireNamesUI() {
   list.style.cssText = "max-height:270px;overflow:auto;";
   var columns = document.createElement("div");
   columns.style.cssText =
-    "display:grid;grid-template-columns:108px minmax(160px,1fr) 72px 70px 72px 28px;gap:6px;padding:4px 4px;color:var(--text-muted);font-size:0.78rem;font-weight:600;min-width:548px;box-sizing:border-box;";
-  ["Object", "Name / label", "Weight", "New line", "Format", ""].forEach(function (name) {
+    "display:grid;grid-template-columns:42px 108px minmax(160px,1fr) 62px 72px 70px 72px 28px;gap:6px;padding:4px 4px;color:var(--text-muted);font-size:0.78rem;font-weight:600;min-width:664px;box-sizing:border-box;";
+  ["Select", "Object", "Name / label", "Accept", "Weight", "New line", "Format", ""].forEach(function (name) {
     var column = document.createElement("span");
     column.textContent = name;
     columns.appendChild(column);
@@ -236,11 +281,15 @@ function wireNamesUI() {
   heading.appendChild(title);
   heading.appendChild(allModes);
   panel.appendChild(heading);
+  var help = document.createElement("div");
+  help.style.cssText = "font-size:0.85rem;color:var(--text-muted);margin-bottom:4px;";
+  help.textContent = "Use Select or Ctrl/Cmd+click to add or remove objects; selection is shared with the canvas. Accept marks DFA/NFA accepting states.";
+  panel.appendChild(help);
   list.appendChild(columns);
   list.appendChild(rows);
   panel.appendChild(list);
 
-  // directly below the diagram
-  canvas.parentNode.insertBefore(panel, canvas.nextSibling);
+  var canvasWrap = canvas.parentNode;
+  canvasWrap.parentNode.insertBefore(panel, canvasWrap.nextSibling);
   refreshNamesPanel();
 }
