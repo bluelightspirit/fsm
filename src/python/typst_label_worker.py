@@ -42,7 +42,7 @@ def main():
         return
     source = (
         "#set page(width: auto, height: auto, margin: 2pt, fill: none)\n"
-        "#set text(size: 18pt, fill: black)\n$" + text + "$"
+        "#set text(size: 18pt, fill: black, top-edge: \"bounds\", bottom-edge: \"bounds\")\n$" + text + "$"
     )
     with tempfile.TemporaryDirectory(prefix="fsm-typst-label-") as root:
         try:

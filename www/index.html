@@ -1522,8 +1522,9 @@
               validation reports why and the lightweight renderer remains available. KaTeX supports only a subset of
               LaTeX; rejection may mean unsupported syntax, not invalid LaTeX. Preview uses normalized label math, not
               the complete exported document. Typst preview excludes embedded code, comments, raw text and extra math
-              delimiters; quoted literal symbols remain available. Math preview fonts may differ from the selected
-              plain-text font. Run <code>npm ci &amp;&amp; npm run build:math-preview</code> for local KaTeX assets and
+              delimiters; quoted literal symbols remain available. LaTeX and Typst previews use the selected text size,
+              but their math fonts and the selected plain-text font can look different. Run
+              <code>npm ci &amp;&amp; npm run build:math-preview</code> for local KaTeX assets and
               install <code>typst==0.15.2</code> in the server's Python environment for Typst preview.</li>
             <li><b>Typst symbols:</b> Wrapped Typst math is checked without converting Lean-style shortcuts (after
               line-break interpretation): use <code>$Sigma$</code> for Σ, not the LaTeX command <code>$\Sigma$</code>.

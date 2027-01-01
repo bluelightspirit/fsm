@@ -12,6 +12,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 from tests.helpers import ROOT, accepts
@@ -310,6 +311,16 @@ class TypstLabelWorkerTests(unittest.TestCase):
             capture_output=True, text=True, timeout=10, check=True,
         )
         self.assertIn("typst-py", json.loads(process.stdout)["unavailable"])
+
+    @unittest.skipUnless(importlib.util.find_spec("typst"), "optional typst-py dependency")
+    def test_preview_bounds_include_subscripts_and_fractions(self):
+        def height(expression):
+            svg = server.run_typst_label_worker({"text": expression})["svg"]
+            return float(ET.fromstring(svg).attrib["viewBox"].split()[3])
+
+        self.assertGreater(height("q_0"), height("q"))
+        self.assertGreater(height("frac(a,b)"), height("x"))
+        self.assertGreater(height("x^2"), height("x"))
 
     def test_busy_and_timeout_are_reported(self):
         slots = threading.BoundedSemaphore(1)
