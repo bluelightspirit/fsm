@@ -3871,7 +3871,7 @@ function wireExportOptionsUI() {
 
   var curveLabel = document.createElement("label");
   curveLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-right:14px;";
-  curveLabel.title = "Show the two draggable control dots for each page segment of a curved arrow. This only changes the editor view.";
+  curveLabel.title = "Show route handles for a selected arrow. Ctrl/Cmd+double-click the path to add one, or a visible handle to remove it.";
   var curveBox = document.createElement("input");
   curveBox.type = "checkbox";
   curveBox.id = "show-curve-handles";
@@ -3888,7 +3888,7 @@ function wireExportOptionsUI() {
 
   var exportCurveLabel = document.createElement("label");
   exportCurveLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
-  exportCurveLabel.title = "Add the curve control dots to PNG, SVG, LaTeX, and Typst exports for inspection.";
+  exportCurveLabel.title = "Add the curve route handles to PNG, SVG, LaTeX, and Typst exports for inspection.";
   var exportCurveBox = document.createElement("input");
   exportCurveBox.type = "checkbox";
   exportCurveBox.id = "export-curve-handles";
@@ -4801,17 +4801,30 @@ function selectObject(x, y, extraTolerance, preferLinks) {
 }
 
 function snapNode(node) {
+  var bestX = null;
+  var bestY = null;
+  var bestXDistance = snapToPadding, bestYDistance = snapToPadding;
+  var radius = nodeRadius;
   for (var i = 0; i < nodes.length; i++) {
     if (nodes[i] == node) continue;
-
-    if (Math.abs(node.x - nodes[i].x) < snapToPadding) {
-      node.x = nodes[i].x;
-    }
-
-    if (Math.abs(node.y - nodes[i].y) < snapToPadding) {
-      node.y = nodes[i].y;
-    }
+    var other = nodes[i];
+    var xTargets = [
+      other.x - 2 * radius, other.x - radius, other.x, other.x + radius, other.x + 2 * radius,
+    ];
+    var yTargets = [
+      other.y - 2 * radius, other.y - radius, other.y, other.y + radius, other.y + 2 * radius,
+    ];
+    xTargets.forEach(function (target) {
+      var distance = Math.abs(target - node.x);
+      if (distance < bestXDistance) { bestX = target; bestXDistance = distance; }
+    });
+    yTargets.forEach(function (target) {
+      var distance = Math.abs(target - node.y);
+      if (distance < bestYDistance) { bestY = target; bestYDistance = distance; }
+    });
   }
+  if (bestX !== null) node.x = bestX;
+  if (bestY !== null) node.y = bestY;
 }
 
 window.onload = function () {
@@ -4963,6 +4976,22 @@ window.onload = function () {
       resetCaret();
       draw();
       return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      var route = selectObject(mouse.x, mouse.y, 18, true);
+      if (route instanceof Link) {
+        selectedCaption = null;
+        selectedObject = route;
+        selectedNodes = [];
+        textEntryActive = false;
+        var handleIndex = route.getCurveHandleAt(mouse.x, mouse.y);
+        var changed = handleIndex >= 0
+          ? route.removeCurveHandle(handleIndex)
+          : route.addCurveHandle(mouse.x, mouse.y) >= 0;
+        draw();
+        if (changed) commitHistory();
+        return;
+      }
     }
     selectedCaption = null;
     if (e.altKey) {
@@ -7214,7 +7243,7 @@ function pageHeightPx() {
 //            to leave room for text before and after the diagram. With one page both apply to it.
 // "perPage": every page has its own four margins; pages without an entry use pageMargins.
 var MARGIN_MODES = ["all", "edges", "perPage"];
-var pageMarginMode = "edges";
+var pageMarginMode = suggestedPageMarginMode();
 var pageMarginEdges = { firstTop: null, lastBottom: null };   // inches, or null = use pageMargins
 var pageMarginPages = [];                                      // pageMarginPages[p] = {top,bottom,left,right} or null
 
@@ -7340,7 +7369,7 @@ function afterMarginChange(redraw) {
 }
 
 function setPageMarginMode(mode, redraw) {
-  pageMarginMode = MARGIN_MODES.indexOf(mode) >= 0 ? mode : "all";
+  pageMarginMode = MARGIN_MODES.indexOf(mode) >= 0 ? mode : suggestedPageMarginMode();
   afterMarginChange(redraw);
 }
 
@@ -7782,16 +7811,20 @@ function syncMarginModeUI() {
   var ui = __marginUi;
   if (!ui) return;
   var twoColumns = pageColumnCount() === 2;
+  var suggestedMode = suggestedPageMarginMode();
   ui.first.label.textContent = twoColumns ? "First page, left column top (in)" : "First page top (in)";
   ui.last.label.textContent = twoColumns ? "Last page, right column bottom (in)" : "Last page bottom (in)";
   ui.first.wrap.title = twoColumns ? "Top margin override for the first paper page's left column only." : "Top margin of the first page only.";
   ui.last.wrap.title = twoColumns ? "Bottom margin override for the last paper page's right column only." : "Bottom margin of the last page only.";
-  ui.select.options[0].textContent = twoColumns ? "Same margins for every column" : "Same on every page";
-  ui.select.options[1].textContent = twoColumns
-    ? "Shared margins + first-column top / last-column bottom" + (suggestedPageMarginMode() === "edges" ? " (suggested)" : "")
-    : "Same, with first-page top / last-page bottom" + (suggestedPageMarginMode() === "edges" ? " (suggested)" : "");
-  ui.select.options[2].textContent = (twoColumns ? "Custom per column" : "Custom per page") +
-    (suggestedPageMarginMode() === "perPage" ? " (suggested)" : "");
+  ui.optionsByMode.all.textContent = twoColumns ? "Same margins for every column" : "Same on every page";
+  ui.optionsByMode.edges.textContent = (twoColumns
+    ? "Shared margins + first-column top / last-column bottom"
+    : "Same, with first-page top / last-page bottom") +
+    (suggestedMode === "edges" ? " (suggested)" : "");
+  ui.optionsByMode.perPage.textContent = (twoColumns ? "Custom per column" : "Custom per page") +
+    (suggestedMode === "perPage" ? " (suggested)" : "");
+  [suggestedMode].concat(MARGIN_MODES.filter(function (mode) { return mode !== suggestedMode; }))
+    .forEach(function (mode) { ui.select.appendChild(ui.optionsByMode[mode]); });
   ui.select.value = pageMarginMode;
   var hints = {
     all: pageColumnCount() === 2
@@ -7848,11 +7881,13 @@ function wirePageMarginModes(anchor) {
   label.htmlFor = "page-margin-mode";
   var select = document.createElement("select");
   select.id = "page-margin-mode";
+  var optionsByMode = {};
   [["all", "Same on every page"], ["edges", "Same, with first-page top / last-page bottom"], ["perPage", "Custom per page"]].forEach(function (o) {
     var opt = document.createElement("option");
     opt.value = o[0];
     opt.textContent = o[1];
     select.appendChild(opt);
+    optionsByMode[o[0]] = opt;
   });
   head.appendChild(label);
   head.appendChild(select);
@@ -7876,7 +7911,7 @@ function wirePageMarginModes(anchor) {
   row.appendChild(edges);
   row.appendChild(perPage);
   anchor.parentNode.insertBefore(row, anchor.nextSibling);
-  __marginUi = { row: row, select: select, hint: hint, edges: edges, first: first, last: last, perPage: perPage, rows: [] };
+  __marginUi = { row: row, select: select, optionsByMode: optionsByMode, hint: hint, edges: edges, first: first, last: last, perPage: perPage, rows: [] };
 
   select.addEventListener("change", function () {
     flushHistory();
@@ -9113,7 +9148,7 @@ function Link(a, b) {
   // make anchor point relative to the locations of nodeA and nodeB
   this.parallelPart = 0.5; // percentage from nodeA to nodeB
   this.perpendicularPart = 0; // pixels from line between nodeA and nodeB
-  this.curvePoints = null; // three route handles for the whole link
+  this.curvePoints = null; // optional route handles for the whole link
 }
 
 Link.prototype._curvePageBreaks = function (start, end) {
@@ -9282,6 +9317,40 @@ Link.prototype.getCurveHandles = function () {
       segment: i,
     };
   });
+};
+
+Link.prototype.addCurveHandle = function (x, y) {
+  var centers = this._linkCenters();
+  var dx = centers.b.x - centers.a.x, dy = centers.b.y - centers.a.y;
+  var length2 = dx * dx + dy * dy || 1;
+  var t = Math.max(0, Math.min(1, ((x - centers.a.x) * dx + (y - centers.a.y) * dy) / length2));
+  var perpendicular = (dx * (y - centers.a.y) - dy * (x - centers.a.x)) / Math.sqrt(length2);
+  var point = { t: t, perpendicular: perpendicular };
+
+  if (this.curvePoints || this.perpendicularPart) this._ensureCurvePoints();
+  var handles = this.getCurveHandles();
+  if (handles.some(function (handle) {
+    return Math.hypot(handle.x - x, handle.y - y) <= 12;
+  })) return -1;
+
+  if (!this.curvePoints) {
+    this.curvePoints = [point];
+    return 0;
+  }
+  var index = 0;
+  while (index < this.curvePoints.length && this.curvePoints[index].t <= t) index++;
+  this.curvePoints.splice(index, 0, point);
+  return index;
+};
+
+Link.prototype.removeCurveHandle = function (handleIndex) {
+  if (!Array.isArray(this.curvePoints) || handleIndex < 0 || handleIndex >= this.curvePoints.length) return false;
+  this.curvePoints.splice(handleIndex, 1);
+  if (!this.curvePoints.length) {
+    this.curvePoints = null;
+    this.perpendicularPart = 0;
+  }
+  return true;
 };
 
 Link.prototype.moveCurveHandle = function (handleIndex, x, y) {

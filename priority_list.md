@@ -10,6 +10,7 @@
 - DOT export is available through the PyFoma- and Pyformlang-style paths.
 - Alphabet and language/regex captions are independently shown, edited, dragged, and positioned. Both use the state font and size; the alphabet defaults to `Σ: {...}` and the language caption has no forced prefix.
 - Labels support LaTeX, Typst, and Lean 4 / direct Unicode input, including common set, Greek, arrow, brace, and subscript symbols.
+- Evaluated adding a LaTeX-to-Unicode dependency; retain the purpose-built [label parser](src/main/label.js) for its rich script layout and static-browser integration. MiTeX already handles LaTeX → Typst and Tylax handles Typst → LaTeX. The closest candidate, [@devhub-io/latex-to-unicode](https://www.npmjs.com/package/@devhub-io/latex-to-unicode), is MIT-licensed but newly released in July 2026, has no browser entry point, and returns flat Unicode text; revisit if concrete label cases exceed the current parser.
 - Regex generation offers LaTeX, Typst, and Lean 4 / Unicode label styles; generated LaTeX and Typst math-only labels use `$...$` wrappers.
 - Multiline state and transition labels are supported. LaTeX emits centered TikZ line breaks, Typst emits math line breaks, and Lean string literals escape newlines as `\n`; per-label escape interpretation is on by default and can be toggled off.
 - Lean 4 export and checks use Lean core (`Init`) through PyPantograph; neither Mathlib nor CSLib is required. The footer notes this.
@@ -18,18 +19,14 @@
 - Regex-to-automaton-to-regex behavior is documented as language-preserving, not source-text-preserving: output is derived from the current graph with state elimination and can differ or be longer.
 - Added native weighted PyFoma export while keeping unweighted PyFoma and unweighted Pyformlang distinct. Transition/final-state weights use separate fields (not `/`, reserved for Mealy input/output); non-zero weights are rejected by unweighted machine exporters.
 - Added a persistent "Show live validation" preference at the top of Machine properties; diagnostics can be hidden while manual validation and export checks remain available.
+- Finite automaton → grammar offers separate plain RLG, Pyformlang `CFG.from_text`, PyFoma `FST.rlg`, and Lean 4 outputs. Right-linear CFGs can convert back to finite machines/regex; arbitrary CFGs may be nonregular, so the general machine target is a PDA (Pyformlang `CFG.to_pda()`).
+- Improved state alignment snapping to center/edge/tangent positions and expanded transition curves beyond three fixed route handles; Ctrl/Cmd+double-click adds or removes handles, while endpoint selection across page fragments remains intact.
 
 ## In Progress
 
 - None currently.
 
 ## Incomplete
-
-### Higher priority
-
-- Provide separate CFG export choices for PyFoma, Pyformlang, and the existing right-linear/formal route; investigate CFG-to-regex and CFG-to-automaton conversions.
-- Improve arrow snapping/curve editing beyond the current three-handle workflow. Reference: [JonathanRaiman/fsm commit `75ea9f1`](https://github.com/JonathanRaiman/fsm/commit/75ea9f159017502d4da830333d0dfca99f13c7cd).
-- Consider whether a maintained LaTeX-to-Unicode dependency is justified; Typst-to-LaTeX currently uses Tylax.
 
 ### Later / exploratory
 

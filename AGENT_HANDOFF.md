@@ -57,9 +57,9 @@ Local `HEAD` and `origin/my-main` both pointed to `9c2c3eb`.
 `www/fsm.js` is generated from the JavaScript source tree.
 
 - Do not edit it manually.
-- `server.py` is the normal development entry point.
-- `server.py` invokes `build.py` and automatically rebuilds when relevant source files change.
-- `build.py` concatenates JavaScript files from `src/`.
+- `src/python/server.py` is the normal development entry point.
+- It invokes `src/python/build.py` and automatically rebuilds when JavaScript source files change.
+- `src/python/build.py` concatenates JavaScript files from `src/`.
 
 The generated bundle was committed separately in `eabca77`. Its contents were previously verified to be reproducible from the source tree.
 
@@ -83,14 +83,14 @@ The project is intended to create paper-sized automata diagrams with explicit pa
 
 | File | Responsibility |
 |---|---|
-| `server.py` | Development server and API |
-| `build.py` | Generates `www/fsm.js` |
-| `automata_integration.py` | Python automata and regex integration |
-| `classic_regex.py` | Formal regex parser |
-| `thompson_port.py` | Thompson epsilon-NFA construction |
-| `lean_integration.py` | Lean checking of drawn automata |
-| `lean_regex_check.py` | Python-versus-Lean regex verification |
-| `measure_margins.py` | Measures exported PDF margins |
+| `src/python/server.py` | Development server and API |
+| `src/python/build.py` | Generates `www/fsm.js` |
+| `src/python/automata_integration.py` | Python automata and regex integration |
+| `src/python/classic_regex.py` | Formal regex parser |
+| `src/python/thompson_port.py` | Thompson epsilon-NFA construction |
+| `src/python/lean_integration.py` | Lean checking of drawn automata |
+| `src/python/lean_regex_check.py` | Python-versus-Lean regex verification |
+| `scripts/measure_margins.py` | Measures exported PDF margins |
 | `src/main/fsm.js` | Main editor logic |
 | `src/main/pages.js` | Page management and printable layout |
 | `src/main/automata.js` | Automata analysis and generation |
@@ -227,7 +227,7 @@ The following tests were run on November 16, 2026.
 Command:
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s tests -t . -v
 ```
 
 Result:
@@ -443,7 +443,7 @@ python3 -m pip install -r requirements.txt
 Start the development server:
 
 ```bash
-python3 server.py
+python3 src/python/server.py
 ```
 
 Default address:
@@ -455,7 +455,7 @@ http://localhost:8000
 Run standard tests:
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s tests -t . -v
 ```
 
 Run optional Lean tests:

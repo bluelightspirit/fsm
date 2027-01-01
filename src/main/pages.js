@@ -72,7 +72,7 @@ function pageHeightPx() {
 //            to leave room for text before and after the diagram. With one page both apply to it.
 // "perPage": every page has its own four margins; pages without an entry use pageMargins.
 var MARGIN_MODES = ["all", "edges", "perPage"];
-var pageMarginMode = "edges";
+var pageMarginMode = suggestedPageMarginMode();
 var pageMarginEdges = { firstTop: null, lastBottom: null };   // inches, or null = use pageMargins
 var pageMarginPages = [];                                      // pageMarginPages[p] = {top,bottom,left,right} or null
 
@@ -198,7 +198,7 @@ function afterMarginChange(redraw) {
 }
 
 function setPageMarginMode(mode, redraw) {
-  pageMarginMode = MARGIN_MODES.indexOf(mode) >= 0 ? mode : "all";
+  pageMarginMode = MARGIN_MODES.indexOf(mode) >= 0 ? mode : suggestedPageMarginMode();
   afterMarginChange(redraw);
 }
 
@@ -640,16 +640,20 @@ function syncMarginModeUI() {
   var ui = __marginUi;
   if (!ui) return;
   var twoColumns = pageColumnCount() === 2;
+  var suggestedMode = suggestedPageMarginMode();
   ui.first.label.textContent = twoColumns ? "First page, left column top (in)" : "First page top (in)";
   ui.last.label.textContent = twoColumns ? "Last page, right column bottom (in)" : "Last page bottom (in)";
   ui.first.wrap.title = twoColumns ? "Top margin override for the first paper page's left column only." : "Top margin of the first page only.";
   ui.last.wrap.title = twoColumns ? "Bottom margin override for the last paper page's right column only." : "Bottom margin of the last page only.";
-  ui.select.options[0].textContent = twoColumns ? "Same margins for every column" : "Same on every page";
-  ui.select.options[1].textContent = twoColumns
-    ? "Shared margins + first-column top / last-column bottom" + (suggestedPageMarginMode() === "edges" ? " (suggested)" : "")
-    : "Same, with first-page top / last-page bottom" + (suggestedPageMarginMode() === "edges" ? " (suggested)" : "");
-  ui.select.options[2].textContent = (twoColumns ? "Custom per column" : "Custom per page") +
-    (suggestedPageMarginMode() === "perPage" ? " (suggested)" : "");
+  ui.optionsByMode.all.textContent = twoColumns ? "Same margins for every column" : "Same on every page";
+  ui.optionsByMode.edges.textContent = (twoColumns
+    ? "Shared margins + first-column top / last-column bottom"
+    : "Same, with first-page top / last-page bottom") +
+    (suggestedMode === "edges" ? " (suggested)" : "");
+  ui.optionsByMode.perPage.textContent = (twoColumns ? "Custom per column" : "Custom per page") +
+    (suggestedMode === "perPage" ? " (suggested)" : "");
+  [suggestedMode].concat(MARGIN_MODES.filter(function (mode) { return mode !== suggestedMode; }))
+    .forEach(function (mode) { ui.select.appendChild(ui.optionsByMode[mode]); });
   ui.select.value = pageMarginMode;
   var hints = {
     all: pageColumnCount() === 2
@@ -706,11 +710,13 @@ function wirePageMarginModes(anchor) {
   label.htmlFor = "page-margin-mode";
   var select = document.createElement("select");
   select.id = "page-margin-mode";
+  var optionsByMode = {};
   [["all", "Same on every page"], ["edges", "Same, with first-page top / last-page bottom"], ["perPage", "Custom per page"]].forEach(function (o) {
     var opt = document.createElement("option");
     opt.value = o[0];
     opt.textContent = o[1];
     select.appendChild(opt);
+    optionsByMode[o[0]] = opt;
   });
   head.appendChild(label);
   head.appendChild(select);
@@ -734,7 +740,7 @@ function wirePageMarginModes(anchor) {
   row.appendChild(edges);
   row.appendChild(perPage);
   anchor.parentNode.insertBefore(row, anchor.nextSibling);
-  __marginUi = { row: row, select: select, hint: hint, edges: edges, first: first, last: last, perPage: perPage, rows: [] };
+  __marginUi = { row: row, select: select, optionsByMode: optionsByMode, hint: hint, edges: edges, first: first, last: last, perPage: perPage, rows: [] };
 
   select.addEventListener("change", function () {
     flushHistory();

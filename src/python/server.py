@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Build and serve the FSM editor with one command:
 
-    python3 server.py            # http://localhost:8000
-    python3 server.py 9000       # different port
+    python3 src/python/server.py       # http://localhost:8000
+    python3 src/python/server.py 9000  # different port
 
-Rebuilds automatically whenever anything under src/ (or build.py) changes,
-so after editing you only need to refresh the browser."""
+Rebuilds the browser bundle automatically whenever JavaScript under src/ changes."""
 
 import argparse
 import functools
@@ -21,22 +20,24 @@ from urllib.parse import urlparse
 from lean_integration import check_with_pypantograph
 from automata_integration import regex_to_automaton
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WWW = os.path.join(ROOT, "www")
+BUILD_SCRIPT = os.path.join(ROOT, "src", "python", "build.py")
 
 
 def build():
-    r = subprocess.run([sys.executable, "build.py"], cwd=ROOT, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, BUILD_SCRIPT], cwd=ROOT, capture_output=True, text=True)
     out = (r.stdout + r.stderr).strip()
     print(("[build] " if r.returncode == 0 else "[build FAILED] ") + out, flush=True)
     return r.returncode == 0
 
 
 def newest_mtime():
-    newest = os.path.getmtime(os.path.join(ROOT, "build.py"))
+    newest = os.path.getmtime(BUILD_SCRIPT)
     for base, _dirs, files in os.walk(os.path.join(ROOT, "src")):
         for name in files:
-            newest = max(newest, os.path.getmtime(os.path.join(base, name)))
+            if name.endswith(".js"):
+                newest = max(newest, os.path.getmtime(os.path.join(base, name)))
     return newest
 
 
@@ -109,7 +110,10 @@ def main():
 
     handler = functools.partial(Handler, directory=WWW)
     server = http.server.ThreadingHTTPServer((args.host, args.port), handler)
-    print(f"[lean] Windows-compatible launcher loaded from {os.path.join(ROOT, 'lean_integration.py')}", flush=True)
+    print(
+        f"[lean] Windows-compatible launcher loaded from {os.path.join(ROOT, 'src', 'python', 'lean_integration.py')}",
+        flush=True,
+    )
     print("Serving http://localhost:%d  (Ctrl+C to stop; auto-rebuilds on changes)" % args.port, flush=True)
     try:
         server.serve_forever()

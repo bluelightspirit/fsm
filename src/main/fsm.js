@@ -554,17 +554,30 @@ function selectObject(x, y, extraTolerance, preferLinks) {
 }
 
 function snapNode(node) {
+  var bestX = null;
+  var bestY = null;
+  var bestXDistance = snapToPadding, bestYDistance = snapToPadding;
+  var radius = nodeRadius;
   for (var i = 0; i < nodes.length; i++) {
     if (nodes[i] == node) continue;
-
-    if (Math.abs(node.x - nodes[i].x) < snapToPadding) {
-      node.x = nodes[i].x;
-    }
-
-    if (Math.abs(node.y - nodes[i].y) < snapToPadding) {
-      node.y = nodes[i].y;
-    }
+    var other = nodes[i];
+    var xTargets = [
+      other.x - 2 * radius, other.x - radius, other.x, other.x + radius, other.x + 2 * radius,
+    ];
+    var yTargets = [
+      other.y - 2 * radius, other.y - radius, other.y, other.y + radius, other.y + 2 * radius,
+    ];
+    xTargets.forEach(function (target) {
+      var distance = Math.abs(target - node.x);
+      if (distance < bestXDistance) { bestX = target; bestXDistance = distance; }
+    });
+    yTargets.forEach(function (target) {
+      var distance = Math.abs(target - node.y);
+      if (distance < bestYDistance) { bestY = target; bestYDistance = distance; }
+    });
   }
+  if (bestX !== null) node.x = bestX;
+  if (bestY !== null) node.y = bestY;
 }
 
 window.onload = function () {
@@ -716,6 +729,22 @@ window.onload = function () {
       resetCaret();
       draw();
       return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      var route = selectObject(mouse.x, mouse.y, 18, true);
+      if (route instanceof Link) {
+        selectedCaption = null;
+        selectedObject = route;
+        selectedNodes = [];
+        textEntryActive = false;
+        var handleIndex = route.getCurveHandleAt(mouse.x, mouse.y);
+        var changed = handleIndex >= 0
+          ? route.removeCurveHandle(handleIndex)
+          : route.addCurveHandle(mouse.x, mouse.y) >= 0;
+        draw();
+        if (changed) commitHistory();
+        return;
+      }
     }
     selectedCaption = null;
     if (e.altKey) {

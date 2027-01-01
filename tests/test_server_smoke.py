@@ -1,5 +1,5 @@
 """Starts the real server on a free port and exercises it over HTTP.
-Standard library only. Run:  python3 -m unittest discover -s tests -v"""
+Standard library only. Run:  python3 -m unittest discover -s tests -t . -v"""
 import json
 import os
 import socket
@@ -36,7 +36,7 @@ class ServerSmoke(unittest.TestCase):
     def setUpClass(cls):
         cls.port = free_port()
         cls.log = tempfile.TemporaryFile("w+")
-        cls.proc = subprocess.Popen([sys.executable, "server.py", str(cls.port)],
+        cls.proc = subprocess.Popen([sys.executable, "src/python/server.py", str(cls.port)],
                                     cwd=ROOT, stdout=cls.log, stderr=subprocess.STDOUT, text=True)
         deadline = time.time() + 40
         while time.time() < deadline:

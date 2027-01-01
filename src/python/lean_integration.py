@@ -257,7 +257,7 @@ def check_with_pypantograph(payload: dict[str, Any]) -> dict[str, Any]:
         return {
             "ok": False,
             "available": False,
-            "message": "PyPantograph is not installed. It requires Python 3.11 or newer. Install Lean and run `python -m pip install -r requirements-lean.txt` with the same Python environment that runs server.py.",
+            "message": "PyPantograph is not installed. It requires Python 3.11 or newer. Install Lean and run `python -m pip install -r requirements-lean.txt` with the same Python environment that runs src/python/server.py.",
         }
     try:
         source = _lean_source(payload.get("automaton", {}), payload.get("alphabet", []), payload.get("type", "dfa"))

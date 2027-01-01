@@ -10,7 +10,7 @@ function Link(a, b) {
   // make anchor point relative to the locations of nodeA and nodeB
   this.parallelPart = 0.5; // percentage from nodeA to nodeB
   this.perpendicularPart = 0; // pixels from line between nodeA and nodeB
-  this.curvePoints = null; // three route handles for the whole link
+  this.curvePoints = null; // optional route handles for the whole link
 }
 
 Link.prototype._curvePageBreaks = function (start, end) {
@@ -179,6 +179,40 @@ Link.prototype.getCurveHandles = function () {
       segment: i,
     };
   });
+};
+
+Link.prototype.addCurveHandle = function (x, y) {
+  var centers = this._linkCenters();
+  var dx = centers.b.x - centers.a.x, dy = centers.b.y - centers.a.y;
+  var length2 = dx * dx + dy * dy || 1;
+  var t = Math.max(0, Math.min(1, ((x - centers.a.x) * dx + (y - centers.a.y) * dy) / length2));
+  var perpendicular = (dx * (y - centers.a.y) - dy * (x - centers.a.x)) / Math.sqrt(length2);
+  var point = { t: t, perpendicular: perpendicular };
+
+  if (this.curvePoints || this.perpendicularPart) this._ensureCurvePoints();
+  var handles = this.getCurveHandles();
+  if (handles.some(function (handle) {
+    return Math.hypot(handle.x - x, handle.y - y) <= 12;
+  })) return -1;
+
+  if (!this.curvePoints) {
+    this.curvePoints = [point];
+    return 0;
+  }
+  var index = 0;
+  while (index < this.curvePoints.length && this.curvePoints[index].t <= t) index++;
+  this.curvePoints.splice(index, 0, point);
+  return index;
+};
+
+Link.prototype.removeCurveHandle = function (handleIndex) {
+  if (!Array.isArray(this.curvePoints) || handleIndex < 0 || handleIndex >= this.curvePoints.length) return false;
+  this.curvePoints.splice(handleIndex, 1);
+  if (!this.curvePoints.length) {
+    this.curvePoints = null;
+    this.perpendicularPart = 0;
+  }
+  return true;
 };
 
 Link.prototype.moveCurveHandle = function (handleIndex, x, y) {

@@ -895,8 +895,10 @@
             <li><b>Select something:</b> click it once</li>
             <li><b>Move something:</b> drag it around</li>
             <li><b>Select a thin line:</b> Ctrl+click it (Cmd+click on Mac) for a wider hit area</li>
-            <li><b>Adjust a curve:</b> select its arrow to show three curve handles; move the last handle to the page
-              fragment where the arrowhead should land</li>
+            <li><b>Adjust a curve:</b> select its arrow to show route handles; drag any handle to shape the curve.
+              With <i>Show curve handles</i> enabled, Ctrl+double-click (Cmd+double-click on Mac) on the path to add a
+              handle, or on a visible handle to remove it.
+              Move the last handle to the page fragment where the arrowhead should land</li>
             <li><b>Move an arrow's label:</b> select the arrow, then alt-drag (alt-double-click resets it)</li>
             <li><b>Clear selection:</b> press Escape</li>
           </ul>
@@ -1083,13 +1085,15 @@
         <div class="help-grid">
           <div>
             <ul>
-              <li><b>LaTeX and Typst layouts:</b> Choose <i>IEEE conference (2 columns)</i> for the native IEEEtran
-                LaTeX class and Charged IEEE Typst template, or <i>Custom (2 columns)</i> to set page margins and
-                column separation. Each editor page is one physical paper page; the FSM fills the left column top to
-                bottom, then the right column, before advancing to the next page. US Letter and A4 are supported.</li>
+              <li><b>LaTeX and Typst layouts:</b> Choose
+                <i>IEEE conference (2 columns)</i> for the native IEEEtran LaTeX class and Charged IEEE Typst template,
+                or <i>Custom (2 columns)</i> to set page margins and column separation. Each editor page is one physical
+                paper page; the FSM fills the left column top to bottom, then the right, before advancing to the next
+                page. US Letter and A4 are supported.</li>
               <li><b>Margins around prose:</b> Top/bottom overrides are useful for leaving space for text above or
                 below an FSM. First-page-top / last-page-bottom is suggested for one-column layouts; custom per column
-                is suggested for two columns. Left/right per-page or per-column controls are gray because local
+                is suggested for two columns, and the suggested mode is the default for new layouts. Existing saved
+                choices are retained. Left/right per-page or per-column controls are gray because local
                 horizontal changes are usually unnecessary. For horizontal spacing, adjust the shared margins for all
                 pages or the column separation instead. Shared page margins remain in effect for surrounding paper
                 text.</li>
@@ -1113,6 +1117,24 @@
               from 1 to 2400; use a higher PPI for print than for screen viewing.</li>
           </ul>
         </div>
+        <p><b>Export format links:</b>
+          <a href="https://www.latex-project.org/help/documentation/" target="_blank" rel="noopener">LaTeX</a> ·
+          <a href="https://typst.app/docs/" target="_blank" rel="noopener">Typst</a> ·
+          <a href="https://www.w3.org/TR/png-3/" target="_blank" rel="noopener">PNG</a> ·
+          <a href="https://www.w3.org/TR/SVG2/" target="_blank" rel="noopener">SVG</a> ·
+          <a href="https://developers.google.com/speed/webp" target="_blank" rel="noopener">WebP</a> ·
+          <a href="https://mhulden.github.io/pyfoma/" target="_blank" rel="noopener">PyFoma</a> ·
+          <a href="https://pyformlang.readthedocs.io/en/latest/" target="_blank" rel="noopener">Pyformlang</a> ·
+          <a href="https://lean-lang.org/" target="_blank" rel="noopener">Lean 4</a> ·
+          <a href="https://smt-lib.org/" target="_blank" rel="noopener">SMT-LIB 2</a> ·
+          <a href="https://github.com/Z3Prover/z3" target="_blank" rel="noopener">Z3</a> ·
+          <a href="https://github.com/cvc5/cvc5" target="_blank" rel="noopener">cvc5</a> ·
+          <a href="https://github.com/automatarium/automatarium/wiki/JFLAP-Translator-Package" target="_blank"
+            rel="noopener">JFLAP (.jff)</a> ·
+          <a href="https://graphviz.org/doc/info/lang.html" target="_blank" rel="noopener">DOT (PyFoma)</a> ·
+          <a href="https://graphviz.org/doc/info/lang.html" target="_blank" rel="noopener">DOT (Pyformlang)</a> ·
+          <a href="https://github.com/automatarium/automatarium" target="_blank" rel="noopener">Automatarium (modern JFLAP)</a>.
+        </p>
       </div>
     </section>
 
@@ -1227,6 +1249,18 @@
           id="automata-to-grammar-pyformlang" type="button">Pyformlang CFG</button><button
           id="automata-to-grammar-pyfoma" type="button">PyFoma CFG (RLG)</button><button id="automata-to-grammar-lean4"
           type="button">Lean 4 CFG</button></div>
+      <details class="analysis-help">
+        <summary>CFG conversion scope</summary>
+        <ul>
+          <li>These machine exports are right-linear grammars, so they describe regular languages. A right-linear
+            grammar can be converted to an equivalent NFA, then a DFA or regular expression; the regex controls above
+            apply state elimination to the current equivalent machine.</li>
+          <li>An arbitrary CFG may describe a nonregular language, such as <code>aⁿbⁿ</code>, so it cannot always be
+            converted to a finite automaton or regex. The general CFG-to-machine conversion is to a PDA; Pyformlang
+            provides <code>CFG.to_pda()</code>. This page currently exports grammars from machines rather than
+            importing arbitrary CFGs.</li>
+        </ul>
+      </details>
       <pre class="analysis-grammar" id="automata-grammar" hidden></pre>
       <h3>Finite automaton → regex</h3>
       <div class="analysis-muted">State elimination derives a new regex from the current FSM; it does not reuse the
@@ -1250,8 +1284,7 @@
             states and Mealy transitions must have output labels.</li>
           <li>All machine types are checked for start states and valid transition endpoints. This is a structural
             check, not a proof that a generated machine recognizes its source regex.</li>
-          <li>Install optional Lean support with <code>python -m pip install -r requirements-lean.txt</code>. CFG → PDA
-            is the general direction; arbitrary CFGs cannot be converted to finite automata.</li>
+          <li>Install optional Lean support with <code>python -m pip install -r requirements-lean.txt</code>.</li>
         </ul>
       </details>
     </aside>
@@ -1261,6 +1294,9 @@
     Originally created by <a href="http://madebyevan.com/">Evan Wallace</a> in
     2010 <br />
     Improved &amp; maintained by
+    <a href="https://github.com/JonathanRaiman" target="_blank" rel="noopener">Jonathan Raiman</a>
+    <a href="https://github.com/JonathanRaiman/fsm" target="_blank" rel="noopener">(arrow-snapping-friendly FSM)</a> in 2015
+    ·
     <a href="https://github.com/luckydonald" target="_blank" rel="noopener">Lucky Lucy</a>
     <a href="https://github.com/luckydonald-forks/fsm" target="_blank" rel="noopener">(multi-line label FSM)</a> in 2019
     · <a href="https://github.com/Cjumamil" target="_blank" rel="noopener">Cooper Jumamil</a>

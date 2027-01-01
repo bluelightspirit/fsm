@@ -221,7 +221,7 @@ function wireExportOptionsUI() {
 
   var curveLabel = document.createElement("label");
   curveLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-right:14px;";
-  curveLabel.title = "Show the two draggable control dots for each page segment of a curved arrow. This only changes the editor view.";
+  curveLabel.title = "Show route handles for a selected arrow. Ctrl/Cmd+double-click the path to add one, or a visible handle to remove it.";
   var curveBox = document.createElement("input");
   curveBox.type = "checkbox";
   curveBox.id = "show-curve-handles";
@@ -238,7 +238,7 @@ function wireExportOptionsUI() {
 
   var exportCurveLabel = document.createElement("label");
   exportCurveLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
-  exportCurveLabel.title = "Add the curve control dots to PNG, SVG, LaTeX, and Typst exports for inspection.";
+  exportCurveLabel.title = "Add the curve route handles to PNG, SVG, LaTeX, and Typst exports for inspection.";
   var exportCurveBox = document.createElement("input");
   exportCurveBox.type = "checkbox";
   exportCurveBox.id = "export-curve-handles";

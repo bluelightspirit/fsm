@@ -4,8 +4,8 @@ pdftoppm (same rasterizer for every file). Standard library only.
 Needs poppler-utils:   sudo apt install poppler-utils
 
 Usage (quote names that contain spaces or parentheses):
-  python3 measure_margins.py "a (2).pdf" b.pdf ...        # 300 dpi (finest), values in 96-dpi px
-  python3 measure_margins.py --dpi 96 "a (2).pdf" ...     # whole pixels at exactly 96 dpi
+  python3 scripts/measure_margins.py "a (2).pdf" b.pdf ...        # 300 dpi (finest), values in 96-dpi px
+  python3 scripts/measure_margins.py --dpi 96 "a (2).pdf" ...     # whole pixels at exactly 96 dpi
 
 Values are blank pixels between the ink and the edge of the rendered image, in
 96-dpi pixels (96 = 1 inch). At 300 dpi one raster pixel is 0.32 px, so 96.00 means

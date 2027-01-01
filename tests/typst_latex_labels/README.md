@@ -32,7 +32,7 @@ wasm-pack build --manifest-path "$TYLAX_TMP/tylax/Cargo.toml" --target web --out
 
 The Tylax source stays in the temporary directory; only the generated WASM
 files are placed in this app, and that output directory is ignored by Git.
-Then start `python server.py` and open
+Then start `python src/python/server.py` and open
 `http://localhost:8000/tests/tylax-smoke-test.html`.
 Run `node tests/typst_latex_labels/tylax_node_smoke.mjs` from the repository
 root for automated conversion checks. GitHub Pages builds this WASM module

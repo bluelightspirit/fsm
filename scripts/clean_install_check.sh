@@ -37,7 +37,7 @@ else
   git clone -q "$REPO" "$TMP/fsm"
 fi
 
-for needed in server.py requirements.txt build.py; do
+for needed in src/python/server.py requirements.txt src/python/build.py; do
   if [ ! -f "$TMP/fsm/$needed" ]; then
     echo "FAIL: $needed is missing from that clone. If this is --remote, GitHub's default branch" >&2
     echo "      is not the branch with the current code (Settings -> Branches -> Default branch)." >&2
@@ -61,10 +61,10 @@ fi
 
 cd "$TMP/fsm"
 echo "== building the page"
-python build.py
+python src/python/build.py
 
 echo "== running tests"
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests -t . -v
 
 echo
 echo "CLEAN INSTALL CHECK PASSED"
