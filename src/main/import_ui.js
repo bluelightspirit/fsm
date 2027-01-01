@@ -1,4 +1,4 @@
-// Import a diagram from a .typ / .tex / .py / .lean export (or pasted text).
+// Import a diagram from an exported source file (or pasted text).
 // The exporters write the diagram as a comment:
 //   // fsm-data: {...} (Typst)  % fsm-data: {...} (LaTeX)  # fsm-data: {...} (Python)  -- fsm-data: {...} (Lean 4)
 // Large LaTeX exports continue on adjacent % fsm-data+: lines.
@@ -89,8 +89,8 @@ function wireImportUI() {
   box.style.cssText = "margin:8px 0;font-size:0.9rem;";
   var importButton = document.createElement("button");
   importButton.type = "button";
-  importButton.textContent = "Import diagram (.typ / .tex / .py / .lean / .dot / .smt2 / .jff)";
-  importButton.title = "Choose a .typ, .tex, Python, Lean 4, or Graphviz DOT source file exported from this tool";
+  importButton.textContent = "Import diagram (.typ / .tex / .md / .py / .lean / .dot / .smt2 / .jff)";
+  importButton.title = "Choose an exported source file containing fsm-data, including Pandoc Markdown";
   box.appendChild(importButton);
 
   var hint = document.createElement("div");
@@ -100,7 +100,7 @@ function wireImportUI() {
 
   var file = document.createElement("input");
   file.type = "file";
-  file.accept = ".typ,.tex,.py,.lean,.dot,.smt2,.jff,.txt";
+  file.accept = ".typ,.tex,.md,.py,.lean,.dot,.smt2,.jff,.txt";
   file.hidden = true;
   importButton.addEventListener("click", function () { file.click(); });
   file.addEventListener("change", function () {
@@ -115,7 +115,7 @@ function wireImportUI() {
   pasteDetails.appendChild(pasteSummary);
   var area = document.createElement("textarea");
   area.rows = 4;
-  area.placeholder = "Paste the .typ / .tex / .py / .lean / .dot / .smt2 / .jff text here";
+  area.placeholder = "Paste the .typ / .tex / .md / .py / .lean / .dot / .smt2 / .jff text here";
   area.style.cssText = "display:block;width:100%;box-sizing:border-box;margin:6px 0;font-family:monospace;";
   pasteDetails.appendChild(area);
 

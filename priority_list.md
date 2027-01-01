@@ -6,6 +6,7 @@
 - LaTeX and Typst support IEEE conference two-column output alongside the existing one-column, APA, and Chicago profiles. Each editor page is a physical page with two columns; custom two-column output supports an inch-based gutter. Edge and per-column diagram margins stay local, while base margins govern paper text.
 - PNG, SVG, and WebP exports can target one printable page/column or the full multi-page canvas including margins and gutters; PNG/WebP include a custom PPI option.
 - Importing an exported diagram restores its explicit alphabet and machine type. `% fsm-data` / equivalent comments carry the alphabet and diagram settings through supported exports and imports.
+- Pandoc Markdown exports offer embedded PNGs or a LaTeX-only TikZ block and retain an `fsm-data` comment for importing the original Markdown. Paged exports support page/column clipping and local margin overrides; full documents expand shared margins when necessary. Pandoc's default Typst template is limited to portrait Letter/A4.
 - Pyformlang regex generation distinguishes native `PythonRegex` (Python syntax) from native textbook `Regex` syntax; Pyformlang exports preserve the native source-regex constructor when available.
 - DOT export is available through the PyFoma- and Pyformlang-style paths.
 - Alphabet and language/regex captions are independently shown, edited, dragged, and positioned. Both use the state font and size; the alphabet defaults to `Σ: {...}` and the language caption has no forced prefix.
@@ -76,6 +77,6 @@
 - Scope separate PDA/CFG, linear-bounded automaton, Turing machine, and indexed-grammar work before proposing a new tab or project; verify each formal model and available library support rather than assuming it is a regular-language feature.
 - Consider Büchi automata as an omega-word acceptance model, separate from ordinary finite-word machines.
 - Explore a PyFoma-style code/regex workflow that produces paper-sized diagrams, including the precise epsilon and literal-quote conventions and safe handling of user-supplied code.
-- Investigate direct PDF export options (page selection, multipage output, and rendering backend), and later Pandoc/ConTeXt/Word interoperability, without replacing existing LaTeX/Typst exports.
+- Investigate direct PDF export options (page selection, multipage output, and rendering backend), and later ConTeXt/Word interoperability, without replacing existing LaTeX/Typst exports. Pandoc Markdown supports embedded PNG or LaTeX-only TikZ and metadata-based re-import; arbitrary external diagram parsing remains future work.
 - Consider Rocq or Agda verification integrations only after identifying a concrete need beyond the existing Lean/PyPantograph checks.
 - Personal workflow ideas: a WSL return-to-work helper and a copy/paste macro; not part of the FSM Designer feature scope.

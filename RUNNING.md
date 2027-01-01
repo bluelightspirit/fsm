@@ -93,6 +93,8 @@ Only expose the server on a network you trust.
 - **Typst label validation and previews:** With the same virtual environment activated that runs the server, install
   `python -m pip install typst==0.15.2`. Restart the server and reload the page. These previews require the local
   server and are unavailable on GitHub Pages; the editor falls back to its lightweight renderer when unavailable.
+- **Pandoc Markdown conversion:** The editor can export Markdown without Pandoc. To convert it to other formats,
+  [install Pandoc](https://pandoc.org/installing.html); see the [Markdown export instructions](README.md#pandoc-markdown).
 - **Lean 4 checking:** Install Lean 4 with [elan](https://github.com/leanprover/elan), then install the Python
   integration with `python -m pip install -r requirements-lean.txt`. Restart the server afterwards. See the
   [PyPantograph installation notes](https://github.com/stanford-centaur/PyPantograph#installation).

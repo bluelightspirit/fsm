@@ -807,6 +807,12 @@
 
     .export-formats {
       display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .export-format-row {
+      display: flex;
       align-items: center;
       flex-wrap: wrap;
       gap: 6px;
@@ -1389,43 +1395,51 @@
 
       <section class="export-area" aria-label="Export">
         <div class="export-formats" id="export-formats">
-          <strong>Diagram exports:</strong>
-          <button id="btn-latex">LaTeX</button>
-          <button id="btn-typst">Typst</button>
-          <button id="btn-png">PNG</button>
-          <button id="btn-svg">SVG</button>
-          <button id="btn-jpg">JPEG</button>
-          <button id="btn-webp">WebP</button>
-          <button id="btn-gif">GIF</button>
-          <button id="btn-avif">AVIF</button>
-          <button id="btn-ico">ICO</button>
-          <button id="btn-bmp">BMP</button>
-          <button id="btn-tiff">TIFF</button>
-          <button id="btn-jxl">JPEG XL</button>
-          <button id="btn-apng">APNG</button>
-          <span style="flex-basis: 100%; height: 4px;"></span>
-          <strong>Validated machine exports:</strong>
-          <button id="btn-pyfoma" hidden>PyFoma</button>
-          <button id="btn-pyformlang" hidden>Pyformlang</button>
-          <button id="btn-lean4" hidden>Lean 4</button>
-          <button id="btn-smt2" hidden>SMT-LIB2</button>
-          <button id="btn-jff" hidden>JFLAP (.jff)</button>
-          <button id="btn-dot-pyfoma" hidden>DOT (PyFoma)</button>
-          <button id="btn-dot-pyformlang" hidden>DOT (Pyformlang)</button>
-          <span style="font-size:0.85rem;opacity:0.75;">These export machine/source data; paper pages, margins, and columns do not apply.</span>
-          <span style="flex-basis: 100%; height: 2px;"></span>
-          <label id="pyfoma-weight-setting" hidden
-            title="PyFoma supports numeric transition and final-state weights; Pyformlang export is unweighted. Weights are edited separately from labels."><input
-              id="pyfoma-include-weights" type="checkbox" /> Weighted PyFoma export</label>
-          <span id="pyfoma-weight-help" style="font-size:0.85rem;opacity:0.75;">Unchecked = unweighted PyFoma; checked = weighted PyFoma. Canvas labels show weights only when this is checked, and update as you edit them. Set transition and final-state weights in States &amp; arrows; an arrow's weight applies to every symbol on it. Weighted labels render like PyFoma (for example, <code>a:x/1.0</code>). Pyformlang and other machine backends are unweighted and reject non-zero weights.</span>
-          <span style="flex-basis: 100%; height: 2px;"></span>
-          <label for="export-color-theme">Diagram export theme
-            <select id="export-color-theme">
-              <option value="light" selected>Light (default)</option>
-              <option value="dark">Dark</option>
-            </select>
-          </label>
-          <span style="font-size:0.85rem;opacity:0.75;">Light uses a white background; dark uses black. Custom state and arrow colors are preserved. LaTeX/Typst changes the page background and text color, including in pasted snippets. Machine exports are unaffected.</span>
+          <div class="export-format-row" role="group" aria-label="Document exports">
+            <strong>Documents:</strong>
+            <button id="btn-latex">LaTeX</button>
+            <button id="btn-typst">Typst</button>
+            <button id="btn-pandoc-image" title="Self-contained Pandoc Markdown with PNG images">Pandoc MD (image)</button>
+            <button id="btn-pandoc-tikz" title="Pandoc Markdown with raw TikZ for LaTeX output">Pandoc MD (TikZ)</button>
+          </div>
+          <div class="export-format-row" role="group" aria-label="Image exports">
+            <strong>Images:</strong>
+            <button id="btn-png">PNG</button>
+            <button id="btn-svg">SVG</button>
+            <button id="btn-jpg">JPEG</button>
+            <button id="btn-webp">WebP</button>
+            <button id="btn-gif">GIF</button>
+            <button id="btn-avif">AVIF</button>
+            <button id="btn-ico">ICO</button>
+            <button id="btn-bmp">BMP</button>
+            <button id="btn-tiff">TIFF</button>
+            <button id="btn-jxl">JPEG XL</button>
+            <button id="btn-apng">APNG</button>
+          </div>
+          <div class="export-format-row" role="group" aria-label="Validated machine exports">
+            <strong>Validated machine exports:</strong>
+            <button id="btn-pyfoma" hidden>PyFoma</button>
+            <button id="btn-pyformlang" hidden>Pyformlang</button>
+            <button id="btn-lean4" hidden>Lean 4</button>
+            <button id="btn-smt2" hidden>SMT-LIB2</button>
+            <button id="btn-jff" hidden>JFLAP (.jff)</button>
+            <button id="btn-dot-pyfoma" hidden>DOT (PyFoma)</button>
+            <button id="btn-dot-pyformlang" hidden>DOT (Pyformlang)</button>
+            <span style="font-size:0.85rem;opacity:0.75;">These export machine/source data; paper pages, margins, and columns do not apply.</span>
+            <span style="flex-basis: 100%; height: 2px;"></span>
+            <label id="pyfoma-weight-setting" hidden
+              title="PyFoma supports numeric transition and final-state weights; Pyformlang export is unweighted. Weights are edited separately from labels."><input
+                id="pyfoma-include-weights" type="checkbox" /> Weighted PyFoma export</label>
+            <span id="pyfoma-weight-help" style="font-size:0.85rem;opacity:0.75;">Unchecked = unweighted PyFoma; checked = weighted PyFoma. Canvas labels show weights only when this is checked, and update as you edit them. Set transition and final-state weights in States &amp; arrows; an arrow's weight applies to every symbol on it. Weighted labels render like PyFoma (for example, <code>a:x/1.0</code>). Pyformlang and other machine backends are unweighted and reject non-zero weights.</span>
+            <span style="flex-basis: 100%; height: 2px;"></span>
+            <label for="export-color-theme">Diagram export theme
+              <select id="export-color-theme">
+                <option value="light" selected>Light (default)</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+            <span style="font-size:0.85rem;opacity:0.75;">Light uses a white background; dark uses black. Custom state and arrow colors are preserved. LaTeX/Typst changes the page background and text color, including in pasted snippets. Machine exports are unaffected.</span>
+          </div>
         </div>
       </section>
 
@@ -1558,8 +1572,9 @@
               comma- or newline-separated item is treated as a separate input symbol; for example,
               <code>c\\a</code> is equivalent to <code>c,a</code> in LaTeX mode.</li>
             <li><b>PyFoma and Pyformlang exports:</b> Export NFA, DFA, Moore, or Mealy machines as Python source using
-              either library. All exports (<code>.tex</code>, <code>.typ</code>, <code>.py</code>, <code>.lean</code>,
-              <code>.dot</code>) embed an importable <code>fsm-data</code> snapshot comment. Its JSON includes the
+              either library. Source exports (<code>.tex</code>, <code>.typ</code>, <code>.md</code>,
+              <code>.py</code>, <code>.lean</code>, <code>.dot</code>) embed an importable
+              <code>fsm-data</code> snapshot comment. Its JSON includes the
               explicit alphabet input (<code>automataAlphabet</code>), machine type, label modes, caption settings,
               and diagram data; importing reads that comment only and does not execute Python/Lean code. An empty
               explicit alphabet remains empty so the app infers it from transitions. PyFoma offers weighted and
@@ -1683,8 +1698,19 @@
                 separate pages from prose; compile at least twice.
                 Validate the finished PDF and review its reading order and contrast; tagging alone does not guarantee
                 accessibility.</li>
-              <li><b>Other open formats:</b> Pandoc and ConTeXt exports are not available yet. Both are open-source
-                projects and are potential future export targets.</li>
+              <li><b>Pandoc Markdown:</b> The image form embeds PNGs using the image area and PPI settings; the TikZ
+                form contains raw LaTeX for LaTeX/PDF output. With <i>Paper pages</i> and clipping selected, TikZ
+                and the <i>Paper pages</i> image area preserve page/column clipping and breaks in LaTeX and Typst
+                output. Full documents can expand shared margins and adjust the gap to fit local overrides; snippets
+                cannot, and incompatible overlapping regions are rejected. Optional text selects <i>Fit to content</i>
+                instead and stays editable. Both retain <code>fsm-data</code> for re-importing the original Markdown;
+                external diagrams without that data are not parsed. For LaTeX or Typst source from the image form,
+                use Pandoc's <code>--extract-media=media</code> option. Full documents use the shared paper size,
+                margins, column count and gap with Pandoc's default LaTeX and Typst templates. Typst supports portrait
+                Letter and A4 here; for other sizes use LaTeX or turn off full-document settings and set the Typst
+                page yourself. Pandoc does not reproduce presentation or tagged-PDF settings. Word and other
+                formats show regions in sequence and need their own page settings.
+                Direct ConTeXt export is not available.</li>
             </ul>
             <div id="typst-compile-help-slot"></div>
           </div>

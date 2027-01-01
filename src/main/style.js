@@ -395,7 +395,7 @@ function wireStyleUI() {
   panel.appendChild(ptHint);
 
   var anchorBtn = document.getElementById("btn-typst") || document.getElementById("btn-latex");
-  var host = anchorBtn ? anchorBtn.parentNode : null;
+  var host = document.getElementById("export-formats") || (anchorBtn ? anchorBtn.parentNode : null);
   if (host && host.parentNode) host.parentNode.insertBefore(panel, host.nextSibling);
   else canvas.parentNode.appendChild(panel);
   syncStyleInputs();

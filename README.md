@@ -30,7 +30,7 @@ LaTeX source can be compiled with LuaLaTeX. An optional tagged export and its li
 
 Page 209-267 of https://ctan.csail.mit.edu/macros/context/base/doc/mathincontext-paper.pdf to get ConTeXt integrated has not been done yet either. https://wiki.contextgarden.net/FAQ says "since LuaMetaTeX, ConTeXt is even usually much faster than LaTeX" >_> - also https://www.pragma-ade.nl/documents/general/manuals/mkxl/evenmore.pdf bashes on ConTeXt having too many features and stuff like at page 59 of the PDF starting at "10 Numbers" XD. The very last page shows ConTeXt is very slightly faster than LuaLaTeX at pragma in some cases. Well, ConTeXt export is still like, in the bottom of priorities. If someone else wants to add this export they can.
 
-Examples, Typst/LaTeX labels, IEEE two-column layouts, and several Pyformlang/PyFoma/Lean conversions are now available. General CFG and higher-grammar support and Pandoc export remain possible future work; see the tracker for their scope.
+Examples, Typst/LaTeX labels, IEEE two-column layouts, Pandoc Markdown, and several Pyformlang/PyFoma/Lean conversions are now available. General CFG and higher-grammar support remain possible future work; see the tracker for their scope.
 
 
 
@@ -159,9 +159,49 @@ Weighted PyFoma machine export is available as an opt-in; weights are entered se
 
 Honestly, it seems like it'd be me going down a rabbit hole to try to support all of these manually, even though PNGs are an actual option. Also, PowerPoint export is available through Typst's touying library. It seems absolutely painful for me to try to brute force PowerPoint support myself. Canva and Google Slides can import PPTX. Going the native pathway for those seem not worth my time. 
 
-Pandoc may have export options to ConTeXt, Typst, Word, and LaTeX, but I am much more focused on Typst/LaTeX currently. ConTeXt/Word/Pandoc may be in scope later as they are widely used also. Jupyter is out of scope IMO since PNGs/SVGs can cover that, and Jupyter notebook files aren't exactly paper-sized. There are other editors out there that don't care about canvas sizes such as PyFoma.js at https://fomafst.github.io/pyfomajs/ as much.
+Pandoc Markdown export is available as an embedded PNG or a LaTeX-only TikZ block; see [Pandoc Markdown](#pandoc-markdown). Direct ConTeXt and Word exports remain possible future work. Jupyter is out of scope IMO since PNGs/SVGs can cover that, and Jupyter notebook files aren't exactly paper-sized. There are other editors out there that don't care about canvas sizes such as PyFoma.js at https://fomafst.github.io/pyfomajs/ as much.
 
 Lean 4 export is available; optional Lean checks have the separate scope described in [Lean checking](#lean-checking-optional).
+
+## Pandoc Markdown
+
+**Pandoc MD (image)** exports self-contained Markdown with embedded PNGs, using the selected image area and PPI.
+Images fit the host width unless paged clipping is enabled, which retains their physical column size; edit the
+Markdown width attribute if a different size is needed. **Pandoc MD (TikZ)** exports raw LaTeX for LaTeX/PDF;
+outside paged clipping it uses the full canvas rather than the image area selector. Both include the optional text
+before and after the diagram as editable plain text, and an `fsm-data`
+comment for re-importing the original `.md` in the designer. Typst-mode labels in TikZ export require Tylax, just as
+in LaTeX export.
+
+With **Full document** enabled, Pandoc Markdown records the selected paper size, shared margins, column count,
+and column gap for Pandoc's default LaTeX and Typst templates. LaTeX supports the editor's page sizes; Typst
+supports portrait Letter and A4 here. For another size, use LaTeX/PDF, or disable **Full document** and set the
+Typst page layout in the destination document. Compiling the generated Typst source reports an error rather than silently
+using the wrong size. Word and other output formats need their own templates or page settings.
+
+With **Paper pages** and **Clip diagram to printable areas** selected, TikZ Markdown clips each page and column.
+Image Markdown does the same when its image area is **Paper pages**; other image areas retain their selected crop.
+Pandoc's LaTeX and Typst output uses column/page breaks; other formats show the regions in sequence without those
+breaks. Local page/column margins set the clipping regions. If a local region extends beyond shared margins, full
+documents expand their shared margins and, when needed, adjust the column gap to fit it; later-added prose uses that
+expanded layout. Snippets cannot expand the host layout, and incompatible overlapping regions are rejected.
+
+Surrounding text automatically selects **Fit to content**, so these paged clipping rules do not apply in that mode.
+Presentation and tagged-PDF options are not applied to Markdown. Uncheck **Full document** to omit page-layout settings.
+
+The editor does not need Pandoc to export Markdown. Install [Pandoc](https://pandoc.org/installing.html) separately
+to convert it. For image exports, extract embedded media when producing LaTeX or Typst source, or a PDF:
+
+```bash
+pandoc machine-image.md --extract-media=media -o machine.html
+pandoc machine-image.md --extract-media=media --pdf-engine=xelatex -o machine.pdf
+pandoc machine-tikz.md --pdf-engine=xelatex -o machine.pdf
+```
+
+PDF conversion needs a working LaTeX installation; LuaLaTeX can also be used as the PDF engine.
+The TikZ form is specific to LaTeX output; use the image form for HTML, Word, or Typst. Generated documents may discard
+the `fsm-data` comment, so keep the original Markdown for editing. Importing arbitrary external diagrams without
+`fsm-data` is not supported.
 
 ## Custom canvas sizes?
 

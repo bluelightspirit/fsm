@@ -357,9 +357,9 @@ function wireExportOptionsUI() {
     } catch (e) {}
   });
   label.appendChild(box);
-  var standaloneCaption = document.createTextNode(exportFlow() ? "Full document (LaTeX / Typst)" : "Standalone LaTeX document");
+  var standaloneCaption = document.createTextNode("Full document (LaTeX / Typst / Pandoc)");
   label.appendChild(standaloneCaption);
-  label.title = "Applies only to LaTeX and Typst exports.";
+  label.title = "Include document settings in LaTeX, Typst, and Pandoc exports.";
   documentSettingsRow.appendChild(label);
 
   var layoutLabel = document.createElement("label");
@@ -375,10 +375,9 @@ function wireExportOptionsUI() {
   function syncFlowOptionState() {
     var flowActive = exportFlow();
     layout.value = flowActive ? "flow" : exportLayoutMode;
-    standaloneCaption.nodeValue = flowActive ? "Full document (LaTeX / Typst)" : "Standalone LaTeX document";
     label.title = flowActive
-      ? "Checked: export a complete LaTeX or Typst document. Unchecked: export a source snippet for an existing document."
-      : "Controls whether LaTeX includes its document preamble.";
+      ? "Checked: export a complete LaTeX, Typst, or Pandoc document. Unchecked: export content for an existing document."
+      : "Include document settings in LaTeX, Typst, and Pandoc exports.";
   }
   layout.value = exportLayoutMode;
   syncFlowOptionState();
@@ -619,9 +618,9 @@ function wireExportOptionsUI() {
   settingsRow.appendChild(ppiLabel);
 
   var documentHelp = document.createElement("div");
-  documentHelp.textContent = "These layout and margin options apply to LaTeX and Typst output. Validated machine/source exports do not use paper pages, margins, or columns. Text before/after and the gap are also used by Fit to content image exports.";
+  documentHelp.textContent = "Pandoc full documents use page size, margins, columns and gap for LaTeX and Typst (Typst: portrait Letter/A4 only). Paper pages with clipping use per-page/column areas; image Markdown also requires the Paper pages image area. Shared margins may expand to fit local overrides. Surrounding text selects Fit to content, not paged clipping. Presentation and tagged PDF settings do not apply to Pandoc. Machine/source exports do not use paper layouts.";
   documentHelp.style.cssText = "font-size:0.85rem;opacity:0.8;margin-top:4px;";
-  var documentGroup = settingsGroup("document-export-settings", "Document exports · LaTeX / Typst",
+  var documentGroup = settingsGroup("document-export-settings", "Document exports · LaTeX / Typst / Pandoc",
     "Set the paper layout, standalone/snippet output, and optional surrounding text.", documentSettingsRow);
   documentGroup.insertBefore(documentHelp, documentSettingsRow);
 

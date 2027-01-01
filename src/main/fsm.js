@@ -1465,8 +1465,10 @@ function crossBrowserRelativeMousePos(e) {
 }
 
 function renderSelectedImageRegion(exportScale) {
-  var page = selectedImageExportPage();
-  var column = selectedImageExportColumn();
+  return renderImageRegion(exportScale, selectedImageExportPage(), selectedImageExportColumn());
+}
+
+function renderImageRegion(exportScale, page, column) {
   var rect = printableColumnRects(page, pageMarginsForExport())[column];
   var origin = pageOrigin(page);
   var pageCanvas = document.createElement("canvas");
@@ -1577,7 +1579,7 @@ function prepareRasterCanvas(imageCanvas, format) {
   return prepared;
 }
 
-function renderAdditionalRasterImage(mode, exportScale, page, extension) {
+function renderAdditionalRasterImage(mode, exportScale, page, extension, omitFlowText) {
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   try {
@@ -1586,7 +1588,7 @@ function renderAdditionalRasterImage(mode, exportScale, page, extension) {
       return { canvas: region.canvas, filename: selectedImageRegionFileName(extension, region) };
     }
     if (mode === "flow") {
-      return { canvas: renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96)), filename: activeFSMFileName(extension) };
+      return { canvas: renderFlowPNG(flowExportOptions(omitFlowText ? "" : exportBeforeText(), omitFlowText ? "" : exportFollowingText(), exportScale * 96)), filename: activeFSMFileName(extension) };
     }
     var imageCanvas = document.createElement("canvas");
     imageCanvas.width = Math.round((mode === "full" ? canvasWidthPx() : pageWidthPx()) * exportScale);

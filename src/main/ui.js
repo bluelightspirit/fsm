@@ -549,6 +549,8 @@ function wireUI() {
   });
   bindExport(svgBtn, saveAsSVG);
   bindExport(latexBtn, saveAsLaTeX);
+  bindExport(document.getElementById("btn-pandoc-image"), function () { saveAsPandocMarkdown("image"); });
+  bindExport(document.getElementById("btn-pandoc-tikz"), function () { saveAsPandocMarkdown("tikz"); });
   bindExport(document.getElementById("btn-pyfoma"), saveAsPyFoma);
   bindExport(document.getElementById("btn-pyformlang"), saveAsPyformlang);
   bindExport(document.getElementById("btn-lean4"), saveAsLean4);
