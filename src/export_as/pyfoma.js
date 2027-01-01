@@ -3,6 +3,14 @@ function ExportAsPyFoma() {
     return JSON.stringify(String(value == null ? "" : value));
   }
 
+  function weightLiteral(value, context) {
+    var text = value == null ? "0" : String(value).trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text) || !isFinite(Number(text))) {
+      throw new Error(context + " must be a finite numeric weight.");
+    }
+    return text;
+  }
+
   this.toPyFoma = function (model, type, includeWeights, json) {
     if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
       throw new Error("PyFoma export supports NFA, DFA, Moore, and Mealy machines.");
@@ -15,12 +23,12 @@ function ExportAsPyFoma() {
     }
 
     var states = [], stateIds = new Map(), transitions = [], initial, finalIds = [], alphabet = [];
-    function addState(key, accepting) {
+    function addState(key, accepting, finalWeight) {
       if (stateIds.has(key)) return stateIds.get(key);
       var id = states.length;
       stateIds.set(key, id);
       states.push(true);
-      if (accepting) finalIds.push(id);
+      if (accepting) finalIds.push({ id: id, weight: finalWeight });
       return id;
     }
     function addAlphabetSymbol(symbol) {
@@ -33,14 +41,14 @@ function ExportAsPyFoma() {
         return startOrder.indexOf(id) < 0;
       }));
       stateOrder.forEach(function (nodeId) {
-        addState("state:" + nodeId, model.accepts.indexOf(nodeId) >= 0);
+        addState("state:" + nodeId, model.accepts.indexOf(nodeId) >= 0, model.nodes[nodeId].finalWeight);
       });
       initial = stateIds.get("state:" + model.starts[0]);
       model.edges.forEach(function (edge) {
         var symbol = automataTransitionParts(edge.symbol, type).symbol;
         if (type === "nfa" && automataEpsilon(symbol, edge.labelMode)) symbol = "";
         else addAlphabetSymbol(symbol);
-        transitions.push({ from: stateIds.get("state:" + edge.from), to: stateIds.get("state:" + edge.to), input: symbol });
+        transitions.push({ from: stateIds.get("state:" + edge.from), to: stateIds.get("state:" + edge.to), input: symbol, weight: edge.weight });
       });
     } else if (type === "moore") {
       var rootId = addState("root", false);
@@ -50,18 +58,18 @@ function ExportAsPyFoma() {
         return id !== model.starts[0];
       }));
       mooreOrder.forEach(function (nodeId) {
-        mooreIds.set(nodeId, addState("moore:" + nodeId, model.nodes[nodeId].output === "accept"));
+        mooreIds.set(nodeId, addState("moore:" + nodeId, model.nodes[nodeId].output === "accept", model.nodes[nodeId].finalWeight));
       });
-      transitions.push({ from: rootId, to: mooreIds.get(model.starts[0]), input: "", output: model.nodes[model.starts[0]].output });
+      transitions.push({ from: rootId, to: mooreIds.get(model.starts[0]), input: "", output: model.nodes[model.starts[0]].output, weight: "0" });
       model.edges.forEach(function (edge) {
         var symbol = automataTransitionParts(edge.symbol, type).symbol;
-        transitions.push({ from: mooreIds.get(edge.from), to: mooreIds.get(edge.to), input: symbol, output: model.nodes[edge.to].output });
+        transitions.push({ from: mooreIds.get(edge.from), to: mooreIds.get(edge.to), input: symbol, output: model.nodes[edge.to].output, weight: edge.weight });
       });
     } else {
       var start = model.starts[0], queue = [];
       function addMealyState(stateId, accepted) {
         var key = "mealy:" + stateId + ":" + (accepted ? "1" : "0");
-        var id = addState(key, accepted);
+        var id = addState(key, accepted, model.nodes[stateId].finalWeight);
         var queuedKey = stateId + ":" + (accepted ? "1" : "0");
         if (queue.indexOf(queuedKey) < 0) queue.push(queuedKey);
         return id;
@@ -75,7 +83,7 @@ function ExportAsPyFoma() {
           if (edge.from !== source) return;
           var transition = automataTransitionParts(edge.symbol, type);
           var targetId = addMealyState(edge.to, transition.output === "accept");
-          transitions.push({ from: sourceId, to: targetId, input: transition.symbol, output: transition.output });
+          transitions.push({ from: sourceId, to: targetId, input: transition.symbol, output: transition.output, weight: edge.weight });
         });
       }
     }
@@ -93,6 +101,9 @@ function ExportAsPyFoma() {
       "# The initial state is states[0]; arcs use PyFoma's one- or two-tape label tuples.",
     ];
     if (json) lines.push("# fsm-data: " + String(json).replace(/[\r\n]+/g, " "));
+    lines.push(includeWeights
+      ? "# Weighted PyFoma export: transition and final-state weights are included."
+      : "# Unweighted PyFoma export: all transition and final-state weights are omitted.");
     lines.push(
       "from pyfoma import FST, State",
       "",
@@ -101,15 +112,15 @@ function ExportAsPyFoma() {
       "myfst.finalstates = set()",
       "myfst.initialstate = states[" + initial + "]",
     );
-    finalIds.forEach(function (id) {
-      if (includeWeights) lines.push("states[" + id + "].finalweight = 0.0");
-      lines.push("myfst.finalstates.add(states[" + id + "])");
+    finalIds.forEach(function (finalState) {
+      if (includeWeights) lines.push("states[" + finalState.id + "].finalweight = " + weightLiteral(finalState.weight, "Final-state"));
+      lines.push("myfst.finalstates.add(states[" + finalState.id + "])");
     });
     transitions.forEach(function (transition) {
       var label = transition.output == null
         ? "(" + pythonString(transition.input) + ",)"
         : "(" + pythonString(transition.input) + ", " + pythonString(transition.output) + ")";
-      lines.push("states[" + transition.from + "].add_transition(states[" + transition.to + "], " + label + (includeWeights ? ", 0.0)" : ")"));
+      lines.push("states[" + transition.from + "].add_transition(states[" + transition.to + "], " + label + (includeWeights ? ", " + weightLiteral(transition.weight, "Transition") + ")" : ")"));
     });
     lines.push("myfst.states = set(states.values())");
     lines.push("myfst.alphabet = {" + alphabet.map(pythonString).join(", ") + "}");

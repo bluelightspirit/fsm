@@ -12,6 +12,7 @@ function serializeState() {
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
     labelModeDefault: typeof labelModeDefault === "string" ? labelModeDefault : "latex",
+    pyfomaWeighted: !!(typeof document !== "undefined" && document.getElementById("pyfoma-include-weights") && document.getElementById("pyfoma-include-weights").checked),
     sourceRegex: typeof sourceRegex === "string" ? sourceRegex : "",
     sourceRegexSyntax: typeof sourceRegexSyntax === "string" ? sourceRegexSyntax : "",
     caption: {
@@ -40,6 +41,7 @@ function serializeState() {
       isAcceptState: node.isAcceptState,
       labelMode: node.labelMode || "latex",
       interpretLineBreaks: node.interpretLineBreaks !== false,
+      finalWeight: node.finalWeight == null ? "0" : String(node.finalWeight),
     });
   }
   for (var i = 0; i < links.length; i++) {
@@ -55,6 +57,7 @@ function serializeState() {
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         anchorAngle: link.anchorAngle,
+        weight: link.weight == null ? "0" : String(link.weight),
       };
     } else if (link instanceof StartLink) {
       backupLink = {
@@ -67,6 +70,7 @@ function serializeState() {
         labelDy: link.labelDy,
         deltaX: link.deltaX,
         deltaY: link.deltaY,
+        weight: link.weight == null ? "0" : String(link.weight),
       };
     } else if (link instanceof Link) {
       backupLink = {
@@ -82,6 +86,7 @@ function serializeState() {
         parallelPart: link.parallelPart,
         perpendicularPart: link.perpendicularPart,
         curvePoints: link.curvePoints,
+        weight: link.weight == null ? "0" : String(link.weight),
       };
     }
     if (backupLink) data.links.push(backupLink);
@@ -98,6 +103,8 @@ function deserializeState(data) {
   labelModeDefault = normalizeLabelMode(data && data.labelModeDefault);
   sourceRegex = data && typeof data.sourceRegex === "string" ? data.sourceRegex : null;
   sourceRegexSyntax = data && typeof data.sourceRegexSyntax === "string" ? data.sourceRegexSyntax : null;
+  var pyfomaWeightSetting = typeof document !== "undefined" ? document.getElementById("pyfoma-include-weights") : null;
+  if (pyfomaWeightSetting) pyfomaWeightSetting.checked = !!(data && data.pyfomaWeighted);
   if (!data || !data.nodes) return;
   applyStyle(data.style, false);
   setPageSize(data.pageSize || "letter", false);
@@ -137,6 +144,7 @@ function deserializeState(data) {
     node.text = bn.text || "";
     node.labelMode = normalizeLabelMode(bn.labelMode || labelModeDefault);
     node.interpretLineBreaks = bn.interpretLineBreaks !== false;
+    node.finalWeight = bn.finalWeight == null ? "0" : String(bn.finalWeight);
     nodes.push(node);
   }
   for (var i = 0; i < data.links.length; i++) {
@@ -145,6 +153,7 @@ function deserializeState(data) {
     if (bl.type === "SelfLink") {
       link = new SelfLink(nodes[bl.node]);
       link.anchorAngle = bl.anchorAngle;
+      link.weight = bl.weight == null ? "0" : String(bl.weight);
       link.text = bl.text;
       link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
       link.interpretLineBreaks = bl.interpretLineBreaks !== false;
@@ -154,6 +163,7 @@ function deserializeState(data) {
       link = new StartLink(nodes[bl.node]);
       link.deltaX = bl.deltaX;
       link.deltaY = bl.deltaY;
+      link.weight = bl.weight == null ? "0" : String(bl.weight);
       link.text = bl.text;
       link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
       link.interpretLineBreaks = bl.interpretLineBreaks !== false;
@@ -172,6 +182,7 @@ function deserializeState(data) {
       // Older/imported/generated links may omit this optional angle offset.
       // Keep the constructor's zero default so label placement never receives NaN.
       link.lineAngleAdjust = Number(bl.lineAngleAdjust) || 0;
+      link.weight = bl.weight == null ? "0" : String(bl.weight);
     }
     if (link) links.push(link);
   }

@@ -2,8 +2,15 @@
 var automataPanelSignature = "";
 var automataPanelWorkspaceId = null;
 var automataStatusMessage = "";
+var automataManualValidationVisible = false;
+var automataLiveValidationStorageKey = "fsm-live-validation";
 var sourceRegex = null;
 var sourceRegexSyntax = null;
+
+function automataLiveValidationEnabled() {
+  var checkbox = typeof document !== "undefined" ? document.getElementById("automata-live-validation") : null;
+  return !checkbox || checkbox.checked;
+}
 
 function automataEpsilon(symbol, labelMode) {
   var raw = String(symbol == null ? "" : symbol).trim();
@@ -78,6 +85,63 @@ function automataMooreParts(raw) {
   return slash < 0 ? { name: text.trim(), output: "" } : { name: text.slice(0, slash).trim(), output: text.slice(slash + 1).trim() };
 }
 
+function automataTransitionLabelTokens(link) {
+  var text = labelTextWithLineBreakEscapes(link.text, link.labelMode, link.interpretLineBreaks !== false);
+  if (link.labelMode === "latex" || link.labelMode === "typst") text = labelUnwrapMath(text, link.labelMode);
+  return automataSplitLabel(text);
+}
+
+function automataWeightedExportSelected() {
+  var checkbox = typeof document !== "undefined" ? document.getElementById("pyfoma-include-weights") : null;
+  return !!(checkbox && checkbox.checked);
+}
+
+function automataNodeIsFinal(node, type) {
+  if (type === "nfa" || type === "dfa") return !!node.isAcceptState;
+  if (type === "moore") return automataMooreParts(node.text || "").output === "accept";
+  if (type !== "mealy") return false;
+  return links.some(function (link) {
+    if (link instanceof StartLink) return false;
+    var target = link instanceof SelfLink ? link.node : link.nodeB;
+    return target === node && automataTransitionLabelTokens(link).some(function (token) {
+      return automataTransitionParts(token, type).output === "accept";
+    });
+  });
+}
+
+function automataNodeIsFinalInModel(node, type, model) {
+  if (type === "nfa" || type === "dfa") return !!node.accepting;
+  if (type === "moore") return node.output === "accept";
+  if (type !== "mealy") return false;
+  return model.edges.some(function (edge) {
+    return edge.to === node.id && automataTransitionParts(edge.symbol, type).output === "accept";
+  });
+}
+
+function automataDisplayStateLabel(node) {
+  if (!automataWeightedExportSelected() || !node.text || !automataNodeIsFinal(node, automataSelectedType())) return node.text;
+  return node.text + "/" + (node.finalWeight == null ? "0" : String(node.finalWeight));
+}
+
+function automataDisplayTransitionLabel(link) {
+  if (!automataWeightedExportSelected() || link instanceof StartLink) return link.text;
+  var type = automataSelectedType();
+  var tokens = automataTransitionLabelTokens(link);
+  if (!tokens.length) return link.text;
+  var target = link instanceof SelfLink ? link.node : link.nodeB;
+  var targetOutput = type === "moore"
+    ? automataMooreParts(target && target.text || "").output
+    : "";
+  var weight = link.weight == null ? "0" : String(link.weight);
+  return tokens.map(function (token) {
+    var parts = automataTransitionParts(token, type);
+    var label = parts.symbol;
+    if (type === "mealy" && parts.output) label += ":" + parts.output;
+    else if (type === "moore" && targetOutput) label += ":" + targetOutput;
+    return label + "/" + weight;
+  }).join(", ");
+}
+
 function automataBuildModel() {
   var type = automataSelectedType();
   var nodeIds = new Map();
@@ -94,23 +158,15 @@ function automataBuildModel() {
     else if (link instanceof Link) { from = nodeIds.get(link.nodeA); to = nodeIds.get(link.nodeB); }
     else return;
     var explicitAlphabet = automataAlphabetInputSymbols();
-    var transitionLabel = labelTextWithLineBreakEscapes(
-      link.text,
-      link.labelMode,
-      link.interpretLineBreaks !== false,
-    );
-    if (link.labelMode === "latex" || link.labelMode === "typst") {
-      transitionLabel = labelUnwrapMath(transitionLabel, link.labelMode);
-    }
-    var symbols = automataSplitLabel(transitionLabel).reduce(function (all, token) {
+    var symbols = automataTransitionLabelTokens(link).reduce(function (all, token) {
       var parts = automataTransitionParts(token, type);
       var expanded = automataExpandSymbolToken(parts.symbol, explicitAlphabet);
       return all.concat(expanded.map(function (symbol) {
         return type === "mealy" && parts.output ? symbol + "/" + parts.output : symbol;
       }));
     }, []);
-    if (!symbols.length) edges.push({ from: from, to: to, symbol: "", label: link.text || "", labelMode: link.labelMode || "latex" });
-    symbols.forEach(function (symbol) { edges.push({ from: from, to: to, symbol: symbol, label: link.text || "", labelMode: link.labelMode || "latex" }); });
+    if (!symbols.length) edges.push({ from: from, to: to, symbol: "", label: link.text || "", labelMode: link.labelMode || "latex", weight: link.weight == null ? "0" : String(link.weight) });
+    symbols.forEach(function (symbol) { edges.push({ from: from, to: to, symbol: symbol, label: link.text || "", labelMode: link.labelMode || "latex", weight: link.weight == null ? "0" : String(link.weight) }); });
   });
   var inferred = [];
   edges.forEach(function (edge) {
@@ -121,7 +177,7 @@ function automataBuildModel() {
   return {
     nodes: nodes.map(function (node, i) {
       var moore = type === "moore" ? automataMooreParts(node.text || "q" + i) : { name: node.text || "q" + i, output: "" };
-      return { id: i, name: moore.name || "q" + i, output: moore.output, accepting: !!node.isAcceptState };
+      return { id: i, name: moore.name || "q" + i, output: moore.output, accepting: !!node.isAcceptState, finalWeight: node.finalWeight == null ? "0" : String(node.finalWeight) };
     }),
     starts: starts,
     accepts: nodes.map(function (node, i) { return node.isAcceptState ? i : -1; }).filter(function (i) { return i >= 0; }),
@@ -135,6 +191,27 @@ function automataAlphabet(model) {
   var raw = input ? input.value : "";
   if (!raw.trim()) return model.inferredAlphabet.slice();
   return raw.split(",").map(function (symbol) { return symbol.trim(); }).filter(function (symbol, i, all) { return symbol && !automataEpsilon(symbol) && all.indexOf(symbol) === i; }).sort();
+}
+
+function automataWeightStatus(model, type) {
+  var invalid = [], hasNonzero = false;
+  function inspect(value, description) {
+    var text = value == null ? "0" : String(value).trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) {
+      invalid.push(description);
+      return;
+    }
+    var number = Number(text);
+    if (!isFinite(number)) invalid.push(description);
+    else if (number !== 0) hasNonzero = true;
+  }
+  model.nodes.forEach(function (node) {
+    if (automataNodeIsFinalInModel(node, type, model)) inspect(node.finalWeight, "final weight for " + node.name);
+  });
+  model.edges.forEach(function (edge) {
+    inspect(edge.weight, "transition weight on " + model.nodes[edge.from].name + " → " + model.nodes[edge.to].name);
+  });
+  return { valid: invalid.length === 0, invalid: invalid, hasNonzero: hasNonzero };
 }
 
 function automataAnalyze(model, type, alphabet) {
@@ -220,13 +297,14 @@ function automataAddResult(container, text, kind) {
   container.appendChild(item);
 }
 
-function refreshAutomataPanel(force) {
+function refreshAutomataPanel(force, manualValidationRequest) {
   var panel = document.getElementById("automata-panel");
   if (!panel) return;
   var workspaceId = typeof Workspace !== "undefined" ? Workspace.getActiveId() : null;
   if (workspaceId !== automataPanelWorkspaceId) {
     automataPanelWorkspaceId = workspaceId;
     automataStatusMessage = "";
+    automataManualValidationVisible = false;
     try {
       document.getElementById("automata-type").value = localStorage.getItem("fsm-automata-type-" + workspaceId) || "dfa";
       var savedAlphabet = localStorage.getItem("fsm-automata-alphabet-" + workspaceId);
@@ -238,7 +316,10 @@ function refreshAutomataPanel(force) {
   var mode = document.getElementById("automata-type").value;
   var alphaInputEl = document.getElementById("automata-alphabet");
   var signature = JSON.stringify({ nodes: model.nodes, starts: model.starts, edges: model.edges, mode: mode, alpha: alphaInputEl ? alphaInputEl.value : "" });
-  if (!force && signature === automataPanelSignature) return;
+  var signatureChanged = signature !== automataPanelSignature;
+  if (!force && !signatureChanged) return;
+  if (manualValidationRequest) automataManualValidationVisible = true;
+  else if (signatureChanged) automataManualValidationVisible = false;
   automataPanelSignature = signature;
   var leanButton = document.getElementById("automata-lean");
   if (leanButton) {
@@ -254,6 +335,8 @@ function refreshAutomataPanel(force) {
   var exportableType = ["nfa", "dfa", "moore", "mealy"].indexOf(mode) >= 0;
   var pyfomaWeightSetting = document.getElementById("pyfoma-weight-setting");
   if (pyfomaWeightSetting) pyfomaWeightSetting.hidden = !exportableType;
+  var pyfomaWeightHelp = document.getElementById("pyfoma-weight-help");
+  if (pyfomaWeightHelp) pyfomaWeightHelp.hidden = !exportableType;
   var pyfomaFormatButton = document.getElementById("btn-pyfoma");
   if (pyfomaFormatButton) {
     pyfomaFormatButton.hidden = !exportableType;
@@ -314,17 +397,21 @@ function refreshAutomataPanel(force) {
   var alphaIsExplicit = !!(alphaInputEl && alphaInputEl.value.trim());
   var alphaLabel = alpha.length ? "{" + alpha.join(", ") + "}" : "∅";
   summary.textContent = model.nodes.length + " states · " + model.edges.filter(function (edge) { return !!edge.symbol; }).length + " transitions · " + alpha.length + " symbols · Alphabet" + (alphaIsExplicit ? ": " : " (inferred): ") + alphaLabel;
+  var showValidation = automataLiveValidationEnabled() || automataManualValidationVisible;
+  results.hidden = !showValidation && !automataStatusMessage;
   while (results.firstChild) results.removeChild(results.firstChild);
-  automataAddResult(results, "Validation: " + (report.valid ? "no structural errors" : report.errors.length + " error(s)"), report.valid ? "ok" : "error");
-  report.errors.forEach(function (message) { automataAddResult(results, message, "error"); });
-  automataAddResult(results, "Deterministic: " + (report.deterministic ? "yes" : "no"));
-  automataAddResult(results, "Complete over this alphabet: " + (report.complete ? "yes" : "no"));
-  automataAddResult(results, "Connected from start: " + (report.connected ? "yes" : "no"));
-  automataAddResult(results, "ε-transitions: " + report.epsilonCount);
-  automataAddResult(results, "Unreachable: " + (report.unreachable.length ? report.unreachable.join(", ") : "none"));
-  automataAddResult(results, "Dead states: " + (report.dead.length ? report.dead.join(", ") : "none"));
-  if (report.missing.length) automataAddResult(results, "Missing transitions: " + report.missing.slice(0, 8).join("; ") + (report.missing.length > 8 ? "; …" : ""), mode === "dfa" ? "error" : "");
-  report.warnings.forEach(function (message) { automataAddResult(results, message); });
+  if (showValidation) {
+    automataAddResult(results, "Validation: " + (report.valid ? "no structural errors" : report.errors.length + " error(s)"), report.valid ? "ok" : "error");
+    report.errors.forEach(function (message) { automataAddResult(results, message, "error"); });
+    automataAddResult(results, "Deterministic: " + (report.deterministic ? "yes" : "no"));
+    automataAddResult(results, "Complete over this alphabet: " + (report.complete ? "yes" : "no"));
+    automataAddResult(results, "Connected from start: " + (report.connected ? "yes" : "no"));
+    automataAddResult(results, "ε-transitions: " + report.epsilonCount);
+    automataAddResult(results, "Unreachable: " + (report.unreachable.length ? report.unreachable.join(", ") : "none"));
+    automataAddResult(results, "Dead states: " + (report.dead.length ? report.dead.join(", ") : "none"));
+    if (report.missing.length) automataAddResult(results, "Missing transitions: " + report.missing.slice(0, 8).join("; ") + (report.missing.length > 8 ? "; …" : ""), mode === "dfa" ? "error" : "");
+    report.warnings.forEach(function (message) { automataAddResult(results, message); });
+  }
   if (automataStatusMessage) automataAddResult(results, automataStatusMessage, automataStatusMessage.indexOf("verified") >= 0 ? "ok" : "");
 }
 
@@ -1211,6 +1298,19 @@ function wireAutomataUI() {
   var regexButton = document.getElementById("automata-regex-create"), grammarButton = document.getElementById("automata-to-grammar");
   var grammarPyformlangButton = document.getElementById("automata-to-grammar-pyformlang"), grammarPyfomaButton = document.getElementById("automata-to-grammar-pyfoma"), grammarLean4Button = document.getElementById("automata-to-grammar-lean4");
   var pythonRegexButton = document.getElementById("automata-to-regex-python"), pyfomaRegexButton = document.getElementById("automata-to-regex-pyfoma"), theoryRegexButton = document.getElementById("automata-to-regex-theory"), lean4RegexButton = document.getElementById("automata-to-regex-lean4");
+  var liveValidation = document.getElementById("automata-live-validation");
+  if (liveValidation && !liveValidation.dataset.wired) {
+    liveValidation.dataset.wired = "1";
+    try {
+      var savedLiveValidation = localStorage.getItem(automataLiveValidationStorageKey);
+      if (savedLiveValidation !== null) liveValidation.checked = savedLiveValidation !== "0";
+    } catch (e) {}
+    liveValidation.addEventListener("change", function () {
+      automataManualValidationVisible = false;
+      try { localStorage.setItem(automataLiveValidationStorageKey, liveValidation.checked ? "1" : "0"); } catch (e) {}
+      refreshAutomataPanel(true);
+    });
+  }
   if (!mode || mode.dataset.wired) return;
   mode.dataset.wired = "1";
   function saveSettings() {
@@ -1218,10 +1318,22 @@ function wireAutomataUI() {
     try { localStorage.setItem("fsm-automata-type-" + id, mode.value); localStorage.setItem("fsm-automata-alphabet-" + id, alpha.value); } catch (e) { }
     automataStatusMessage = "";
     refreshAutomataPanel(true);
+    if (typeof refreshNamesPanel === "function") refreshNamesPanel();
   }
   mode.addEventListener("change", saveSettings);
   alpha.addEventListener("input", saveSettings);
-  validate.addEventListener("click", function () { automataStatusMessage = ""; refreshAutomataPanel(true); });
+  var pyfomaWeightSetting = document.getElementById("pyfoma-include-weights");
+  if (pyfomaWeightSetting && !pyfomaWeightSetting.dataset.wired) {
+    pyfomaWeightSetting.dataset.wired = "1";
+    pyfomaWeightSetting.addEventListener("change", function () {
+      draw();
+      commitHistory();
+    });
+  }
+  validate.addEventListener("click", function () {
+    automataStatusMessage = "";
+    refreshAutomataPanel(true, !automataLiveValidationEnabled());
+  });
   lean.addEventListener("click", function () {
     var model = automataBuildModel(), type = mode.value, report = automataAnalyze(model, type, automataAlphabet(model));
     var leanModel = model, leanType = type, leanAlphabet = report.alphabet;

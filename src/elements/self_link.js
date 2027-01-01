@@ -54,6 +54,7 @@ SelfLink.prototype.getEndPointsAndCircle = function () {
 
 SelfLink.prototype.draw = function (c) {
   var stuff = this.getEndPointsAndCircle();
+  var label = typeof automataDisplayTransitionLabel === "function" ? automataDisplayTransitionLabel(this) : this.text;
   // draw arc
   c.beginPath();
   c.arc(
@@ -70,7 +71,7 @@ SelfLink.prototype.draw = function (c) {
   var textY = stuff.circleY + stuff.circleRadius * Math.sin(this.anchorAngle);
   drawText(
     c,
-    this.text,
+    label,
     textX + this.labelDx,
     textY + this.labelDy,
     this.anchorAngle,

@@ -14,27 +14,29 @@
 - Multiline state and transition labels are supported. LaTeX emits centered TikZ line breaks, Typst emits math line breaks, and Lean string literals escape newlines as `\n`; per-label escape interpretation is on by default and can be toggled off.
 - Lean 4 export and checks use Lean core (`Init`) through PyPantograph; neither Mathlib nor CSLib is required. The footer notes this.
 - PyFoma/Pyformlang examples and the existing state multi-select basics are implemented.
+- Machine properties help is reorganized into concise guidance and expandable regex, conversion, and Lean notes; PyFoma regex and CFG exports are clearly labeled.
+- Regex-to-automaton-to-regex behavior is documented as language-preserving, not source-text-preserving: output is derived from the current graph with state elimination and can differ or be longer.
+- Added native weighted PyFoma export while keeping unweighted PyFoma and unweighted Pyformlang distinct. Transition/final-state weights use separate fields (not `/`, reserved for Mealy input/output); non-zero weights are rejected by unweighted machine exporters.
+- Added a persistent "Show live validation" preference at the top of Machine properties; diagnostics can be hidden while manual validation and export checks remain available.
 
 ## In Progress
 
-- **Improve multi-select HCI for states and transition arrows.** The current marquee / Cmd-or-Ctrl+A selection moves selected states together, with attached arrows following their endpoints. This is usable but does not provide direct transition selection. The referenced [Cjumamil/fsm commit `f91f592`](https://github.com/Cjumamil/fsm/commit/f91f59252e3e05474bb43dde004e505e7b657e47) adds marquee and modifier-click selection for both states and links, plus group movement, deletion, and selection highlighting.
-  - Evaluate additive/toggle selection of an individual arrow with Ctrl/Cmd-click while keeping Shift-drag for drawing arrows.
-  - Make selected states and links visually distinct, and keep group move/delete behavior predictable.
-  - Decide explicitly whether an arrow follows when both endpoints move together, remains independently selectable, or supports a modifier to choose either behavior.
+- None currently.
 
 ## Incomplete
 
 ### Higher priority
 
-- Rework the dense Machine properties/help area: move long explanations toward the bottom, verify copy is current, and make implemented PyFoma regex/CFG options easier to find.
-- Investigate why regex-to-automaton-to-regex output can be language-equivalent but differ substantially from the source regex; document that simplification/canonicalization is expected if exact reconstruction is not supported.
-- Decide whether to expose PyFoma weights as a machine/export option. Clearly distinguish weighted PyFoma support from unweighted Pyformlang and other backends.
 - Provide separate CFG export choices for PyFoma, Pyformlang, and the existing right-linear/formal route; investigate CFG-to-regex and CFG-to-automaton conversions.
 - Improve arrow snapping/curve editing beyond the current three-handle workflow. Reference: [JonathanRaiman/fsm commit `75ea9f1`](https://github.com/JonathanRaiman/fsm/commit/75ea9f159017502d4da830333d0dfca99f13c7cd).
 - Consider whether a maintained LaTeX-to-Unicode dependency is justified; Typst-to-LaTeX currently uses Tylax.
 
 ### Later / exploratory
 
+- **Improve multi-select HCI for states and transition arrows.** Current marquee / Cmd-or-Ctrl+A selection moves selected states together, with attached arrows following their endpoints, but does not provide direct transition selection. Revisit the [Cjumamil/fsm commit `f91f592`](https://github.com/Cjumamil/fsm/commit/f91f59252e3e05474bb43dde004e505e7b657e47) for marquee and modifier-click selection of states and links, group movement, deletion, and highlighting.
+  - Evaluate additive/toggle selection of an individual arrow with Ctrl/Cmd-click while keeping Shift-drag for drawing arrows.
+  - Make selected states and links visually distinct, and keep group move/delete behavior predictable.
+  - Decide explicitly whether an arrow follows when both endpoints move together, remains independently selectable, or supports a modifier to choose either behavior.
 - Investigate Pynini/OpenFst PDT and SCFG features before adding them; assess complexity and dependencies.
 - Investigate Pyformlang FST intersection with indexed grammars and coordinate/NetworkX interoperability.
 - Compare XState and hierarchical state machines with the current finite-state scope before considering another backend.

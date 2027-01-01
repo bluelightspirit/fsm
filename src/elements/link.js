@@ -324,6 +324,7 @@ Link.prototype.getEndPointsAndCircle = function () {
 };
 
 Link.prototype.draw = function (c) {
+  var label = typeof automataDisplayTransitionLabel === "function" ? automataDisplayTransitionLabel(this) : this.text;
   var stuff = this.getEndPointsAndCircle();
   // draw arc
   c.beginPath();
@@ -374,7 +375,7 @@ Link.prototype.draw = function (c) {
     var textX = (middle.startX + 3 * middle.control1X + 3 * middle.control2X + middle.endX) / 8;
     var textY = (middle.startY + 3 * middle.control1Y + 3 * middle.control2Y + middle.endY) / 8;
     var textAngle = Math.atan2(stuff.endY - stuff.startY, stuff.endX - stuff.startX);
-    drawText(c, this.text, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode, this.interpretLineBreaks);
+    drawText(c, label, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode, this.interpretLineBreaks);
   } else if (stuff.hasCircle) {
     var startAngle = stuff.startAngle;
     var endAngle = stuff.endAngle;
@@ -386,7 +387,7 @@ Link.prototype.draw = function (c) {
     var textY = stuff.circleY + stuff.circleRadius * Math.sin(textAngle);
     drawText(
       c,
-      this.text,
+      label,
       textX + this.labelDx,
       textY + this.labelDy,
       textAngle,
@@ -403,7 +404,7 @@ Link.prototype.draw = function (c) {
     );
     drawText(
       c,
-      this.text,
+      label,
       textX + this.labelDx,
       textY + this.labelDy,
       textAngle + this.lineAngleAdjust,

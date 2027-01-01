@@ -25,7 +25,8 @@ Node.prototype.draw = function (c) {
   c.stroke();
 
   // draw the text
-  drawText(c, this.text, this.x, this.y, null, selectedObject == this, this.labelMode, this.interpretLineBreaks);
+  var label = typeof automataDisplayStateLabel === "function" ? automataDisplayStateLabel(this) : this.text;
+  drawText(c, label, this.x, this.y, null, selectedObject == this, this.labelMode, this.interpretLineBreaks);
 
   // draw a double circle for an accept state
   if (this.isAcceptState) {

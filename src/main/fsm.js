@@ -1502,6 +1502,19 @@ async function saveAsLaTeX() {
   });
 }
 
+function rejectUnweightedMachineExport(model, type, backend) {
+  var status = automataWeightStatus(model, type);
+  if (!status.valid) {
+    showToast("Enter finite numeric weights for " + status.invalid.join(", ") + ".", "error");
+    return true;
+  }
+  if (status.hasNonzero) {
+    showToast(backend + " export is unweighted and cannot preserve non-zero weights. Use weighted PyFoma export or set the weights to 0.", "error");
+    return true;
+  }
+  return false;
+}
+
 function saveAsPyFoma() {
   var type = automataSelectedType();
   if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
@@ -1513,10 +1526,16 @@ function saveAsPyFoma() {
     showToast("Fix the automaton property errors before PyFoma export", "error");
     return false;
   }
+  var weightToggle = document.getElementById("pyfoma-include-weights"), includeWeights = !!(weightToggle && weightToggle.checked);
+  var weightStatus = automataWeightStatus(model, type);
+  if (!weightStatus.valid) {
+    showToast("Enter finite numeric weights for " + weightStatus.invalid.join(", ") + ".", "error");
+    return false;
+  }
+  if (!includeWeights && rejectUnweightedMachineExport(model, type, "Unweighted PyFoma")) return false;
   var source;
   try {
-    var weightToggle = document.getElementById("pyfoma-include-weights");
-    source = new ExportAsPyFoma().toPyFoma(model, type, !!(weightToggle && weightToggle.checked), snapshotJSON());
+    source = new ExportAsPyFoma().toPyFoma(model, type, includeWeights, snapshotJSON());
   } catch (error) {
     showToast("Could not export PyFoma: " + error.message, "error");
     return false;
@@ -1550,6 +1569,7 @@ function saveAsPyformlang() {
     showToast("Fix the automaton property errors before Pyformlang export", "error");
     return false;
   }
+  if (rejectUnweightedMachineExport(model, type, "Pyformlang")) return false;
   var source;
   try {
     source = new ExportAsPyformlang().toPyformlang(model, type, snapshotJSON(),
@@ -1587,6 +1607,7 @@ function saveAsLean4() {
     showToast("Fix the machine property errors before Lean 4 export", "error");
     return false;
   }
+  if (rejectUnweightedMachineExport(model, type, "Lean 4")) return false;
   var source;
   try {
     source = new ExportAsLean4().toLean4(model, type, alphabet, snapshotJSON());
@@ -1623,6 +1644,7 @@ function saveAsSmt2() {
     showToast("Fix the machine property errors before SMT-LIB2 export", "error");
     return false;
   }
+  if (rejectUnweightedMachineExport(model, type, "SMT-LIB2")) return false;
   var source;
   try {
     source = new ExportAsSmt2().toSmt2(model, type, alphabet, snapshotJSON());
@@ -1659,6 +1681,7 @@ function saveAsJff() {
     showToast("Fix the machine property errors before JFLAP (.jff) export", "error");
     return false;
   }
+  if (rejectUnweightedMachineExport(model, type, "JFLAP (.jff)")) return false;
   var source;
   try {
     source = new ExportAsJff().toJff(model, type, alphabet, snapshotJSON());
@@ -1768,6 +1791,7 @@ function saveAsDOT(style) {
     showToast("Add at least one state before exporting DOT", "error");
     return false;
   }
+  if (rejectUnweightedMachineExport(model, type, "DOT")) return false;
   var alphabet = automataAlphabet(model);
   var captionLines = typeof diagramCaptionLines === "function" ? diagramCaptionLines() : [];
   var source;

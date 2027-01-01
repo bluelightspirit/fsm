@@ -985,6 +985,14 @@ function ExportAsPyFoma() {
     return JSON.stringify(String(value == null ? "" : value));
   }
 
+  function weightLiteral(value, context) {
+    var text = value == null ? "0" : String(value).trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text) || !isFinite(Number(text))) {
+      throw new Error(context + " must be a finite numeric weight.");
+    }
+    return text;
+  }
+
   this.toPyFoma = function (model, type, includeWeights, json) {
     if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
       throw new Error("PyFoma export supports NFA, DFA, Moore, and Mealy machines.");
@@ -997,12 +1005,12 @@ function ExportAsPyFoma() {
     }
 
     var states = [], stateIds = new Map(), transitions = [], initial, finalIds = [], alphabet = [];
-    function addState(key, accepting) {
+    function addState(key, accepting, finalWeight) {
       if (stateIds.has(key)) return stateIds.get(key);
       var id = states.length;
       stateIds.set(key, id);
       states.push(true);
-      if (accepting) finalIds.push(id);
+      if (accepting) finalIds.push({ id: id, weight: finalWeight });
       return id;
     }
     function addAlphabetSymbol(symbol) {
@@ -1015,14 +1023,14 @@ function ExportAsPyFoma() {
         return startOrder.indexOf(id) < 0;
       }));
       stateOrder.forEach(function (nodeId) {
-        addState("state:" + nodeId, model.accepts.indexOf(nodeId) >= 0);
+        addState("state:" + nodeId, model.accepts.indexOf(nodeId) >= 0, model.nodes[nodeId].finalWeight);
       });
       initial = stateIds.get("state:" + model.starts[0]);
       model.edges.forEach(function (edge) {
         var symbol = automataTransitionParts(edge.symbol, type).symbol;
         if (type === "nfa" && automataEpsilon(symbol, edge.labelMode)) symbol = "";
         else addAlphabetSymbol(symbol);
-        transitions.push({ from: stateIds.get("state:" + edge.from), to: stateIds.get("state:" + edge.to), input: symbol });
+        transitions.push({ from: stateIds.get("state:" + edge.from), to: stateIds.get("state:" + edge.to), input: symbol, weight: edge.weight });
       });
     } else if (type === "moore") {
       var rootId = addState("root", false);
@@ -1032,18 +1040,18 @@ function ExportAsPyFoma() {
         return id !== model.starts[0];
       }));
       mooreOrder.forEach(function (nodeId) {
-        mooreIds.set(nodeId, addState("moore:" + nodeId, model.nodes[nodeId].output === "accept"));
+        mooreIds.set(nodeId, addState("moore:" + nodeId, model.nodes[nodeId].output === "accept", model.nodes[nodeId].finalWeight));
       });
-      transitions.push({ from: rootId, to: mooreIds.get(model.starts[0]), input: "", output: model.nodes[model.starts[0]].output });
+      transitions.push({ from: rootId, to: mooreIds.get(model.starts[0]), input: "", output: model.nodes[model.starts[0]].output, weight: "0" });
       model.edges.forEach(function (edge) {
         var symbol = automataTransitionParts(edge.symbol, type).symbol;
-        transitions.push({ from: mooreIds.get(edge.from), to: mooreIds.get(edge.to), input: symbol, output: model.nodes[edge.to].output });
+        transitions.push({ from: mooreIds.get(edge.from), to: mooreIds.get(edge.to), input: symbol, output: model.nodes[edge.to].output, weight: edge.weight });
       });
     } else {
       var start = model.starts[0], queue = [];
       function addMealyState(stateId, accepted) {
         var key = "mealy:" + stateId + ":" + (accepted ? "1" : "0");
-        var id = addState(key, accepted);
+        var id = addState(key, accepted, model.nodes[stateId].finalWeight);
         var queuedKey = stateId + ":" + (accepted ? "1" : "0");
         if (queue.indexOf(queuedKey) < 0) queue.push(queuedKey);
         return id;
@@ -1057,7 +1065,7 @@ function ExportAsPyFoma() {
           if (edge.from !== source) return;
           var transition = automataTransitionParts(edge.symbol, type);
           var targetId = addMealyState(edge.to, transition.output === "accept");
-          transitions.push({ from: sourceId, to: targetId, input: transition.symbol, output: transition.output });
+          transitions.push({ from: sourceId, to: targetId, input: transition.symbol, output: transition.output, weight: edge.weight });
         });
       }
     }
@@ -1075,6 +1083,9 @@ function ExportAsPyFoma() {
       "# The initial state is states[0]; arcs use PyFoma's one- or two-tape label tuples.",
     ];
     if (json) lines.push("# fsm-data: " + String(json).replace(/[\r\n]+/g, " "));
+    lines.push(includeWeights
+      ? "# Weighted PyFoma export: transition and final-state weights are included."
+      : "# Unweighted PyFoma export: all transition and final-state weights are omitted.");
     lines.push(
       "from pyfoma import FST, State",
       "",
@@ -1083,15 +1094,15 @@ function ExportAsPyFoma() {
       "myfst.finalstates = set()",
       "myfst.initialstate = states[" + initial + "]",
     );
-    finalIds.forEach(function (id) {
-      if (includeWeights) lines.push("states[" + id + "].finalweight = 0.0");
-      lines.push("myfst.finalstates.add(states[" + id + "])");
+    finalIds.forEach(function (finalState) {
+      if (includeWeights) lines.push("states[" + finalState.id + "].finalweight = " + weightLiteral(finalState.weight, "Final-state"));
+      lines.push("myfst.finalstates.add(states[" + finalState.id + "])");
     });
     transitions.forEach(function (transition) {
       var label = transition.output == null
         ? "(" + pythonString(transition.input) + ",)"
         : "(" + pythonString(transition.input) + ", " + pythonString(transition.output) + ")";
-      lines.push("states[" + transition.from + "].add_transition(states[" + transition.to + "], " + label + (includeWeights ? ", 0.0)" : ")"));
+      lines.push("states[" + transition.from + "].add_transition(states[" + transition.to + "], " + label + (includeWeights ? ", " + weightLiteral(transition.weight, "Transition") + ")" : ")"));
     });
     lines.push("myfst.states = set(states.values())");
     lines.push("myfst.alphabet = {" + alphabet.map(pythonString).join(", ") + "}");
@@ -2230,8 +2241,15 @@ function ExportAsTypst() {
 var automataPanelSignature = "";
 var automataPanelWorkspaceId = null;
 var automataStatusMessage = "";
+var automataManualValidationVisible = false;
+var automataLiveValidationStorageKey = "fsm-live-validation";
 var sourceRegex = null;
 var sourceRegexSyntax = null;
+
+function automataLiveValidationEnabled() {
+  var checkbox = typeof document !== "undefined" ? document.getElementById("automata-live-validation") : null;
+  return !checkbox || checkbox.checked;
+}
 
 function automataEpsilon(symbol, labelMode) {
   var raw = String(symbol == null ? "" : symbol).trim();
@@ -2306,6 +2324,63 @@ function automataMooreParts(raw) {
   return slash < 0 ? { name: text.trim(), output: "" } : { name: text.slice(0, slash).trim(), output: text.slice(slash + 1).trim() };
 }
 
+function automataTransitionLabelTokens(link) {
+  var text = labelTextWithLineBreakEscapes(link.text, link.labelMode, link.interpretLineBreaks !== false);
+  if (link.labelMode === "latex" || link.labelMode === "typst") text = labelUnwrapMath(text, link.labelMode);
+  return automataSplitLabel(text);
+}
+
+function automataWeightedExportSelected() {
+  var checkbox = typeof document !== "undefined" ? document.getElementById("pyfoma-include-weights") : null;
+  return !!(checkbox && checkbox.checked);
+}
+
+function automataNodeIsFinal(node, type) {
+  if (type === "nfa" || type === "dfa") return !!node.isAcceptState;
+  if (type === "moore") return automataMooreParts(node.text || "").output === "accept";
+  if (type !== "mealy") return false;
+  return links.some(function (link) {
+    if (link instanceof StartLink) return false;
+    var target = link instanceof SelfLink ? link.node : link.nodeB;
+    return target === node && automataTransitionLabelTokens(link).some(function (token) {
+      return automataTransitionParts(token, type).output === "accept";
+    });
+  });
+}
+
+function automataNodeIsFinalInModel(node, type, model) {
+  if (type === "nfa" || type === "dfa") return !!node.accepting;
+  if (type === "moore") return node.output === "accept";
+  if (type !== "mealy") return false;
+  return model.edges.some(function (edge) {
+    return edge.to === node.id && automataTransitionParts(edge.symbol, type).output === "accept";
+  });
+}
+
+function automataDisplayStateLabel(node) {
+  if (!automataWeightedExportSelected() || !node.text || !automataNodeIsFinal(node, automataSelectedType())) return node.text;
+  return node.text + "/" + (node.finalWeight == null ? "0" : String(node.finalWeight));
+}
+
+function automataDisplayTransitionLabel(link) {
+  if (!automataWeightedExportSelected() || link instanceof StartLink) return link.text;
+  var type = automataSelectedType();
+  var tokens = automataTransitionLabelTokens(link);
+  if (!tokens.length) return link.text;
+  var target = link instanceof SelfLink ? link.node : link.nodeB;
+  var targetOutput = type === "moore"
+    ? automataMooreParts(target && target.text || "").output
+    : "";
+  var weight = link.weight == null ? "0" : String(link.weight);
+  return tokens.map(function (token) {
+    var parts = automataTransitionParts(token, type);
+    var label = parts.symbol;
+    if (type === "mealy" && parts.output) label += ":" + parts.output;
+    else if (type === "moore" && targetOutput) label += ":" + targetOutput;
+    return label + "/" + weight;
+  }).join(", ");
+}
+
 function automataBuildModel() {
   var type = automataSelectedType();
   var nodeIds = new Map();
@@ -2322,23 +2397,15 @@ function automataBuildModel() {
     else if (link instanceof Link) { from = nodeIds.get(link.nodeA); to = nodeIds.get(link.nodeB); }
     else return;
     var explicitAlphabet = automataAlphabetInputSymbols();
-    var transitionLabel = labelTextWithLineBreakEscapes(
-      link.text,
-      link.labelMode,
-      link.interpretLineBreaks !== false,
-    );
-    if (link.labelMode === "latex" || link.labelMode === "typst") {
-      transitionLabel = labelUnwrapMath(transitionLabel, link.labelMode);
-    }
-    var symbols = automataSplitLabel(transitionLabel).reduce(function (all, token) {
+    var symbols = automataTransitionLabelTokens(link).reduce(function (all, token) {
       var parts = automataTransitionParts(token, type);
       var expanded = automataExpandSymbolToken(parts.symbol, explicitAlphabet);
       return all.concat(expanded.map(function (symbol) {
         return type === "mealy" && parts.output ? symbol + "/" + parts.output : symbol;
       }));
     }, []);
-    if (!symbols.length) edges.push({ from: from, to: to, symbol: "", label: link.text || "", labelMode: link.labelMode || "latex" });
-    symbols.forEach(function (symbol) { edges.push({ from: from, to: to, symbol: symbol, label: link.text || "", labelMode: link.labelMode || "latex" }); });
+    if (!symbols.length) edges.push({ from: from, to: to, symbol: "", label: link.text || "", labelMode: link.labelMode || "latex", weight: link.weight == null ? "0" : String(link.weight) });
+    symbols.forEach(function (symbol) { edges.push({ from: from, to: to, symbol: symbol, label: link.text || "", labelMode: link.labelMode || "latex", weight: link.weight == null ? "0" : String(link.weight) }); });
   });
   var inferred = [];
   edges.forEach(function (edge) {
@@ -2349,7 +2416,7 @@ function automataBuildModel() {
   return {
     nodes: nodes.map(function (node, i) {
       var moore = type === "moore" ? automataMooreParts(node.text || "q" + i) : { name: node.text || "q" + i, output: "" };
-      return { id: i, name: moore.name || "q" + i, output: moore.output, accepting: !!node.isAcceptState };
+      return { id: i, name: moore.name || "q" + i, output: moore.output, accepting: !!node.isAcceptState, finalWeight: node.finalWeight == null ? "0" : String(node.finalWeight) };
     }),
     starts: starts,
     accepts: nodes.map(function (node, i) { return node.isAcceptState ? i : -1; }).filter(function (i) { return i >= 0; }),
@@ -2363,6 +2430,27 @@ function automataAlphabet(model) {
   var raw = input ? input.value : "";
   if (!raw.trim()) return model.inferredAlphabet.slice();
   return raw.split(",").map(function (symbol) { return symbol.trim(); }).filter(function (symbol, i, all) { return symbol && !automataEpsilon(symbol) && all.indexOf(symbol) === i; }).sort();
+}
+
+function automataWeightStatus(model, type) {
+  var invalid = [], hasNonzero = false;
+  function inspect(value, description) {
+    var text = value == null ? "0" : String(value).trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) {
+      invalid.push(description);
+      return;
+    }
+    var number = Number(text);
+    if (!isFinite(number)) invalid.push(description);
+    else if (number !== 0) hasNonzero = true;
+  }
+  model.nodes.forEach(function (node) {
+    if (automataNodeIsFinalInModel(node, type, model)) inspect(node.finalWeight, "final weight for " + node.name);
+  });
+  model.edges.forEach(function (edge) {
+    inspect(edge.weight, "transition weight on " + model.nodes[edge.from].name + " → " + model.nodes[edge.to].name);
+  });
+  return { valid: invalid.length === 0, invalid: invalid, hasNonzero: hasNonzero };
 }
 
 function automataAnalyze(model, type, alphabet) {
@@ -2448,13 +2536,14 @@ function automataAddResult(container, text, kind) {
   container.appendChild(item);
 }
 
-function refreshAutomataPanel(force) {
+function refreshAutomataPanel(force, manualValidationRequest) {
   var panel = document.getElementById("automata-panel");
   if (!panel) return;
   var workspaceId = typeof Workspace !== "undefined" ? Workspace.getActiveId() : null;
   if (workspaceId !== automataPanelWorkspaceId) {
     automataPanelWorkspaceId = workspaceId;
     automataStatusMessage = "";
+    automataManualValidationVisible = false;
     try {
       document.getElementById("automata-type").value = localStorage.getItem("fsm-automata-type-" + workspaceId) || "dfa";
       var savedAlphabet = localStorage.getItem("fsm-automata-alphabet-" + workspaceId);
@@ -2466,7 +2555,10 @@ function refreshAutomataPanel(force) {
   var mode = document.getElementById("automata-type").value;
   var alphaInputEl = document.getElementById("automata-alphabet");
   var signature = JSON.stringify({ nodes: model.nodes, starts: model.starts, edges: model.edges, mode: mode, alpha: alphaInputEl ? alphaInputEl.value : "" });
-  if (!force && signature === automataPanelSignature) return;
+  var signatureChanged = signature !== automataPanelSignature;
+  if (!force && !signatureChanged) return;
+  if (manualValidationRequest) automataManualValidationVisible = true;
+  else if (signatureChanged) automataManualValidationVisible = false;
   automataPanelSignature = signature;
   var leanButton = document.getElementById("automata-lean");
   if (leanButton) {
@@ -2482,6 +2574,8 @@ function refreshAutomataPanel(force) {
   var exportableType = ["nfa", "dfa", "moore", "mealy"].indexOf(mode) >= 0;
   var pyfomaWeightSetting = document.getElementById("pyfoma-weight-setting");
   if (pyfomaWeightSetting) pyfomaWeightSetting.hidden = !exportableType;
+  var pyfomaWeightHelp = document.getElementById("pyfoma-weight-help");
+  if (pyfomaWeightHelp) pyfomaWeightHelp.hidden = !exportableType;
   var pyfomaFormatButton = document.getElementById("btn-pyfoma");
   if (pyfomaFormatButton) {
     pyfomaFormatButton.hidden = !exportableType;
@@ -2542,17 +2636,21 @@ function refreshAutomataPanel(force) {
   var alphaIsExplicit = !!(alphaInputEl && alphaInputEl.value.trim());
   var alphaLabel = alpha.length ? "{" + alpha.join(", ") + "}" : "∅";
   summary.textContent = model.nodes.length + " states · " + model.edges.filter(function (edge) { return !!edge.symbol; }).length + " transitions · " + alpha.length + " symbols · Alphabet" + (alphaIsExplicit ? ": " : " (inferred): ") + alphaLabel;
+  var showValidation = automataLiveValidationEnabled() || automataManualValidationVisible;
+  results.hidden = !showValidation && !automataStatusMessage;
   while (results.firstChild) results.removeChild(results.firstChild);
-  automataAddResult(results, "Validation: " + (report.valid ? "no structural errors" : report.errors.length + " error(s)"), report.valid ? "ok" : "error");
-  report.errors.forEach(function (message) { automataAddResult(results, message, "error"); });
-  automataAddResult(results, "Deterministic: " + (report.deterministic ? "yes" : "no"));
-  automataAddResult(results, "Complete over this alphabet: " + (report.complete ? "yes" : "no"));
-  automataAddResult(results, "Connected from start: " + (report.connected ? "yes" : "no"));
-  automataAddResult(results, "ε-transitions: " + report.epsilonCount);
-  automataAddResult(results, "Unreachable: " + (report.unreachable.length ? report.unreachable.join(", ") : "none"));
-  automataAddResult(results, "Dead states: " + (report.dead.length ? report.dead.join(", ") : "none"));
-  if (report.missing.length) automataAddResult(results, "Missing transitions: " + report.missing.slice(0, 8).join("; ") + (report.missing.length > 8 ? "; …" : ""), mode === "dfa" ? "error" : "");
-  report.warnings.forEach(function (message) { automataAddResult(results, message); });
+  if (showValidation) {
+    automataAddResult(results, "Validation: " + (report.valid ? "no structural errors" : report.errors.length + " error(s)"), report.valid ? "ok" : "error");
+    report.errors.forEach(function (message) { automataAddResult(results, message, "error"); });
+    automataAddResult(results, "Deterministic: " + (report.deterministic ? "yes" : "no"));
+    automataAddResult(results, "Complete over this alphabet: " + (report.complete ? "yes" : "no"));
+    automataAddResult(results, "Connected from start: " + (report.connected ? "yes" : "no"));
+    automataAddResult(results, "ε-transitions: " + report.epsilonCount);
+    automataAddResult(results, "Unreachable: " + (report.unreachable.length ? report.unreachable.join(", ") : "none"));
+    automataAddResult(results, "Dead states: " + (report.dead.length ? report.dead.join(", ") : "none"));
+    if (report.missing.length) automataAddResult(results, "Missing transitions: " + report.missing.slice(0, 8).join("; ") + (report.missing.length > 8 ? "; …" : ""), mode === "dfa" ? "error" : "");
+    report.warnings.forEach(function (message) { automataAddResult(results, message); });
+  }
   if (automataStatusMessage) automataAddResult(results, automataStatusMessage, automataStatusMessage.indexOf("verified") >= 0 ? "ok" : "");
 }
 
@@ -3439,6 +3537,19 @@ function wireAutomataUI() {
   var regexButton = document.getElementById("automata-regex-create"), grammarButton = document.getElementById("automata-to-grammar");
   var grammarPyformlangButton = document.getElementById("automata-to-grammar-pyformlang"), grammarPyfomaButton = document.getElementById("automata-to-grammar-pyfoma"), grammarLean4Button = document.getElementById("automata-to-grammar-lean4");
   var pythonRegexButton = document.getElementById("automata-to-regex-python"), pyfomaRegexButton = document.getElementById("automata-to-regex-pyfoma"), theoryRegexButton = document.getElementById("automata-to-regex-theory"), lean4RegexButton = document.getElementById("automata-to-regex-lean4");
+  var liveValidation = document.getElementById("automata-live-validation");
+  if (liveValidation && !liveValidation.dataset.wired) {
+    liveValidation.dataset.wired = "1";
+    try {
+      var savedLiveValidation = localStorage.getItem(automataLiveValidationStorageKey);
+      if (savedLiveValidation !== null) liveValidation.checked = savedLiveValidation !== "0";
+    } catch (e) {}
+    liveValidation.addEventListener("change", function () {
+      automataManualValidationVisible = false;
+      try { localStorage.setItem(automataLiveValidationStorageKey, liveValidation.checked ? "1" : "0"); } catch (e) {}
+      refreshAutomataPanel(true);
+    });
+  }
   if (!mode || mode.dataset.wired) return;
   mode.dataset.wired = "1";
   function saveSettings() {
@@ -3446,10 +3557,22 @@ function wireAutomataUI() {
     try { localStorage.setItem("fsm-automata-type-" + id, mode.value); localStorage.setItem("fsm-automata-alphabet-" + id, alpha.value); } catch (e) { }
     automataStatusMessage = "";
     refreshAutomataPanel(true);
+    if (typeof refreshNamesPanel === "function") refreshNamesPanel();
   }
   mode.addEventListener("change", saveSettings);
   alpha.addEventListener("input", saveSettings);
-  validate.addEventListener("click", function () { automataStatusMessage = ""; refreshAutomataPanel(true); });
+  var pyfomaWeightSetting = document.getElementById("pyfoma-include-weights");
+  if (pyfomaWeightSetting && !pyfomaWeightSetting.dataset.wired) {
+    pyfomaWeightSetting.dataset.wired = "1";
+    pyfomaWeightSetting.addEventListener("change", function () {
+      draw();
+      commitHistory();
+    });
+  }
+  validate.addEventListener("click", function () {
+    automataStatusMessage = "";
+    refreshAutomataPanel(true, !automataLiveValidationEnabled());
+  });
   lean.addEventListener("click", function () {
     var model = automataBuildModel(), type = mode.value, report = automataAnalyze(model, type, automataAlphabet(model));
     var leanModel = model, leanType = type, leanAlphabet = report.alphabet;
@@ -5626,6 +5749,19 @@ async function saveAsLaTeX() {
   });
 }
 
+function rejectUnweightedMachineExport(model, type, backend) {
+  var status = automataWeightStatus(model, type);
+  if (!status.valid) {
+    showToast("Enter finite numeric weights for " + status.invalid.join(", ") + ".", "error");
+    return true;
+  }
+  if (status.hasNonzero) {
+    showToast(backend + " export is unweighted and cannot preserve non-zero weights. Use weighted PyFoma export or set the weights to 0.", "error");
+    return true;
+  }
+  return false;
+}
+
 function saveAsPyFoma() {
   var type = automataSelectedType();
   if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
@@ -5637,10 +5773,16 @@ function saveAsPyFoma() {
     showToast("Fix the automaton property errors before PyFoma export", "error");
     return false;
   }
+  var weightToggle = document.getElementById("pyfoma-include-weights"), includeWeights = !!(weightToggle && weightToggle.checked);
+  var weightStatus = automataWeightStatus(model, type);
+  if (!weightStatus.valid) {
+    showToast("Enter finite numeric weights for " + weightStatus.invalid.join(", ") + ".", "error");
+    return false;
+  }
+  if (!includeWeights && rejectUnweightedMachineExport(model, type, "Unweighted PyFoma")) return false;
   var source;
   try {
-    var weightToggle = document.getElementById("pyfoma-include-weights");
-    source = new ExportAsPyFoma().toPyFoma(model, type, !!(weightToggle && weightToggle.checked), snapshotJSON());
+    source = new ExportAsPyFoma().toPyFoma(model, type, includeWeights, snapshotJSON());
   } catch (error) {
     showToast("Could not export PyFoma: " + error.message, "error");
     return false;
@@ -5674,6 +5816,7 @@ function saveAsPyformlang() {
     showToast("Fix the automaton property errors before Pyformlang export", "error");
     return false;
   }
+  if (rejectUnweightedMachineExport(model, type, "Pyformlang")) return false;
   var source;
   try {
     source = new ExportAsPyformlang().toPyformlang(model, type, snapshotJSON(),
@@ -5711,6 +5854,7 @@ function saveAsLean4() {
     showToast("Fix the machine property errors before Lean 4 export", "error");
     return false;
   }
+  if (rejectUnweightedMachineExport(model, type, "Lean 4")) return false;
   var source;
   try {
     source = new ExportAsLean4().toLean4(model, type, alphabet, snapshotJSON());
@@ -5747,6 +5891,7 @@ function saveAsSmt2() {
     showToast("Fix the machine property errors before SMT-LIB2 export", "error");
     return false;
   }
+  if (rejectUnweightedMachineExport(model, type, "SMT-LIB2")) return false;
   var source;
   try {
     source = new ExportAsSmt2().toSmt2(model, type, alphabet, snapshotJSON());
@@ -5783,6 +5928,7 @@ function saveAsJff() {
     showToast("Fix the machine property errors before JFLAP (.jff) export", "error");
     return false;
   }
+  if (rejectUnweightedMachineExport(model, type, "JFLAP (.jff)")) return false;
   var source;
   try {
     source = new ExportAsJff().toJff(model, type, alphabet, snapshotJSON());
@@ -5892,6 +6038,7 @@ function saveAsDOT(style) {
     showToast("Add at least one state before exporting DOT", "error");
     return false;
   }
+  if (rejectUnweightedMachineExport(model, type, "DOT")) return false;
   var alphabet = automataAlphabet(model);
   var captionLines = typeof diagramCaptionLines === "function" ? diagramCaptionLines() : [];
   var source;
@@ -6813,14 +6960,15 @@ function describeObject(o) {
 
 function buildNamesRow(obj) {
   var row = document.createElement("div");
-  row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 4px;border-radius:6px;";
+  row.style.cssText =
+    "display:grid;grid-template-columns:108px minmax(160px,1fr) 72px 70px 72px 28px;align-items:center;gap:6px;padding:2px 4px;border-radius:6px;min-width:548px;box-sizing:border-box;";
   var desc = document.createElement("span");
   desc.style.cssText =
-    "flex:0 0 120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.7;";
+    "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.7;";
   var input = document.createElement("textarea");
   input.rows = 1;
   input.placeholder = links.indexOf(obj) >= 0 ? "arrow label (Enter for newline)" : "state name (Enter for newline)";
-  input.style.cssText = "flex:1;min-width:0;font-size:1rem;padding:4px 8px;resize:vertical;font-family:inherit;line-height:1.3;";
+  input.style.cssText = "width:100%;min-width:0;box-sizing:border-box;font-size:1rem;padding:4px 8px;resize:vertical;font-family:inherit;line-height:1.3;";
   function syncRows() {
     var lineCount = String(input.value || "").split(/\r?\n/).length;
     input.rows = Math.max(1, Math.min(5, lineCount));
@@ -6836,16 +6984,34 @@ function buildNamesRow(obj) {
     draw();
     commitHistoryDebounced();
   });
+  var weightInput = document.createElement("input");
+  weightInput.type = "number";
+  weightInput.step = "any";
+  weightInput.value = obj instanceof Node
+    ? (obj.finalWeight == null ? "0" : String(obj.finalWeight))
+    : (obj.weight == null ? "0" : String(obj.weight));
+  weightInput.placeholder = obj instanceof Node ? "final wt" : "weight";
+  weightInput.title = obj instanceof Node
+    ? "Final-state weight for weighted PyFoma export. Canvas labels show weights only when Weighted PyFoma export is enabled."
+    : "Transition weight for weighted PyFoma export. Canvas labels show weights only when Weighted PyFoma export is enabled.";
+  weightInput.setAttribute("aria-label", obj instanceof Node ? "Final-state weight" : "Transition weight");
+  weightInput.style.cssText = "width:72px;min-width:64px;box-sizing:border-box;font-size:0.9rem;padding:4px;";
+  weightInput.addEventListener("input", function () {
+    if (obj instanceof Node) obj.finalWeight = weightInput.value;
+    else obj.weight = weightInput.value;
+    draw();
+    commitHistoryDebounced();
+  });
   var modeButton = document.createElement("button");
   modeButton.type = "button";
-  modeButton.style.cssText = "font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
+  modeButton.style.cssText = "width:100%;font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
   modeButton.addEventListener("click", function () {
     var modes = ["latex", "typst", "lean4"];
     setObjectLabelMode(obj, modes[(modes.indexOf(labelModeOf(obj)) + 1) % modes.length]);
   });
   var lineBreakButton = document.createElement("button");
   lineBreakButton.type = "button";
-  lineBreakButton.style.cssText = "font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
+  lineBreakButton.style.cssText = "width:100%;font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
   lineBreakButton.addEventListener("click", function () {
     toggleObjectLineBreakInterpretation(obj);
   });
@@ -6853,39 +7019,41 @@ function buildNamesRow(obj) {
   del.type = "button";
   del.textContent = "\u2715";
   del.title = "Delete";
+  del.style.cssText = "padding:4px;";
   del.addEventListener("click", function () {
     selectedObject = obj;
     deleteSelected();
   });
   row.appendChild(desc);
   row.appendChild(input);
-  row.appendChild(modeButton);
+  row.appendChild(weightInput);
   row.appendChild(lineBreakButton);
+  row.appendChild(modeButton);
   row.appendChild(del);
-  return { obj: obj, row: row, desc: desc, input: input, modeButton: modeButton, lineBreakButton: lineBreakButton };
+  return { obj: obj, row: row, desc: desc, input: input, weightInput: weightInput, modeButton: modeButton, lineBreakButton: lineBreakButton };
 }
 
 // Called from draw(). Rebuilds the rows only when the set of objects changes,
 // otherwise just syncs text, so typing in a box is never interrupted.
 function refreshNamesPanel() {
-  var list = document.getElementById("names-list");
-  if (!list) return;
+  var rows = document.getElementById("names-rows");
+  if (!rows) return;
   var objs = nodes.concat(links);
   var same = objs.length === __namesRows.length;
   for (var i = 0; same && i < objs.length; i++) {
     if (__namesRows[i].obj !== objs[i]) same = false;
   }
   if (!same) {
-    list.innerHTML = "";
+    rows.innerHTML = "";
     __namesRows = objs.map(buildNamesRow);
     if (__namesRows.length === 0) {
       var empty = document.createElement("div");
       empty.style.opacity = "0.6";
       empty.textContent = "No states yet. Double-click the canvas to add one.";
-      list.appendChild(empty);
+      rows.appendChild(empty);
     }
     __namesRows.forEach(function (r) {
-      list.appendChild(r.row);
+      rows.appendChild(r.row);
     });
   }
   for (var j = 0; j < __namesRows.length; j++) {
@@ -6897,6 +7065,19 @@ function refreshNamesPanel() {
     }
     var lineCount = String(r.input.value || "").split(/\r?\n/).length;
     if (r.input.rows !== Math.max(1, Math.min(5, lineCount))) r.input.rows = Math.max(1, Math.min(5, lineCount));
+    var nodeIsFinal = r.obj instanceof Node && typeof automataNodeIsFinal === "function" &&
+      automataNodeIsFinal(r.obj, automataSelectedType());
+    r.weightInput.style.visibility = r.obj instanceof StartLink ? "hidden" : "visible";
+    r.weightInput.disabled = r.obj instanceof StartLink || (r.obj instanceof Node && !nodeIsFinal);
+    if (r.obj instanceof Node) {
+      r.weightInput.title = nodeIsFinal
+        ? "Final-state weight for weighted PyFoma export."
+        : "Final-state weight is inactive because the state is not final in the selected machine type.";
+    }
+    var weightValue = r.obj instanceof Node ? r.obj.finalWeight : r.obj.weight;
+    if (document.activeElement !== r.weightInput && r.weightInput.value !== String(weightValue == null ? "0" : weightValue)) {
+      r.weightInput.value = weightValue == null ? "0" : String(weightValue);
+    }
     var isSel = r.obj === selectedObject || (typeof selectedNodes !== "undefined" && selectedNodes.indexOf(r.obj) >= 0);
     r.row.style.background = isSel ? "rgba(99,102,241,0.18)" : "transparent";
     var mode = labelModeOf(r.obj);
@@ -6936,10 +7117,22 @@ function wireNamesUI() {
   });
   var list = document.createElement("div");
   list.id = "names-list";
-  list.style.cssText = "max-height:220px;overflow:auto;";
+  list.style.cssText = "max-height:270px;overflow:auto;";
+  var columns = document.createElement("div");
+  columns.style.cssText =
+    "display:grid;grid-template-columns:108px minmax(160px,1fr) 72px 70px 72px 28px;gap:6px;padding:4px 4px;color:var(--text-muted);font-size:0.78rem;font-weight:600;min-width:548px;box-sizing:border-box;";
+  ["Object", "Name / label", "Weight", "New line", "Format", ""].forEach(function (name) {
+    var column = document.createElement("span");
+    column.textContent = name;
+    columns.appendChild(column);
+  });
+  var rows = document.createElement("div");
+  rows.id = "names-rows";
   heading.appendChild(title);
   heading.appendChild(allModes);
   panel.appendChild(heading);
+  list.appendChild(columns);
+  list.appendChild(rows);
   panel.appendChild(list);
 
   // directly below the diagram
@@ -7859,6 +8052,7 @@ function serializeState() {
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
     labelModeDefault: typeof labelModeDefault === "string" ? labelModeDefault : "latex",
+    pyfomaWeighted: !!(typeof document !== "undefined" && document.getElementById("pyfoma-include-weights") && document.getElementById("pyfoma-include-weights").checked),
     sourceRegex: typeof sourceRegex === "string" ? sourceRegex : "",
     sourceRegexSyntax: typeof sourceRegexSyntax === "string" ? sourceRegexSyntax : "",
     caption: {
@@ -7887,6 +8081,7 @@ function serializeState() {
       isAcceptState: node.isAcceptState,
       labelMode: node.labelMode || "latex",
       interpretLineBreaks: node.interpretLineBreaks !== false,
+      finalWeight: node.finalWeight == null ? "0" : String(node.finalWeight),
     });
   }
   for (var i = 0; i < links.length; i++) {
@@ -7902,6 +8097,7 @@ function serializeState() {
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         anchorAngle: link.anchorAngle,
+        weight: link.weight == null ? "0" : String(link.weight),
       };
     } else if (link instanceof StartLink) {
       backupLink = {
@@ -7914,6 +8110,7 @@ function serializeState() {
         labelDy: link.labelDy,
         deltaX: link.deltaX,
         deltaY: link.deltaY,
+        weight: link.weight == null ? "0" : String(link.weight),
       };
     } else if (link instanceof Link) {
       backupLink = {
@@ -7929,6 +8126,7 @@ function serializeState() {
         parallelPart: link.parallelPart,
         perpendicularPart: link.perpendicularPart,
         curvePoints: link.curvePoints,
+        weight: link.weight == null ? "0" : String(link.weight),
       };
     }
     if (backupLink) data.links.push(backupLink);
@@ -7945,6 +8143,8 @@ function deserializeState(data) {
   labelModeDefault = normalizeLabelMode(data && data.labelModeDefault);
   sourceRegex = data && typeof data.sourceRegex === "string" ? data.sourceRegex : null;
   sourceRegexSyntax = data && typeof data.sourceRegexSyntax === "string" ? data.sourceRegexSyntax : null;
+  var pyfomaWeightSetting = typeof document !== "undefined" ? document.getElementById("pyfoma-include-weights") : null;
+  if (pyfomaWeightSetting) pyfomaWeightSetting.checked = !!(data && data.pyfomaWeighted);
   if (!data || !data.nodes) return;
   applyStyle(data.style, false);
   setPageSize(data.pageSize || "letter", false);
@@ -7984,6 +8184,7 @@ function deserializeState(data) {
     node.text = bn.text || "";
     node.labelMode = normalizeLabelMode(bn.labelMode || labelModeDefault);
     node.interpretLineBreaks = bn.interpretLineBreaks !== false;
+    node.finalWeight = bn.finalWeight == null ? "0" : String(bn.finalWeight);
     nodes.push(node);
   }
   for (var i = 0; i < data.links.length; i++) {
@@ -7992,6 +8193,7 @@ function deserializeState(data) {
     if (bl.type === "SelfLink") {
       link = new SelfLink(nodes[bl.node]);
       link.anchorAngle = bl.anchorAngle;
+      link.weight = bl.weight == null ? "0" : String(bl.weight);
       link.text = bl.text;
       link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
       link.interpretLineBreaks = bl.interpretLineBreaks !== false;
@@ -8001,6 +8203,7 @@ function deserializeState(data) {
       link = new StartLink(nodes[bl.node]);
       link.deltaX = bl.deltaX;
       link.deltaY = bl.deltaY;
+      link.weight = bl.weight == null ? "0" : String(bl.weight);
       link.text = bl.text;
       link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
       link.interpretLineBreaks = bl.interpretLineBreaks !== false;
@@ -8019,6 +8222,7 @@ function deserializeState(data) {
       // Older/imported/generated links may omit this optional angle offset.
       // Keep the constructor's zero default so label placement never receives NaN.
       link.lineAngleAdjust = Number(bl.lineAngleAdjust) || 0;
+      link.weight = bl.weight == null ? "0" : String(bl.weight);
     }
     if (link) links.push(link);
   }
@@ -9223,6 +9427,7 @@ Link.prototype.getEndPointsAndCircle = function () {
 };
 
 Link.prototype.draw = function (c) {
+  var label = typeof automataDisplayTransitionLabel === "function" ? automataDisplayTransitionLabel(this) : this.text;
   var stuff = this.getEndPointsAndCircle();
   // draw arc
   c.beginPath();
@@ -9273,7 +9478,7 @@ Link.prototype.draw = function (c) {
     var textX = (middle.startX + 3 * middle.control1X + 3 * middle.control2X + middle.endX) / 8;
     var textY = (middle.startY + 3 * middle.control1Y + 3 * middle.control2Y + middle.endY) / 8;
     var textAngle = Math.atan2(stuff.endY - stuff.startY, stuff.endX - stuff.startX);
-    drawText(c, this.text, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode, this.interpretLineBreaks);
+    drawText(c, label, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode, this.interpretLineBreaks);
   } else if (stuff.hasCircle) {
     var startAngle = stuff.startAngle;
     var endAngle = stuff.endAngle;
@@ -9285,7 +9490,7 @@ Link.prototype.draw = function (c) {
     var textY = stuff.circleY + stuff.circleRadius * Math.sin(textAngle);
     drawText(
       c,
-      this.text,
+      label,
       textX + this.labelDx,
       textY + this.labelDy,
       textAngle,
@@ -9302,7 +9507,7 @@ Link.prototype.draw = function (c) {
     );
     drawText(
       c,
-      this.text,
+      label,
       textX + this.labelDx,
       textY + this.labelDy,
       textAngle + this.lineAngleAdjust,
@@ -9416,7 +9621,8 @@ Node.prototype.draw = function (c) {
   c.stroke();
 
   // draw the text
-  drawText(c, this.text, this.x, this.y, null, selectedObject == this, this.labelMode, this.interpretLineBreaks);
+  var label = typeof automataDisplayStateLabel === "function" ? automataDisplayStateLabel(this) : this.text;
+  drawText(c, label, this.x, this.y, null, selectedObject == this, this.labelMode, this.interpretLineBreaks);
 
   // draw a double circle for an accept state
   if (this.isAcceptState) {
@@ -9499,6 +9705,7 @@ SelfLink.prototype.getEndPointsAndCircle = function () {
 
 SelfLink.prototype.draw = function (c) {
   var stuff = this.getEndPointsAndCircle();
+  var label = typeof automataDisplayTransitionLabel === "function" ? automataDisplayTransitionLabel(this) : this.text;
   // draw arc
   c.beginPath();
   c.arc(
@@ -9515,7 +9722,7 @@ SelfLink.prototype.draw = function (c) {
   var textY = stuff.circleY + stuff.circleRadius * Math.sin(this.anchorAngle);
   drawText(
     c,
-    this.text,
+    label,
     textX + this.labelDx,
     textY + this.labelDy,
     this.anchorAngle,

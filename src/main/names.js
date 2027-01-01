@@ -65,14 +65,15 @@ function describeObject(o) {
 
 function buildNamesRow(obj) {
   var row = document.createElement("div");
-  row.style.cssText = "display:flex;align-items:center;gap:6px;padding:2px 4px;border-radius:6px;";
+  row.style.cssText =
+    "display:grid;grid-template-columns:108px minmax(160px,1fr) 72px 70px 72px 28px;align-items:center;gap:6px;padding:2px 4px;border-radius:6px;min-width:548px;box-sizing:border-box;";
   var desc = document.createElement("span");
   desc.style.cssText =
-    "flex:0 0 120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.7;";
+    "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0.7;";
   var input = document.createElement("textarea");
   input.rows = 1;
   input.placeholder = links.indexOf(obj) >= 0 ? "arrow label (Enter for newline)" : "state name (Enter for newline)";
-  input.style.cssText = "flex:1;min-width:0;font-size:1rem;padding:4px 8px;resize:vertical;font-family:inherit;line-height:1.3;";
+  input.style.cssText = "width:100%;min-width:0;box-sizing:border-box;font-size:1rem;padding:4px 8px;resize:vertical;font-family:inherit;line-height:1.3;";
   function syncRows() {
     var lineCount = String(input.value || "").split(/\r?\n/).length;
     input.rows = Math.max(1, Math.min(5, lineCount));
@@ -88,16 +89,34 @@ function buildNamesRow(obj) {
     draw();
     commitHistoryDebounced();
   });
+  var weightInput = document.createElement("input");
+  weightInput.type = "number";
+  weightInput.step = "any";
+  weightInput.value = obj instanceof Node
+    ? (obj.finalWeight == null ? "0" : String(obj.finalWeight))
+    : (obj.weight == null ? "0" : String(obj.weight));
+  weightInput.placeholder = obj instanceof Node ? "final wt" : "weight";
+  weightInput.title = obj instanceof Node
+    ? "Final-state weight for weighted PyFoma export. Canvas labels show weights only when Weighted PyFoma export is enabled."
+    : "Transition weight for weighted PyFoma export. Canvas labels show weights only when Weighted PyFoma export is enabled.";
+  weightInput.setAttribute("aria-label", obj instanceof Node ? "Final-state weight" : "Transition weight");
+  weightInput.style.cssText = "width:72px;min-width:64px;box-sizing:border-box;font-size:0.9rem;padding:4px;";
+  weightInput.addEventListener("input", function () {
+    if (obj instanceof Node) obj.finalWeight = weightInput.value;
+    else obj.weight = weightInput.value;
+    draw();
+    commitHistoryDebounced();
+  });
   var modeButton = document.createElement("button");
   modeButton.type = "button";
-  modeButton.style.cssText = "font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
+  modeButton.style.cssText = "width:100%;font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
   modeButton.addEventListener("click", function () {
     var modes = ["latex", "typst", "lean4"];
     setObjectLabelMode(obj, modes[(modes.indexOf(labelModeOf(obj)) + 1) % modes.length]);
   });
   var lineBreakButton = document.createElement("button");
   lineBreakButton.type = "button";
-  lineBreakButton.style.cssText = "font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
+  lineBreakButton.style.cssText = "width:100%;font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
   lineBreakButton.addEventListener("click", function () {
     toggleObjectLineBreakInterpretation(obj);
   });
@@ -105,39 +124,41 @@ function buildNamesRow(obj) {
   del.type = "button";
   del.textContent = "\u2715";
   del.title = "Delete";
+  del.style.cssText = "padding:4px;";
   del.addEventListener("click", function () {
     selectedObject = obj;
     deleteSelected();
   });
   row.appendChild(desc);
   row.appendChild(input);
-  row.appendChild(modeButton);
+  row.appendChild(weightInput);
   row.appendChild(lineBreakButton);
+  row.appendChild(modeButton);
   row.appendChild(del);
-  return { obj: obj, row: row, desc: desc, input: input, modeButton: modeButton, lineBreakButton: lineBreakButton };
+  return { obj: obj, row: row, desc: desc, input: input, weightInput: weightInput, modeButton: modeButton, lineBreakButton: lineBreakButton };
 }
 
 // Called from draw(). Rebuilds the rows only when the set of objects changes,
 // otherwise just syncs text, so typing in a box is never interrupted.
 function refreshNamesPanel() {
-  var list = document.getElementById("names-list");
-  if (!list) return;
+  var rows = document.getElementById("names-rows");
+  if (!rows) return;
   var objs = nodes.concat(links);
   var same = objs.length === __namesRows.length;
   for (var i = 0; same && i < objs.length; i++) {
     if (__namesRows[i].obj !== objs[i]) same = false;
   }
   if (!same) {
-    list.innerHTML = "";
+    rows.innerHTML = "";
     __namesRows = objs.map(buildNamesRow);
     if (__namesRows.length === 0) {
       var empty = document.createElement("div");
       empty.style.opacity = "0.6";
       empty.textContent = "No states yet. Double-click the canvas to add one.";
-      list.appendChild(empty);
+      rows.appendChild(empty);
     }
     __namesRows.forEach(function (r) {
-      list.appendChild(r.row);
+      rows.appendChild(r.row);
     });
   }
   for (var j = 0; j < __namesRows.length; j++) {
@@ -149,6 +170,19 @@ function refreshNamesPanel() {
     }
     var lineCount = String(r.input.value || "").split(/\r?\n/).length;
     if (r.input.rows !== Math.max(1, Math.min(5, lineCount))) r.input.rows = Math.max(1, Math.min(5, lineCount));
+    var nodeIsFinal = r.obj instanceof Node && typeof automataNodeIsFinal === "function" &&
+      automataNodeIsFinal(r.obj, automataSelectedType());
+    r.weightInput.style.visibility = r.obj instanceof StartLink ? "hidden" : "visible";
+    r.weightInput.disabled = r.obj instanceof StartLink || (r.obj instanceof Node && !nodeIsFinal);
+    if (r.obj instanceof Node) {
+      r.weightInput.title = nodeIsFinal
+        ? "Final-state weight for weighted PyFoma export."
+        : "Final-state weight is inactive because the state is not final in the selected machine type.";
+    }
+    var weightValue = r.obj instanceof Node ? r.obj.finalWeight : r.obj.weight;
+    if (document.activeElement !== r.weightInput && r.weightInput.value !== String(weightValue == null ? "0" : weightValue)) {
+      r.weightInput.value = weightValue == null ? "0" : String(weightValue);
+    }
     var isSel = r.obj === selectedObject || (typeof selectedNodes !== "undefined" && selectedNodes.indexOf(r.obj) >= 0);
     r.row.style.background = isSel ? "rgba(99,102,241,0.18)" : "transparent";
     var mode = labelModeOf(r.obj);
@@ -188,10 +222,22 @@ function wireNamesUI() {
   });
   var list = document.createElement("div");
   list.id = "names-list";
-  list.style.cssText = "max-height:220px;overflow:auto;";
+  list.style.cssText = "max-height:270px;overflow:auto;";
+  var columns = document.createElement("div");
+  columns.style.cssText =
+    "display:grid;grid-template-columns:108px minmax(160px,1fr) 72px 70px 72px 28px;gap:6px;padding:4px 4px;color:var(--text-muted);font-size:0.78rem;font-weight:600;min-width:548px;box-sizing:border-box;";
+  ["Object", "Name / label", "Weight", "New line", "Format", ""].forEach(function (name) {
+    var column = document.createElement("span");
+    column.textContent = name;
+    columns.appendChild(column);
+  });
+  var rows = document.createElement("div");
+  rows.id = "names-rows";
   heading.appendChild(title);
   heading.appendChild(allModes);
   panel.appendChild(heading);
+  list.appendChild(columns);
+  list.appendChild(rows);
   panel.appendChild(list);
 
   // directly below the diagram
