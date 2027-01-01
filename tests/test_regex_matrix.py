@@ -82,6 +82,46 @@ class RegexMatrix(unittest.TestCase):
                     self.assertEqual(len(minimized["edges"]), len(minimized["nodes"]) * len(dfa["alphabet"]))
                     self.assertEqual(minimized["alphabet"], dfa["alphabet"])
 
+    def test_epsilon_elimination_preserves_generated_languages(self):
+        machines = (
+            HARNESS["compile_project_case"](case, syntax, "nfa")
+            for case in HARNESS["project_cases"]()
+            for syntax in HARNESS["PROJECT_SYNTAXES"]
+        )
+        for machine in machines:
+            with self.subTest(syntax=machine["syntax"], nodes=len(machine["nodes"])):
+                converted = HARNESS["epsilon_free_nfa"](machine)
+                self.assertIsNone(HARNESS["distinguishing_word"](machine, converted))
+                self.assertEqual(converted["starts"], machine["starts"])
+                self.assertEqual(converted["alphabet"], machine["alphabet"])
+                self.assertTrue(all(edge["symbol"] != "ε" for edge in converted["edges"]))
+
+    def test_epsilon_elimination_handles_cycles_empty_word_and_atomic_symbols(self):
+        original = {
+            "nodes": list(range(6)), "starts": [0], "accepts": [2, 4], "alphabet": ["ab"],
+            "edges": [
+                {"from": 0, "to": 1, "symbol": "ε"},
+                {"from": 1, "to": 0, "symbol": "ε"},
+                {"from": 1, "to": 2, "symbol": "ε"},
+                {"from": 2, "to": 3, "symbol": "ab"},
+                {"from": 3, "to": 4, "symbol": "ε"},
+            ],
+        }
+        converted = HARNESS["epsilon_free_nfa"](original)
+        self.assertIsNone(HARNESS["distinguishing_word"](original, converted))
+        self.assertEqual(converted["nodes"], original["nodes"])
+        self.assertEqual(converted["starts"], [0])
+        self.assertIn(0, converted["accepts"])
+        self.assertIn({"from": 0, "to": 3, "symbol": "ab"}, converted["edges"])
+        self.assertTrue(all(edge["symbol"] != "ε" for edge in converted["edges"]))
+
+    def test_epsilon_elimination_can_exceed_the_output_transition_limit(self):
+        original = regex_to_automaton({"regex": "[a-z][a-z]", "syntax": "python", "mode": "nfa"})
+        converted = HARNESS["epsilon_free_nfa"](original)
+        self.assertLessEqual(len(original["edges"]), 2048)
+        self.assertGreater(len(converted["edges"]), 2048)
+        self.assertIsNone(HARNESS["distinguishing_word"](original, converted))
+
     def test_size_comparison_detects_counterexamples_and_keeps_empty_dfa_complete(self):
         empty = {
             "nodes": [0], "starts": [0], "accepts": [], "alphabet": ["a"],
@@ -97,6 +137,58 @@ class RegexMatrix(unittest.TestCase):
         one_a = {**empty, "nodes": [0, 1], "accepts": [1],
                  "edges": [{"from": 0, "to": 1, "symbol": "a"}]}
         self.assertEqual(HARNESS["distinguishing_word"](empty, one_a), ("a",))
+
+    def test_minimized_dfas_are_complete_and_have_no_equivalent_states(self):
+        for case in HARNESS["project_cases"]():
+            for syntax in HARNESS["PROJECT_SYNTAXES"]:
+                with self.subTest(case=case.name, syntax=syntax):
+                    dfa = HARNESS["compile_project_case"](case, syntax, "dfa")
+                    minimized = HARNESS["minimized_complete_dfa"](dfa)
+                    self.assertIsNone(HARNESS["distinguishing_word"](dfa, minimized))
+                    self.assertEqual(minimized["alphabet"], dfa["alphabet"])
+                    pairs = [(edge["from"], edge["symbol"]) for edge in minimized["edges"]]
+                    self.assertCountEqual(
+                        pairs, [(state, symbol) for state in minimized["nodes"]
+                                for symbol in minimized["alphabet"]]
+                    )
+                    reachable = set(minimized["starts"])
+                    while True:
+                        expanded = reachable | {edge["to"] for edge in minimized["edges"]
+                                                if edge["from"] in reachable}
+                        if expanded == reachable:
+                            break
+                        reachable = expanded
+                    self.assertEqual(reachable, set(minimized["nodes"]))
+                    for i, state in enumerate(minimized["nodes"]):
+                        for other in minimized["nodes"][i + 1:]:
+                            left = {**minimized, "starts": [state]}
+                            right = {**minimized, "starts": [other]}
+                            self.assertIsNotNone(HARNESS["distinguishing_word"](left, right))
+
+    def test_minimization_preserves_atomic_tokens_and_empty_alphabet(self):
+        for symbol in ("ab", "epsilon", "$"):
+            machine = {
+                "nodes": [0, 1, 2], "starts": [0], "accepts": [1], "alphabet": [symbol],
+                "edges": [
+                    {"from": 0, "to": 1, "symbol": symbol},
+                    {"from": 1, "to": 2, "symbol": symbol},
+                    {"from": 2, "to": 2, "symbol": symbol},
+                ],
+            }
+            with self.subTest(symbol=symbol):
+                minimized = HARNESS["minimized_complete_dfa"](machine)
+                self.assertEqual(minimized["alphabet"], [symbol])
+                self.assertIsNone(HARNESS["distinguishing_word"](machine, minimized))
+        for accepting in (False, True):
+            machine = {
+                "nodes": [0], "starts": [0], "accepts": [0] if accepting else [],
+                "alphabet": [], "edges": [],
+            }
+            with self.subTest(empty_alphabet_accepting=accepting):
+                minimized = HARNESS["minimized_complete_dfa"](machine)
+                self.assertEqual(minimized["alphabet"], [])
+                self.assertEqual(minimized["edges"], [])
+                self.assertIsNone(HARNESS["distinguishing_word"](machine, minimized))
 
     def test_minimization_can_reduce_an_over_limit_intermediate(self):
         pattern = "[a-z][a-z][a-z]"

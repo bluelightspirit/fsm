@@ -184,9 +184,55 @@ def distinguishing_word(left: dict, right: dict):
     return None
 
 
+def epsilon_free_nfa(machine: dict):
+    """Test-only native epsilon elimination, retaining the editor's state IDs."""
+    from pyformlang.finite_automaton import Epsilon, EpsilonNFA, State, Symbol
+
+    states = [node["id"] if isinstance(node, dict) else node for node in machine["nodes"]]
+    original = EpsilonNFA()
+    for state in machine["starts"]:
+        original.add_start_state(State(state))
+    for state in machine["accepts"]:
+        original.add_final_state(State(state))
+    for edge in machine["edges"]:
+        symbol = Epsilon() if edge["symbol"] == "ε" else Symbol(edge["symbol"])
+        original.add_transition(State(edge["from"]), symbol, State(edge["to"]))
+    converted = original.remove_epsilon_transitions()
+    edges = [
+        {"from": state, "to": target.value, "symbol": symbol}
+        for state in states
+        for symbol in machine["alphabet"]
+        for target in sorted(converted(State(state), Symbol(symbol)), key=lambda item: item.value)
+    ]
+    return {
+        "nodes": states,
+        "starts": machine["starts"][:],
+        "accepts": [state for state in states if converted.is_final_state(State(state))],
+        "alphabet": machine["alphabet"][:],
+        "edges": edges,
+    }
+
+
+def epsilon_free_report():
+    from automata_integration import regex_to_automaton
+
+    failures = 0
+    print("case\tsyntax\tepsilon-NFA states/edges\tepsilon-free NFA states/edges\tequivalence")
+    for name, python_pattern, pyfoma_pattern in SIZE_CASES:
+        for syntax, pattern in (("python", python_pattern), ("pyfoma", pyfoma_pattern)):
+            original = regex_to_automaton({"regex": pattern, "syntax": syntax, "mode": "nfa"})
+            converted = epsilon_free_nfa(original)
+            witness = distinguishing_word(original, converted)
+            failures += witness is not None
+            result = f"FAIL {witness!r}" if witness is not None else "PASS"
+            print(f"{name}\t{syntax}\t{len(original['nodes'])}/{len(original['edges'])}"
+                  f"\t{len(converted['nodes'])}/{len(converted['edges'])}\t{result}")
+    return failures
+
+
 def minimized_complete_dfa(machine: dict):
     """Prototype: minimize a generated DFA, keeping its alphabet and completeness."""
-    from pyformlang.finite_automaton import DeterministicFiniteAutomaton
+    from pyformlang.finite_automaton import DeterministicFiniteAutomaton, Symbol
     from automata_integration import _complete_dfa, _pyformlang_to_dict
 
     dfa = DeterministicFiniteAutomaton()
@@ -195,7 +241,7 @@ def minimized_complete_dfa(machine: dict):
     for state in machine["accepts"]:
         dfa.add_final_state(state)
     for edge in machine["edges"]:
-        dfa.add_transition(edge["from"], edge["symbol"], edge["to"])
+        dfa.add_transition(edge["from"], Symbol(edge["symbol"]), edge["to"])
     result = _pyformlang_to_dict(dfa.minimize())
     result["alphabet"] = machine["alphabet"][:]
     if not result["accepts"]:
@@ -623,4 +669,6 @@ if __name__ == "__main__":
         raise SystemExit(bool(project_matrix()))
     if sys.argv[1:] == ["--size-report"]:
         raise SystemExit(bool(size_report()))
+    if sys.argv[1:] == ["--epsilon-free-report"]:
+        raise SystemExit(bool(epsilon_free_report()))
     main()

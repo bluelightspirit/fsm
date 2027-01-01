@@ -6,12 +6,15 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest.mock import patch
 
 from tests.helpers import ROOT, accepts
+import server
 
 
 def free_port():
@@ -91,14 +94,136 @@ class ServerSmoke(unittest.TestCase):
         self.assertTrue(accepts(body["automaton"], "babb"))
         self.assertFalse(accepts(body["automaton"], "abba"))
 
+    def test_regex_endpoint_pyfoma(self):
+        status, body = post(
+            self.port, "/api/automata/regex",
+            {"regex": "(a|b)*abb", "mode": "dfa", "syntax": "pyfoma"},
+        )
+        self.assertEqual(status, 200, body)
+        self.assertTrue(accepts(body["automaton"], "babb"))
+        self.assertFalse(accepts(body["automaton"], "abba"))
+
+    def test_regex_endpoint_handles_a_larger_ordinary_example(self):
+        status, body = post(
+            self.port, "/api/automata/regex",
+            {"regex": r"\d{5}(-\d{4})?", "mode": "dfa", "syntax": "python"},
+        )
+        self.assertEqual(status, 200, body)
+        self.assertTrue(accepts(body["automaton"], "22192-1234"))
+
     def test_bad_regex_is_a_400_with_a_message(self):
         status, body = post(self.port, "/api/automata/regex", {"regex": "a|", "mode": "nfa", "syntax": "theory"})
         self.assertEqual(status, 400)
         self.assertIn("error", body)
 
+    def test_subset_limit_returns_an_error_and_server_remains_usable(self):
+        pattern = "(a+b)*a" + "(a+b)" * 9
+        status, body = post(self.port, "/api/automata/regex", {"regex": pattern, "mode": "dfa", "syntax": "theory"})
+        self.assertEqual(status, 400)
+        self.assertIn("produced 513 states; the limit is 512", body["error"])
+        status, body = post(self.port, "/api/automata/regex", {"regex": "a", "mode": "dfa", "syntax": "theory"})
+        self.assertEqual(status, 200, body)
+
     def test_unknown_endpoint_is_404(self):
         status, _ = post(self.port, "/api/nope", {})
         self.assertEqual(status, 404)
+
+
+class RegexWorkerTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux address-space limit")
+    def test_linux_worker_enforces_memory_limit_and_reports_failure(self):
+        code = """
+import io, resource, sys
+sys.path.insert(0, "src/python")
+import regex_worker
+if sys.argv[1] == "lower":
+    resource.setrlimit(resource.RLIMIT_AS, (128 * 1024 * 1024, 128 * 1024 * 1024))
+def allocate(_payload):
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    assert soft == hard and soft <= regex_worker.LINUX_ADDRESS_SPACE_LIMIT
+    if sys.argv[1] == "lower":
+        assert soft <= 128 * 1024 * 1024
+    return bytearray(soft + 1)
+regex_worker.regex_to_automaton = allocate
+sys.stdin = io.StringIO("{}")
+regex_worker.main()
+"""
+        for mode in ("default", "lower"):
+            with self.subTest(inherited_limit=mode):
+                process = subprocess.run(
+                    [sys.executable, "-c", code, mode], cwd=ROOT, capture_output=True,
+                    text=True, timeout=5, check=True,
+                )
+                self.assertIn("memory", json.loads(process.stdout)["error"])
+
+    def test_timeout_stops_worker_and_releases_capacity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = os.path.join(directory, "slow_worker.py")
+            started = os.path.join(directory, "started")
+            finished = os.path.join(directory, "finished")
+            with open(worker, "w", encoding="utf-8") as file:
+                file.write(
+                    "import pathlib, time\n"
+                    f"pathlib.Path({started!r}).touch()\n"
+                    "time.sleep(1.2)\n"
+                    f"pathlib.Path({finished!r}).touch()\n"
+                )
+            slots = threading.BoundedSemaphore(1)
+            with patch.object(server, "REGEX_WORKER", worker), \
+                 patch.object(server, "REGEX_TIMEOUT_SECONDS", 0.5), \
+                 patch.object(server, "REGEX_WORKER_SLOTS", slots):
+                with self.assertRaises(server.RegexWorkerTimeout):
+                    server.run_regex_worker({"regex": "a"})
+                self.assertTrue(os.path.exists(started))
+                self.assertTrue(slots.acquire(blocking=False))
+                slots.release()
+                time.sleep(1)
+                self.assertFalse(os.path.exists(finished))
+
+    def test_busy_rejects_without_starting_another_worker(self):
+        slots = threading.BoundedSemaphore(1)
+        slots.acquire()
+        try:
+            with patch.object(server, "REGEX_WORKER_SLOTS", slots), \
+                 patch.object(server.subprocess, "run") as run:
+                with self.assertRaises(server.RegexWorkerBusy):
+                    server.run_regex_worker({"regex": "a"})
+                run.assert_not_called()
+        finally:
+            slots.release()
+
+    def test_worker_failures_are_explicit_and_release_capacity(self):
+        slots = threading.BoundedSemaphore(1)
+        for result, message in (
+            (subprocess.CompletedProcess([], 2, "", "test error"), "test error"),
+            (subprocess.CompletedProcess([], 0, "not json", ""), "invalid JSON"),
+            (subprocess.CompletedProcess([], 0, "{}", ""), "no automaton"),
+        ):
+            with self.subTest(message=message), \
+                 patch.object(server, "REGEX_WORKER_SLOTS", slots), \
+                 patch.object(server.subprocess, "run", return_value=result):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    server.run_regex_worker({"regex": "a"})
+                self.assertTrue(slots.acquire(blocking=False))
+                slots.release()
+
+    def test_busy_and_timeout_have_distinct_http_errors(self):
+        httpd = server.http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        thread = threading.Thread(target=httpd.serve_forever)
+        thread.start()
+        try:
+            for error, status in (
+                (server.RegexWorkerBusy("busy"), 503),
+                (server.RegexWorkerTimeout("timeout"), 504),
+            ):
+                with self.subTest(status=status), patch.object(server, "run_regex_worker", side_effect=error):
+                    actual, body = post(httpd.server_port, "/api/automata/regex", {"regex": "a"})
+                    self.assertEqual(actual, status)
+                    self.assertEqual(body["error"], str(error))
+        finally:
+            httpd.shutdown()
+            thread.join()
+            httpd.server_close()
 
 
 if __name__ == "__main__":

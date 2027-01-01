@@ -1780,7 +1780,10 @@
               <code>\d</code> is a literal <code>d</code>; use <code>[0-9]</code> for digits.</li>
             <li><b>Output size:</b> Avoid <code>dog.*</code> for DFA output: dot expands to all printable characters
               and can exceed the 2,048-transition limit. For lowercase suffixes, use <code>dog[a-z]*</code>.
-              Backends can fail before the output-size checks, for example on deeply recursive expressions.</li>
+              DFA subset construction and sink completion stop when these limits would be exceeded. The local server
+              allows two regex workers at a time and stops each after 10 seconds. Linux workers have a 512 MiB
+              virtual-address-space limit; other platforms have no worker memory limit yet. Use trusted, reasonably
+              sized expressions. Lean checks have separate limits.</li>
             <li><b>Moore/Mealy and Lean:</b> Generated outputs are <code>accept</code> or <code>reject</code> based on
               the DFA state after each input. Lean checks formal-syntax NFA/DFA output and Moore/Mealy labels and
               transitions.</li>

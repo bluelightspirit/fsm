@@ -1,9 +1,10 @@
 """Input validation and response handling for the Lean bridge. No Lean needed."""
 import unittest
 from types import SimpleNamespace as NS
+from unittest.mock import patch
 
 from lean_integration import _compile_errors, _lean_source
-from lean_regex_check import build_dfa_verification_source
+from lean_regex_check import _python_dfa, build_dfa_verification_source, check_regex_construction_with_lean
 
 
 def dfa(**changes):
@@ -50,6 +51,18 @@ class Validation(unittest.TestCase):
 
     def test_dfa_verification_source_builds(self):
         self.assertIn("pythonDfaNumStates : Nat := 5", build_dfa_verification_source("(a+b)*abb"))
+
+    def test_regex_check_stops_subset_construction_at_lean_state_limit(self):
+        prefix = "(a+b)*a"
+        self.assertEqual(_python_dfa(prefix + "(a+b)" * 5)["states"], 65)
+        with patch("lean_regex_check.find_spec", return_value=object()), \
+             patch("lean_integration._start_pantograph") as start:
+            result = check_regex_construction_with_lean({
+                "regex": prefix + "(a+b)" * 7, "mode": "dfa",
+            })
+        self.assertFalse(result["ok"])
+        self.assertIn("produced 129 states; the limit is 128", result["message"])
+        start.assert_not_called()
 
 
 class Responses(unittest.TestCase):

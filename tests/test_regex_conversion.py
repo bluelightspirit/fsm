@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.helpers import EPSILON, accepts
-from automata_integration import regex_to_automaton
+from automata_integration import _complete_dfa, _determinize_nfa, regex_to_automaton
 from pyfoma import FST, State
 
 
@@ -156,6 +156,46 @@ class ErrorsAndValidation(unittest.TestCase):
         for pattern, word in ((r"\{0\}", "{0}"), ("[{]0[}]", "{0}"), ("a{1,2}", "aa")):
             with self.subTest(pattern=pattern):
                 self.assertTrue(accepts(build(pattern, "nfa", "python"), word))
+
+    def test_subset_construction_stops_at_output_state_limit(self):
+        expression = "(a+b)*a" + "(a+b)" * 9
+        with self.assertRaisesRegex(ValueError, "produced 513 states; the limit is 512"):
+            build(expression, "dfa", "theory")
+
+    def test_subset_transition_limit_keeps_the_exact_boundary(self):
+        nfa = {
+            "states": 1, "starts": [0], "accepts": [0], "alphabet": ["a", "b"],
+            "edges": [{"from": 0, "to": 0, "symbol": sym} for sym in ("a", "b")],
+        }
+        self.assertEqual(len(_determinize_nfa(nfa, max_states=1, max_transitions=2)["edges"]), 2)
+        with self.assertRaisesRegex(ValueError, "1-transition limit"):
+            _determinize_nfa(nfa, max_states=1, max_transitions=1)
+
+    def test_completion_checks_sink_state_and_transition_limits(self):
+        partial = {
+            "states": 1, "starts": [0], "accepts": [0], "alphabet": ["a", "b"],
+            "edges": [{"from": 0, "to": 0, "symbol": "a"}],
+        }
+        completed = _complete_dfa(partial, max_states=2, max_transitions=4)
+        self.assertEqual(completed["states"], 2)
+        self.assertEqual(len(completed["edges"]), 4)
+        with self.assertRaisesRegex(ValueError, "produced 2 states; the limit is 1"):
+            _complete_dfa(partial, max_states=1, max_transitions=4)
+        with self.assertRaisesRegex(ValueError, "3-transition limit"):
+            _complete_dfa(partial, max_states=2, max_transitions=3)
+        with self.assertRaisesRegex(ValueError, "3-transition limit"):
+            _complete_dfa(completed, max_states=2, max_transitions=3)
+        self.assertEqual(len(partial["edges"]), 1)
+
+    def test_backend_memory_errors_are_not_reported_as_parse_errors(self):
+        for target, syntax in (
+            ("pyformlang.regular_expression.PythonRegex", "python"),
+            ("pyformlang.regular_expression.Regex", "pyformlang"),
+            ("pyfoma.FST.re", "pyfoma"),
+        ):
+            with self.subTest(syntax=syntax), patch(target, side_effect=MemoryError):
+                with self.assertRaises(MemoryError):
+                    build("a", "nfa", syntax)
 
 
 class AgreesBetweenRegexBackends(unittest.TestCase):

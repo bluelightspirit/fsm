@@ -34,22 +34,38 @@ MAX_STATES = 512
 MAX_TRANSITIONS = 2048
 
 
-def _complete_dfa(dfa: dict[str, Any]) -> dict[str, Any]:
+def _complete_dfa(
+    dfa: dict[str, Any], *, max_states: int | None = None, max_transitions: int | None = None
+) -> dict[str, Any]:
     """Route every missing (state, symbol) pair to a shared non-accepting
     sink state. Subset construction may produce a partial transition function,
     but the editor's DFA validator
     (and the Lean invariant) require one."""
     alphabet = dfa["alphabet"]
     total = dfa["states"]
+    if max_states is not None and total > max_states:
+        raise ValueError(f"The conversion produced {total} states; the limit is {max_states}.")
+    if max_transitions is not None and len(dfa["edges"]) > max_transitions:
+        raise ValueError(f"The conversion exceeded the {max_transitions}-transition limit.")
     have = {(e["from"], e["symbol"]) for e in dfa["edges"]}
-    missing = [(state, symbol) for state in range(total) for symbol in alphabet if (state, symbol) not in have]
-    if not missing:
-        return dfa
+    edges = None
     sink = total
-    edges = list(dfa["edges"])
-    for state, symbol in missing:
-        edges.append({"from": state, "to": sink, "symbol": symbol})
+    for state in range(total):
+        for symbol in alphabet:
+            if (state, symbol) in have:
+                continue
+            if edges is None:
+                if max_states is not None and total + 1 > max_states:
+                    raise ValueError(f"The conversion produced {total + 1} states; the limit is {max_states}.")
+                edges = list(dfa["edges"])
+            if max_transitions is not None and len(edges) >= max_transitions:
+                raise ValueError(f"The conversion exceeded the {max_transitions}-transition limit.")
+            edges.append({"from": state, "to": sink, "symbol": symbol})
+    if edges is None:
+        return dfa
     for symbol in alphabet:
+        if max_transitions is not None and len(edges) >= max_transitions:
+            raise ValueError(f"The conversion exceeded the {max_transitions}-transition limit.")
         edges.append({"from": sink, "to": sink, "symbol": symbol})
     return {
         "states": total + 1,
@@ -152,6 +168,8 @@ def _build_python_nfa(expression: str) -> dict[str, Any]:
         raise ValueError("Pyformlang-style regex conversion requires Pyformlang 1.0.11. Run `python -m pip install --upgrade -r requirements.txt` and restart the server.") from exc
     try:
         return _pyformlang_to_dict(PythonRegex(expression).to_epsilon_nfa())
+    except MemoryError:
+        raise
     except ValueError:
         raise
     except Exception as exc:
@@ -166,6 +184,8 @@ def _build_pyformlang_regex_nfa(expression: str) -> dict[str, Any]:
         raise ValueError("Pyformlang Regex conversion requires Pyformlang 1.0.11. Run `python -m pip install --upgrade -r requirements.txt` and restart the server.") from exc
     try:
         return _pyformlang_to_dict(Regex(expression).to_epsilon_nfa())
+    except MemoryError:
+        raise
     except ValueError:
         raise
     except Exception as exc:
@@ -180,6 +200,8 @@ def _build_pyfoma_nfa(expression: str) -> dict[str, Any]:
         raise ValueError("PyFoma-style regex syntax requires PyFoma 1.1.1. Install it with `python -m pip install -r requirements.txt` and restart the server.") from exc
     try:
         fst = FST.re(expression)
+    except MemoryError:
+        raise
     except Exception as exc:
         stripped = expression.strip()
         if len(stripped) >= 2 and stripped.startswith("/") and stripped.endswith("/"):
@@ -237,7 +259,9 @@ def _build_pyfoma_nfa(expression: str) -> dict[str, Any]:
     }
 
 
-def _determinize_nfa(nfa: dict[str, Any]) -> dict[str, Any]:
+def _determinize_nfa(
+    nfa: dict[str, Any], *, max_states: int | None = None, max_transitions: int | None = None
+) -> dict[str, Any]:
     """Subset construction with epsilon-closure, made CANONICALLY
     deterministic: every step that produces an order (worklist processing,
     epsilon-closure expansion) is explicitly sorted, rather than relying on
@@ -269,6 +293,8 @@ def _determinize_nfa(nfa: dict[str, Any]) -> dict[str, Any]:
     alphabet = sorted(nfa["alphabet"], key=str)
     accepts_set = set(nfa["accepts"])
     start_key = eps_closure(nfa["starts"])
+    if max_states is not None and max_states < 1:
+        raise ValueError(f"The conversion produced 1 states; the limit is {max_states}.")
     dfa_states = {start_key: 0}
     order = [start_key]
     dfa_edges = []
@@ -286,9 +312,13 @@ def _determinize_nfa(nfa: dict[str, Any]) -> dict[str, Any]:
                 continue
             nxt = eps_closure(nxt)
             if nxt not in dfa_states:
+                if max_states is not None and len(order) >= max_states:
+                    raise ValueError(f"The conversion produced {len(order) + 1} states; the limit is {max_states}.")
                 dfa_states[nxt] = len(order)
                 order.append(nxt)
                 frontier.append(nxt)
+            if max_transitions is not None and len(dfa_edges) >= max_transitions:
+                raise ValueError(f"The conversion exceeded the {max_transitions}-transition limit.")
             dfa_edges.append({"from": current_id, "to": dfa_states[nxt], "symbol": symbol})
 
     dfa_accepts = sorted(i for i, s in enumerate(order) if set(s) & accepts_set)
@@ -328,8 +358,8 @@ def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
         # Use the same explicit epsilon-closure subset construction for both
         # regex syntax. This guarantees one transition per state/symbol,
         # which is essential for valid DFA, Moore, and Mealy output.
-        automaton = _determinize_nfa(nfa)
-        automaton = _complete_dfa(automaton)
+        automaton = _determinize_nfa(nfa, max_states=MAX_STATES, max_transitions=MAX_TRANSITIONS)
+        automaton = _complete_dfa(automaton, max_states=MAX_STATES, max_transitions=MAX_TRANSITIONS)
     else:
         automaton = nfa
 

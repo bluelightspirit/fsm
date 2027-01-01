@@ -290,7 +290,7 @@ def _python_dfa(expression: str) -> dict[str, Any]:
     # The editor's own functions, so what is checked is what is drawn.
     from automata_integration import _build_theory_nfa, _determinize_nfa
 
-    return _determinize_nfa(_build_theory_nfa(expression))
+    return _determinize_nfa(_build_theory_nfa(expression), max_states=MAX_DFA_STATES)
 
 
 def build_dfa_verification_source(expression: str) -> str:
@@ -355,9 +355,6 @@ def check_regex_construction_with_lean(payload: dict[str, Any]) -> dict[str, Any
             return {"ok": False, "available": True, "message": f"That regex's Thompson construction has {py['next_state']} states; the Lean check is limited to {MAX_NFA_STATES}."}
         stages = [("ε-NFA", build_verification_source(expression))]
         if mode == "dfa":
-            dfa = _python_dfa(expression)
-            if dfa["states"] > MAX_DFA_STATES:
-                return {"ok": False, "available": True, "message": f"That DFA has {dfa['states']} states; the Lean check is limited to {MAX_DFA_STATES}."}
             stages.append(("DFA", build_dfa_verification_source(expression)))
     except ClassicRegexSyntaxError as exc:
         return {"ok": False, "available": True, "message": f"Could not parse that regex: {exc}"}

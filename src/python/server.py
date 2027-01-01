@@ -18,11 +18,56 @@ import json
 from urllib.parse import urlparse
 
 from lean_integration import check_with_pypantograph
-from automata_integration import regex_to_automaton
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WWW = os.path.join(ROOT, "www")
 BUILD_SCRIPT = os.path.join(ROOT, "src", "python", "build.py")
+REGEX_WORKER = os.path.join(ROOT, "src", "python", "regex_worker.py")
+REGEX_TIMEOUT_SECONDS = 10
+REGEX_WORKER_SLOTS = threading.BoundedSemaphore(2)
+
+
+class RegexWorkerBusy(Exception):
+    pass
+
+
+class RegexWorkerTimeout(Exception):
+    pass
+
+
+def run_regex_worker(payload):
+    if not REGEX_WORKER_SLOTS.acquire(blocking=False):
+        raise RegexWorkerBusy("Regex conversion is busy; try again when another conversion finishes.")
+    try:
+        try:
+            env = os.environ.copy()
+            if sys.platform.startswith("linux"):
+                env.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1",
+                           MKL_NUM_THREADS="1", NUMEXPR_NUM_THREADS="1")
+            process = subprocess.run(
+                [sys.executable, REGEX_WORKER], input=json.dumps(payload),
+                capture_output=True, text=True, timeout=REGEX_TIMEOUT_SECONDS, env=env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RegexWorkerTimeout(
+                f"Regex conversion exceeded the {REGEX_TIMEOUT_SECONDS}-second time limit."
+            ) from exc
+        if process.returncode:
+            detail = process.stderr.strip()[:500]
+            raise RuntimeError(f"Regex conversion worker failed (exit {process.returncode}): {detail}")
+        try:
+            result = json.loads(process.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("Regex conversion worker returned invalid JSON.") from exc
+        if not isinstance(result, dict):
+            raise RuntimeError("Regex conversion worker returned an invalid response.")
+        if "error" in result:
+            raise ValueError(result["error"])
+        if not isinstance(result.get("automaton"), dict):
+            raise RuntimeError("Regex conversion worker returned no automaton.")
+        return result["automaton"]
+    finally:
+        REGEX_WORKER_SLOTS.release()
 
 
 def build():
@@ -82,8 +127,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 result = check_regex_construction_with_lean(payload)
                 self._send_json(200, result)
             else:
-                result = regex_to_automaton(payload)
+                result = run_regex_worker(payload)
                 self._send_json(200, {"automaton": result})
+        except RegexWorkerBusy as exc:
+            self._send_json(503, {"error": str(exc)})
+        except RegexWorkerTimeout as exc:
+            self._send_json(504, {"error": str(exc)})
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
             self._send_json(400, {"error": str(exc)})
         except Exception as exc:
