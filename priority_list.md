@@ -4,13 +4,14 @@
 
 - LaTeX math-font selection and physical export sizing now follow the selected text font and editor size.
 - LaTeX and Typst support IEEE conference two-column output alongside the existing one-column, APA, and Chicago profiles. Each editor page is a physical page with two columns; custom two-column output supports an inch-based gutter. Edge and per-column diagram margins stay local, while base margins govern paper text.
-- PNG, SVG, and WebP exports can target one printable page/column or the full multi-page canvas including margins and gutters; PNG/WebP include a custom PPI option.
+- PNG, SVG, and WebP exports can target one printable page/column or the full multi-page canvas including margins and gutters; PNG/WebP include a custom PPI option. Other image formats include AVIF, JPEG, GIF, ICO, BMP, JPEG XL, TIFF, and APNG. GIF and APNG contain a single still frame, and some encoders require a separate local build.
 - Importing an exported diagram restores its explicit alphabet and machine type. `% fsm-data` / equivalent comments carry the alphabet and diagram settings through supported exports and imports.
 - Pandoc Markdown exports offer embedded PNGs or a LaTeX-only TikZ block and retain an `fsm-data` comment for importing the original Markdown. Paged exports support page/column clipping and local margin overrides; full documents expand shared margins when necessary. Pandoc's default Typst template is limited to portrait Letter/A4.
 - Pyformlang regex generation distinguishes native `PythonRegex` (Python syntax) from native textbook `Regex` syntax; Pyformlang exports preserve the native source-regex constructor when available.
-- DOT export is available through the PyFoma- and Pyformlang-style paths.
+- DOT export offers PyFoma-, Pyformlang-, Pynini-, and automata-lib-style diagrams. These are editor-generated styles, not native library output; Pynini and automata-lib DOT availability follows their corresponding machine exports.
 - Alphabet and language/regex captions are independently shown, edited, dragged, and positioned. Both use the state font and size; the alphabet defaults to `Σ: {...}` and the language caption has no forced prefix.
 - Labels support LaTeX, Typst, and Lean 4 / direct Unicode input, with pinned UnicodeMath, Typst Codex, and Lean abbreviation catalogs bridged through Unicode. Supplementary-plane symbols and non-bijective aliases are handled; source revisions and licenses are documented in [the symbol-catalog notes](src/symbols/README.md).
+- Label-mode mismatch diagnostics identify clear incompatible notation without rewriting label text. KaTeX previews LaTeX math in the browser, and the optional local Typst compiler previews Typst math; pending, unavailable, and invalid states are reported. Previews do not prove document compilation or user intent, and source exports can differ.
 - The style panel supports state radius, state/arrow colors, arrowhead size, and saved diagram scale, plus separate view-only zoom. Presentation presets include landscape Letter/A4 and 4:3/16:9/16:10 slides arranged left to right, with horizontal canvas controls.
 - Optional Beamer (TikZ) and Touying (CeTZ) documents export one editor page per slide. Touying slide documents currently require a one-column margin profile.
 - Evaluated adding a LaTeX-to-Unicode dependency; retain the purpose-built [label parser](src/main/label.js) for its rich script layout and static-browser integration. MiTeX already handles LaTeX → Typst and Tylax handles Typst → LaTeX. The closest candidate, [@devhub-io/latex-to-unicode](https://www.npmjs.com/package/@devhub-io/latex-to-unicode), is MIT-licensed but newly released in July 2026, has no browser entry point, and returns flat Unicode text; revisit if concrete label cases exceed the current parser.
@@ -22,6 +23,7 @@
 - Added separate Your FSMs and Examples tabs with five classic machines and 20 LMU PythonRegex examples that stay within backend and alphabet-field limits. The Examples tab has a setup guide for label style, suggested/NFA/DFA output, regex syntax, and custom regex generation. Curated regexes use PythonRegex; custom expressions can use any supported syntax. The anchor patterns are omitted because `^`/`$` are literal here; `mi.....ft` exceeds the 512-state cap, and patterns producing literal comma or control-character alphabet symbols cannot be represented by the comma-delimited alphabet field.
 - Audited FormalSketch's documented Greek-command and `_digit` shortcuts; both were already supported, along with broader set/operator/arrow mappings. Added shortcut regression tests rather than duplicating parser logic.
 - Added all-FSM workspace JSON export/import below the FSM list. Import defaults to append; replace has an explicit choice and a second confirmation. Ctrl/Cmd-click or Select all supports confirmed bulk deletion, and the workspace retains one FSM.
+- Added lossless compression for workspace records and an explicit **Reduce storage use** action for older records without deleting diagrams. Workspace JSON remains portable; older app versions cannot read compressed browser records, so keep a JSON backup.
 - Machine properties help is reorganized into concise guidance and expandable regex, conversion, and Lean notes; PyFoma regex and CFG exports are clearly labeled.
 - Regex-to-automaton-to-regex behavior is documented as language-preserving, not source-text-preserving: output is derived from the current graph with state elimination and can differ or be longer.
 - Added native weighted PyFoma export while keeping unweighted PyFoma and unweighted Pyformlang distinct. Transition/final-state weights use separate fields (not `/`, reserved for Mealy input/output); non-zero weights are rejected by unweighted machine exporters.
@@ -53,36 +55,43 @@
 - Investigated [Pynini/OpenFst](https://www.opengrm.org/twiki/bin/view/GRM/Pynini): Pynini exposes weighted FST, PDT, and MPDT operations, but its current docs/API show no dedicated SCFG abstraction (and SCFG must be clarified as stochastic or synchronous CFG before scoping). Building Pynini requires C++17 and OpenFst with the `grm` extensions; broad platform support is easiest through Conda, while PyPI wheels are platform-limited. Keep it out of core requirements unless a concrete PDA/SCFG use case justifies an optional native dependency.
 - Verified [Pyformlang FST/indexed-grammar intersection](https://pyformlang.readthedocs.io/en/latest/modules/fst.html): `FST.intersection(IndexedGrammar)` returns an `IndexedGrammar` for the transducer's translations, not an FST; its construction has cubic loops in the number of FST states, so generated grammar size can grow quickly. Pyformlang's [NetworkX bridge](https://pyformlang.readthedocs.io/en/latest/modules/fst.html) round-trips its own `MultiDiGraph` format, but does not export or restore diagram coordinates. NetworkX is already a Pyformlang dependency; coordinate-preserving use would need a separate adapter.
 - Added optional source exports for XState DFA (accepting tags), automata-lib DFA/NFA (single-character symbols), and Pynini DFA/NFA/Moore/Mealy (unweighted FSTs with symbol tables). Imports restore the embedded diagram snapshot only; unsupported types and weights are rejected.
+- Unsupported library and linked DOT export buttons are disabled with explanations; supported exports retain their individual symbol and weight restrictions.
 - Added unweighted nondeterministic FST editing with bounded output enumeration, Büchi prefix/loop acceptance, and finite discrete-time Markov chain and HMM probability evaluation. Machine conversions and machine-format exports remain disabled for these modes; diagram snapshots retain the model. See [model syntax and limits](README.md#nondeterministic-fsts-and-probabilistic-models).
 - Added nondeterministic Mealy and Moore modes alongside general NFSTs. Simulations enumerate all reachable output paths within explicit limits, with the initial Moore output included; conversions and machine-format exports remain disabled.
 - Added generalized NFA, two-way DFA/NFA, and state-based alternating finite-automaton editing and bounded evaluation. Machine conversions and machine-format exports remain disabled; syntax and limits are documented in the README.
 - Added minimum-cost weighted DFA/NFA evaluation using existing PyFoma-style transition/final weights, with explicit handling of relevant negative ε-cycles.
 - Added structural Lean checks for the extended automaton families and encoded DFA/NFA/Moore/Mealy weights. Lean checks Markov/HMM normalization using exact decimals; Python handles label parsing and no simulator result is proved.
 - Grouped the Examples sidebar by acceptors, deterministic and nondeterministic transducers, probabilistic models, infinite-word acceptors, and regexes; added runnable examples for the newer modes.
+- Added co-Büchi, minimum-even parity, Rabin, and Streett modes with examples, validation, and bounded nondeterministic prefix/loop simulation. They accept infinite words, not ordinary finite-word Type 3 languages; conversions and machine-format exports remain unavailable.
+- Added partial DFA, unambiguous ε-NFA, acyclic DFA, and partial reversible DFA modes with examples, validation, and finite-word simulation. Lean checks encoded structural properties; Python checks NFA unambiguity before Lean, which does not prove that check. These modes also disable conversions and machine-format exports.
+- Marked newer machine types with a red tint and “limited” label, with an explanation that testing and verification are less extensive. Renamed the interface **Finite-State Machine Designer** to include acceptors, transducers, probabilistic models, and ω-automata.
 
 ## In Progress
 
-- None currently.
+- **Improve multi-select HCI for states and transition arrows.** Marquee, Cmd/Ctrl-click selection, group movement, and group deletion are already available; compare the interaction with the [Cjumamil/fsm commit `f91f592`](https://github.com/Cjumamil/fsm/commit/f91f59252e3e05474bb43dde004e505e7b657e47).
+  - Review selection highlighting and group move/delete behavior for clarity.
+  - Decide explicitly whether an arrow follows when both endpoints move together, remains independently selectable, or supports a modifier to choose either behavior.
 
 ## Incomplete
 
 ### Labels, examples, and paper output
 
 - Consider remaining [label converter limitations](tests/typst_latex_labels/README.md). Plain Typst vectors now convert to LaTeX matrices, while named options are rejected; simple fractions can use an explicitly unverified Tylax/KaTeX fallback when Typst preview is unavailable. Complex fraction fallback and other converter cases remain.
+- Add direct DOCX export with a faithful image option and an editable-shapes option that warns and falls back to images for unsupported content. Existing Pandoc image Markdown can be converted to DOCX, but is not direct or editable-shape export.
+- Implement the evaluated opt-in epsilon-free NFA regex output if pursued; account for intermediate/output size limits and distinguish elimination from Lean's existing construction check.
 
 ### Later / exploratory
 
-- Consider tagged LaTeX for embedded snippets and presentations, plus further manual accessibility testing. Handwritten prototypes and reproducible checks are in [accessibility fixtures](tests/fixtures/accessibility/README.md); they are not app exports, and screen-reader testing remains outstanding.
+- Consider tagged LaTeX for embedded snippets and presentations, plus further manual accessibility testing. Handwritten prototypes and reproducible checks are in [accessibility fixtures](tests/fixtures/accessibility/README.md); they are not app exports. An attempted screen-reader test did not confirm that the figure description was announced, so assistive-technology testing and investigation remain open.
 - Consider preserving physical page breaks in standalone single-column Typst flow with prose; it currently creates one auto-height page for a multi-page diagram.
 - Consider additional regex resource safeguards: macOS worker memory, Linux descendant cleanup, direct Python calls, and Lean compilation are not currently bounded by the server worker limits; Windows PyFoma and macOS remain untested.
-- **Improve multi-select HCI for states and transition arrows.** Marquee, Cmd/Ctrl-click selection, and group deletion are already available; compare the interaction with the [Cjumamil/fsm commit `f91f592`](https://github.com/Cjumamil/fsm/commit/f91f59252e3e05474bb43dde004e505e7b657e47).
-  - Review selection highlighting and group move/delete behavior for clarity.
-  - Decide explicitly whether an arrow follows when both endpoints move together, remains independently selectable, or supports a modifier to choose either behavior.
 - Consider separate LaTeX/Typst FST paper examples and optional dependency citation guidance.
 - Consider searching the Your FSMs list as workspaces grow.
 - Consider machine-format exports and weighted NFSTs beyond the initial unweighted editor. See the [UCSD FST notes](https://cseweb.ucsd.edu/classes/sp13/cse105-b/LecFST.pdf).
 - Scope separate PDA/CFG, linear-bounded automaton, Turing machine, and indexed-grammar work before proposing a new tab or project; verify each formal model and available library support rather than assuming it is a regular-language feature.
-- Consider Büchi machine-format exports and omega-language operations beyond prefix/loop acceptance.
+- Consider machine-format exports and omega-language operations beyond prefix/loop acceptance for the infinite-word modes.
+- Consider broader testing of the newer machine modes and verification of their simulation and unambiguity algorithms; current Lean checks are structural, not general correctness proofs.
+- Consider weighted NFA-to-DFA conversion where weights can be preserved, or an explicitly confirmed unweighted-copy conversion. Existing conversion rejects nonzero weights rather than silently discarding them.
 - Explore a PyFoma-style code/regex workflow that produces paper-sized diagrams, including the precise epsilon and literal-quote conventions and safe handling of user-supplied code.
 - Investigate direct PDF export options (page selection, multipage output, and rendering backend), and later ConTeXt/Word interoperability, without replacing existing LaTeX/Typst exports. Pandoc Markdown supports embedded PNG or LaTeX-only TikZ and metadata-based re-import; arbitrary external diagram parsing remains future work.
 - Consider Rocq or Agda verification integrations only after identifying a concrete need beyond the existing Lean/PyPantograph checks.
