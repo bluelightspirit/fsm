@@ -139,3 +139,40 @@ test("generated machines are stored completely before switching, and failed save
   assert.equal(stored.data.automataAlphabet, "a");
   assert.equal(switched, true);
 });
+
+test("regex Lean verification is unavailable for minimized DFA and during a check", () => {
+  const fields = {
+    "automata-regex-lean": {}, "automata-regex-syntax": { value: "theory" },
+    "automata-regex-mode": { value: "dfa_minimized" },
+  };
+  const ctx = { document: { getElementById: (id) => fields[id] } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/main/automata.js"), "utf8"), ctx);
+  ctx.syncRegexLeanButton();
+  assert.equal(fields["automata-regex-lean"].disabled, true);
+  assert.match(fields["automata-regex-lean"].title, /does not verify minimization/);
+  fields["automata-regex-mode"].value = "dfa";
+  ctx.regexLeanChecking = true;
+  ctx.syncRegexLeanButton();
+  assert.equal(fields["automata-regex-lean"].disabled, true);
+  ctx.regexLeanChecking = false;
+  ctx.syncRegexLeanButton();
+  assert.equal(fields["automata-regex-lean"].disabled, false);
+});
+
+test("generated LaTeX alphabet shorthands expand to the original transition symbols", () => {
+  const alphabet = ["a", "b", "o", "x", "y"];
+  for (const symbols of [["a", "b", "x"], alphabet]) {
+    const formatted = c.automataFormatSymbolSet(symbols, alphabet);
+    const latex = c.automataGeneratedTransitionLabel(formatted, "latex", "dfa");
+    assert.equal(latex, symbols.length === alphabet.length
+      ? String.raw`$\Sigma$` : String.raw`$\Sigma \setminus \{o,y\}$`);
+    const tokens = c.automataSplitLabel(latex);
+    assert.equal(tokens.length, 1);
+    assert.deepEqual(Array.from(c.automataExpandSymbolToken(tokens[0], alphabet)), symbols);
+    assert.equal(c.automataGeneratedTransitionLabel(formatted, "typst", "dfa"), symbols.length === alphabet.length
+      ? "$Sigma$" : "$Sigma without {o,y}$");
+    assert.equal(c.automataGeneratedTransitionLabel(formatted, "lean4", "dfa"), formatted);
+  }
+  assert.deepEqual(Array.from(c.automataExpandSymbolToken("Σ ∖ {o,y}", alphabet)), ["a", "b", "x"]);
+  assert.equal(c.automataGeneratedTransitionLabel("a/accept", "latex", "mealy"), "a/accept");
+});

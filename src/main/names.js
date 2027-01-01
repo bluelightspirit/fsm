@@ -232,6 +232,13 @@ function refreshNamesPanel() {
     }
     var mode = labelModeOf(r.obj);
     var modeName = mode === "typst" ? "Typst" : mode === "lean4" ? "Unicode" : "LaTeX";
+    var labelIssue = typeof labelModeMismatch === "function" ? labelModeMismatch(r.obj.text, mode) : "";
+    var compilerCheck = !labelIssue && typeof labelCompilerCheck === "function"
+      ? labelCompilerCheck(r.obj.text, mode, r.obj.interpretLineBreaks) : null;
+    if (compilerCheck && compilerCheck.state === "invalid") labelIssue = compilerCheck.message;
+    r.input.setAttribute("aria-invalid", labelIssue ? "true" : "false");
+    r.input.style.borderColor = labelIssue ? "#c62828" : "";
+    r.input.title = labelIssue || (compilerCheck && compilerCheck.state === "unavailable" ? compilerCheck.message : "");
     r.modeButton.textContent = modeName;
     r.modeButton.title = "This label uses " + modeName + " input. Click to cycle LaTeX, Typst, and Lean 4 / direct Unicode.";
     var interpretsBreaks = lineBreakInterpretationOf(r.obj);

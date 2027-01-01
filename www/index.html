@@ -1296,6 +1296,7 @@
               <option value="suggested" selected>Suggested for each example</option>
               <option value="nfa">ε-NFA</option>
               <option value="dfa">DFA</option>
+              <option value="dfa_minimized">DFA (minimized)</option>
             </select>
           </label>
           <p class="example-setup-help">Label style applies to every example. Regex output applies to regex examples; built-in machines keep their designed type. “Suggested” uses ε-NFA for your own regex. Curated regexes use PythonRegex syntax.</p>
@@ -1448,7 +1449,7 @@
                 automaton</i>, choose the syntax, output mode, and generated label style, then select
               <i>Create as new FSM</i>. LaTeX and Typst styles wrap math-only labels in <code>$...$</code>; Lean 4 /
               Unicode uses direct glyphs. The Pyformlang
-              PythonRegex and Regex choices, PyFoma, and formal theory support ε-NFA, DFA, Moore, and Mealy output. See
+              PythonRegex and Regex choices, PyFoma, and formal theory support ε-NFA, DFA, minimized DFA, Moore, and Mealy output. See
               <a href="https://cs.lmu.edu/~ray/notes/regex/"
                 target="_blank" rel="noopener">regular expression notes</a> for general syntax.</li>
             <li><b>Alternative regex converter #1:</b> <a href="https://cyberzhg.github.io/toolbox/nfa2dfa"
@@ -1500,12 +1501,23 @@
             <li><b>Choose label syntax:</b> The button beside each state or arrow cycles between LaTeX, Typst, and
               Lean 4 / direct Unicode input. The adjacent <code>↵</code> button toggles line-break escape interpretation
               for that label (on by default). <i>Set all labels</i> changes input mode only; it does not rewrite or
-              convert existing text.
+              convert existing text. Clear cross-syntax mismatches are highlighted in <i>States &amp; arrows</i> and
+              reported by machine validation; those labels are shown as raw text on the canvas. Some syntax is shared,
+              so this check cannot determine every intention.
             </li>
             <li><b>Transition labels:</b> DFA/NFA arrows use input symbols such as <code>a</code> or <code>0</code>. For
               an NFA ε transition, use <code>\epsilon</code> in LaTeX mode or <code>$epsilon$</code> in Typst mode.
               Separate alternatives with commas or line breaks. With an explicit alphabet, the complement shorthand is
-              <code>Σ ∖ {a,b}</code> (or <code>Σ\{a,b}</code>); use <code>∖</code> in direct Unicode mode.</li>
+              <code>Σ ∖ {a,b}</code> (or <code>Σ\{a,b}</code>); in LaTeX mode, use
+              <code>$\Sigma \setminus \{a,b\}$</code>.</li>
+            <li><b>Compiler previews:</b> KaTeX checks and previews LaTeX math in the browser. The local Python server
+              can check and preview Typst math using the optional <code>typst</code> package. If a preview is unavailable,
+              validation reports why and the lightweight renderer remains available. KaTeX supports only a subset of
+              LaTeX; rejection may mean unsupported syntax, not invalid LaTeX. Preview uses normalized label math, not
+              the complete exported document. Typst preview excludes embedded code, comments, raw text and extra math
+              delimiters; quoted literal symbols remain available. Math preview fonts may differ from the selected
+              plain-text font. Run <code>npm ci &amp;&amp; npm run build:math-preview</code> for local KaTeX assets and
+              install <code>typst==0.15.2</code> in the server's Python environment for Typst preview.</li>
             <li><b>LaTeX labels:</b> Math examples include <code>$q_0$</code>, <code>$\Sigma^*$</code>,
               <code>$\epsilon$</code>, <code>$\alpha$</code>, <code>$\emptyset$</code>, <code>$\{a,b\}$</code>,
               <code>$\cup$</code>, <code>$\cap$</code>, <code>$\setminus$</code>, <code>$\in$</code>,
@@ -1682,6 +1694,8 @@
           <a href="https://www.hawkview.co/guides/avif-vs-webp" target="_blank" rel="noopener noreferrer">AVIF, WebP and JPEG XL comparison</a>.
           GIF and APNG export one still frame; ICO fits the image into 256×256. Images use the selected diagram export background; clipboard images are PNG.
           <a href="vendor/image-codecs/licenses/index.html" target="_blank" rel="noopener noreferrer">Codec licenses</a>.
+          Math preview licenses: <a href="vendor/katex/LICENSE" target="_blank" rel="noopener noreferrer">KaTeX</a> ·
+          <a href="vendor/katex/html2canvas-LICENSE" target="_blank" rel="noopener noreferrer">html2canvas</a>.
         </p>
         <p><b>Export format links:</b>
           <a href="https://www.latex-project.org/help/documentation/" target="_blank" rel="noopener">LaTeX</a> ·
@@ -1757,6 +1771,7 @@
           <select id="automata-regex-mode">
             <option value="nfa">ε-NFA</option>
             <option value="dfa">DFA</option>
+            <option value="dfa_minimized">DFA (minimized)</option>
             <option value="moore">Moore machine</option>
             <option value="mealy">Mealy machine</option>
           </select>
@@ -1793,7 +1808,9 @@
               <code>\d</code> is a literal <code>d</code>; use <code>[0-9]</code> for digits.</li>
             <li><b>Output size:</b> Avoid <code>dog.*</code> for DFA output: dot expands to all printable characters
               and can exceed the 2,048-transition limit. For lowercase suffixes, use <code>dog[a-z]*</code>.
-              DFA subset construction and sink completion stop when these limits would be exceeded. The local server
+              DFA subset construction and sink completion stop when these limits would be exceeded. Minimized DFA
+              output has separate intermediate limits of 1,024 states and 8,192 transitions, then the normal output limits.
+              Lean's regex-construction check does not verify minimization. The local server
               allows two regex workers at a time and stops each after 10 seconds. Linux workers have a 512 MiB
               virtual-address-space limit; Windows jobs have a 512 MiB committed-memory limit. Other platforms
               have no worker memory limit yet. Use trusted, reasonably sized expressions. Lean checks have

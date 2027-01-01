@@ -43,6 +43,7 @@ jobs:
         run: |
           npm ci
           npm run build:image-codecs
+          npm run build:math-preview
           node --test tests/test_image_exports.js
       - name: Build Tylax WebAssembly converter
         working-directory: third_party/tylax

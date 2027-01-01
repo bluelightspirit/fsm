@@ -498,7 +498,7 @@ Link.prototype.draw = function (c) {
     var textX = (middle.startX + 3 * middle.control1X + 3 * middle.control2X + middle.endX) / 8;
     var textY = (middle.startY + 3 * middle.control1Y + 3 * middle.control2Y + middle.endY) / 8;
     var textAngle = Math.atan2(stuff.endY - stuff.startY, stuff.endX - stuff.startX);
-    drawText(c, label, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode, this.interpretLineBreaks);
+    drawText(c, label, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode, this.interpretLineBreaks, this.text);
   } else if (stuff.hasCircle) {
     var startAngle = stuff.startAngle;
     var endAngle = stuff.endAngle;
@@ -517,6 +517,7 @@ Link.prototype.draw = function (c) {
       selectedObject == this,
       this.labelMode,
       this.interpretLineBreaks,
+      this.text,
     );
   } else {
     var textX = (stuff.startX + stuff.endX) / 2;
@@ -534,6 +535,7 @@ Link.prototype.draw = function (c) {
       selectedObject == this,
       this.labelMode,
       this.interpretLineBreaks,
+      this.text,
     );
   }
   if (stuff.hasCurve && (c.canvas !== canvas ? includeCurveHandlesInExports : false)) this.drawCurveHandles(c);

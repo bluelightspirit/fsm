@@ -1,5 +1,6 @@
-# Optional Python features (currently Lean checking).
+# Optional Python features (Lean checking and Typst label previews).
 -r requirements-lean.txt
+typst==0.15.2
 
 # Optional Typst-label -> LaTeX conversion uses Tylax in the browser as WASM.
 # Tylax is a Rust project, not a pip package. GitHub Pages builds it automatically.

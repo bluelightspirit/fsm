@@ -78,6 +78,7 @@ SelfLink.prototype.draw = function (c) {
     selectedObject == this,
     this.labelMode,
     this.interpretLineBreaks,
+    this.text,
   );
   // draw the head of the arrow
   drawArrow(c, stuff.endX, stuff.endY, stuff.endAngle + Math.PI * 0.4);

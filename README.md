@@ -143,7 +143,7 @@ Canvas multi-select and sidebar bulk deletion are available. Further canvas sele
 
 ## regex issues
 
-Pyformlang and PyFoma can generate graphs of different sizes for equivalent expressions. Representative comparisons, including optional Pynini and automata-lib checks, are described in [regex graph size](#regex-graph-size). PyFoma regex generation is implemented; its supported syntax and limits are listed below.
+Pyformlang and PyFoma can generate graphs of different sizes for equivalent expressions. Representative comparisons, including optional Pynini and automata-lib checks, are described in [regex graph size](#regex-graph-size). An opt-in minimized DFA output is available; PyFoma regex generation is implemented, with supported syntax and limits listed below.
 
 ## how about add a side panel to code pyfoma or pyformlang or pynini or caleb531 automata or lean 4 in?
 
@@ -211,12 +211,16 @@ The project does have a right-linear grammar (a regular subset of CFGs) generato
 git clone --branch my-main https://github.com/bluelightspirit/fsm.git
 cd fsm
 python3 -m pip install -r requirements.txt
+npm ci && npm run build:math-preview    # browser LaTeX math preview
+python3 -m pip install typst==0.15.2   # optional: local Typst math preview
 python3 src/python/server.py            # then open http://localhost:8000
 ```
 
 `python3 src/python/server.py 8001` picks another port; `--host 0.0.0.0` makes it reachable from other devices. The server rebuilds `www/fsm.js` when JavaScript under `src/` changes; restart it after Python backend changes.
 
-Developed and tested on Python 3.11. Regex conversion and the Lean buttons talk to `src/python/server.py`, so they do not work if you only serve `www/` with `python3 -m http.server`.
+Developed and tested on Python 3.11. Regex conversion, the Lean buttons, and Typst label previews talk to `src/python/server.py`, so they do not work if you only serve `www/` with `python3 -m http.server`.
+
+LaTeX labels are checked and previewed with KaTeX in the browser; Typst labels use the local `typst` Python binding. Preview checks use the editor's normalized math input, so they do not prove that the complete exported document compiles or that the label means what you intended. KaTeX supports a subset of LaTeX; an unsupported command is not necessarily invalid LaTeX. Typst preview accepts math only: embedded code, comments, raw text and extra math delimiters are excluded, but quoted literal symbols are supported. If a preview is pending or unavailable, the editor reports that and uses its existing lightweight renderer. Reload after installing dependencies or restarting the server. The static GitHub Pages version has no Python server, so Typst compiler previews are unavailable there. Compiler math fonts may differ from the selected plain-text font; SVG and LaTeX/Typst source exports use separate rendering paths and may differ from the canvas preview.
 
 Typst-mode state and arrow labels can be converted to LaTeX with the optional Tylax WebAssembly module. GitHub Pages builds it automatically. For local use, install Rust with the `wasm32-unknown-unknown` target and `wasm-pack`, then follow the [Tylax setup instructions](tests/typst_latex_labels/README.md). The other export paths work without Tylax.
 
@@ -289,6 +293,10 @@ Each label's mode button selects LaTeX, Typst, or Lean 4 / direct Unicode; chang
 
 Type a regular expression in the right panel, pick an output mode and syntax, and generate. The result opens as a new diagram you can arrange yourself. All four syntax choices offer NFA, DFA, Moore, and Mealy output, but use different parsers.
 
+Choose LaTeX, Typst, or Unicode for generated labels; the Examples panel offers the same choice. For example, an
+alphabet complement is written as `$\Sigma \setminus \{a\}$` in LaTeX, `$Sigma without {a}$` in Typst, and
+`Σ ∖ {a}` in Unicode. Existing saved diagrams are not rewritten when these defaults change.
+
 | Syntax | Input and construction |
 |---|---|
 | Pyformlang `PythonRegex` (default) | Python-like character symbols, classes, `\d`, `\w`, `\s`, `.`, `\|`, `*`, `+`, `?`, and supported finite repetitions. Native `PythonRegex` constructs an ε-NFA. |
@@ -303,7 +311,7 @@ Deterministic outputs use project subset construction and completion. Examples: 
 * **Pyformlang textbook `Regex`:** This is a separate native class, not Python syntax; use explicit separators when a sequence of individual symbols is intended.
 * **PyFoma-style (`FST.re`):** Supports basic concatenation, whitespace, `|`, `*`, `+`, `?`, finite repetition bounds, `(...)`, `[...]`, `[^...]`, backslash escapes, and `'...'` quoting for single-tape acceptors. Unlike PythonRegex, `\d` means a literal `d`, not a digit class; use `[0-9]`. Because this converter runs an unweighted acceptor path, `.` wildcards, cross-product/transducer `:` arcs, composition `@`, `$var` variables, `$^...` / `$^rewrite(...)` functions, and non-zero `<weight>` annotations are not supported.
 * **Formal / theory:** Marked **experimental**. Representative cases have been tested, but do not prove correctness for all expressions; verify generated automata before relying on them.
-* **Size limits:** Up to 512 input characters, 512 output states, and 2,048 output transitions. Project DFA subset construction and sink completion stop as soon as these output limits would be exceeded. The local server runs at most two regex conversions in separate workers, each with a 10-second wall-time limit; additional requests fail with a busy message. Linux workers have a 512 MiB virtual-address-space limit (or a lower inherited limit); Windows workers use a 512 MiB job committed-memory limit. Other platforms do not yet have a worker memory limit, and the Lean regex check is separate. Use trusted, reasonably sized expressions.
+* **Size limits:** Up to 512 input characters, 512 output states, and 2,048 output transitions. Ordinary DFA subset construction and sink completion stop at those limits; minimized DFA output instead allows an intermediate complete DFA of up to 1,024 states and 8,192 transitions, then applies the output limits. Backend-specific checks may fail earlier. The local server runs at most two regex conversions in separate workers, each with a 10-second wall-time limit; additional requests fail with a busy message. Linux workers have a 512 MiB virtual-address-space limit (or a lower inherited limit); Windows workers use a 512 MiB job committed-memory limit. Other platforms do not yet have a worker memory limit, and the Lean regex check is separate. Use trusted, reasonably sized expressions.
 * **Cross-checking:** If a result looks off, compare against [CyberZHG's nfa2dfa](https://cyberzhg.github.io/toolbox/nfa2dfa).
 
 The [regex comparison harness](tests/pynini-pyfoma-pyformlang-lean4-automata_lib/regex_matrix_harness.py) can report sample acceptance and state/transition counts with `python3 tests/pynini-pyfoma-pyformlang-lean4-automata_lib/regex_matrix_harness.py --project-matrix`. The automated matrix also checks installed optional Pynini and automata-lib backends; `FSM_TEST_LEAN=1 python3 -m unittest tests.test_lean_optional.LeanChecks.test_regex_matrix_membership_in_lean` checks sample words with Lean. Equivalent languages need not produce the same graph size; these finite samples are not a general equivalence proof.
@@ -312,7 +320,7 @@ The [regex comparison harness](tests/pynini-pyfoma-pyformlang-lean4-automata_lib
 
 Output limits alone do not bound backend work. In a one-off Linux test, each request ran in its own child process with a 256 MiB virtual-address-space limit, a three-second CPU limit, and a four-second parent wall timeout; numeric-library threads were limited to one for the experiment. Ordinary `(a|b)*abb` DFA conversions succeeded for PythonRegex and PyFoma. Both backends' `a{1000000}` runs were killed near the CPU limit, before returning a graph; PythonRegex `(a{200}){200}` instead hit its recursion limit. These were experimental limits, **not limits enforced by the application**, and are not portable performance guarantees.
 
-Project subset construction now stops when it would create state 513 or transition 2,049, and sink completion checks the same limits as it adds edges. The separate Lean regex check also stops its Python subset construction at its smaller 128-state limit, before launching Lean. This is safe for the current unminimized deterministic outputs because these steps only add states and transitions. No such output-limit shortcut should be applied before optional minimization, which can shrink a larger intermediate DFA.
+For unminimized deterministic outputs, project subset construction stops when it would create state 513 or transition 2,049, and sink completion checks the same limits as it adds edges. Minimized DFA generation instead uses the separate 1,024-state / 8,192-transition intermediate limits before minimization. The separate Lean regex check stops its Python subset construction at its smaller 128-state limit, before launching Lean.
 
 The local server starts a separate worker for each regex conversion, permits two conversions at once, and terminates a worker that exceeds 10 seconds of wall time (including startup). Excess requests receive an explicit busy error rather than queuing. On Linux, each worker sets `RLIMIT_AS` to at most 512 MiB before backend compilation; a lower inherited limit is preserved. On Windows, each worker joins a job with a 512 MiB total committed-memory limit; closing the job when the worker exits terminates its job descendants. If the Windows job cannot be configured, the request fails explicitly. Both platforms use single-threaded numerical-library settings. Python memory allocation failures are reported explicitly. All 20 curated PythonRegex examples succeeded under these limits in Linux and native Windows tests; Windows PyFoma was not installed for the test.
 
@@ -331,13 +339,11 @@ The same harness's `--size-report` compares current output and a **test-only** P
 
 For these and the other report cases, an exhaustive product search checks equivalence of the generated acceptors over their combined token alphabets, including epsilon transitions and missing transitions. This checks the generated machines against one another, not their equivalence to the intended regex in general. PyFoma's ε-NFA output is already a minimized partial DFA; PythonRegex produces an ε-NFA, which can be smaller than its deterministic equivalent.
 
-Minimization is a promising **opt-in** DFA feature, not currently applied to regex-generated diagrams: it changes state identities and structure, can cost time, and would need to remain separate from Lean's current construction-equality check. In one measured case, `[a-z][a-z][a-z]`, the current PythonRegex DFA is rejected at 2,080 transitions; minimizing its already-built intermediate yields 5 states and 130 transitions, equivalent to PyFoma's output. This experiment bypasses the output limit only for measurement; it does not prevent large intermediate constructions. The existing limit and default output remain unchanged.
+Choose **DFA (minimized)** in regex generation or the examples setup to opt in; the default ε-NFA and ordinary DFA are unchanged. This acceptor-only operation uses Pyformlang minimization and preserves the alphabet, one start, complete transitions and language, but changes state names and structure. For example, PythonRegex `[a-z][a-z][a-z]` exceeds the ordinary DFA transition limit but yields 5 states and 130 transitions when minimized.
 
-For a future implementation, offer **DFA (minimized)** as an explicit regex output choice alongside the unchanged DFA and ε-NFA choices, including in the examples setup. Keep it limited to acceptor DFAs, not Moore/Mealy output: minimizing an acceptor does not by itself establish preservation of transducer output traces. The minimized DFA must retain the alphabet, one start state, complete transitions (including any necessary sink), and language; state names and graph structure may change. The test-only adapter passes symbols as explicit Pyformlang `Symbol` objects so that a literal multi-character `epsilon` token is not mistaken for an epsilon transition.
+The intermediate DFA has separate 1,024-state / 8,192-transition limits; normal output limits apply after minimization. Worker time and memory limits still apply, and platform/backend limitations above remain. A budget failure is reported rather than silently returning an unminimized DFA. Regex **Verify with Lean** is disabled for this choice because it does not verify minimization or sink completion. Ordinary machine validation does not prove regex equivalence.
 
-The recommended limit policy is to keep the 512-character input limit and apply the existing 512-state / 2,048-transition **output** limits to the minimized result, while separately enforcing intermediate construction and execution budgets before and during compilation and minimization. A budget failure should be explicit, not silently return an unminimized DFA. Do not bypass today's output limits in production until intermediate work is bounded; appropriate budget values and enforcement remain to be investigated. Disable the existing regex **Verify with Lean** action for the minimized choice, with an explanation: it checks the formal ε-NFA and uncompleted subset construction, not minimization or sink completion. Ordinary machine validation remains separate and does not prove equivalence to the regex.
-
-Tests compare minimized and original languages for all four input dialects, check every state/symbol pair has exactly one transition, and verify reachability and pairwise distinguishability for the tested minimized states. Empty alphabets, empty-language DFAs, and atomic multi-character symbols are covered too. These finite tests are not a general proof of the prototype.
+Tests compare minimized and original languages for all four input dialects, check completeness, reachability and pairwise distinguishability, and cover empty alphabets, empty languages, and atomic multi-character symbols. These finite tests are not a general proof.
 
 ### Epsilon-free NFA evaluation
 

@@ -73,6 +73,10 @@ function stripTypstMathDelimiters(text) {
 
 function labelToMiTeX(text, labelMode) {
   if (labelMode === "lean4") return labelToLatexMath(text, "lean4").replace(/\\mbox\{ \}/g, " ");
+  var nativeMath = labelNativeLatexMath(text);
+  if (nativeMath !== null) return Array.from(nativeMath).map(function (ch) {
+    return ch.codePointAt(0) > 127 ? (unicodeSymbolToLatex(ch) || ch) : ch;
+  }).join("");
   return labelSymbolsToUnicode(labelUnwrapMath(text, labelMode))
     .replace(/Σ/g, "\\Sigma ")
     .replace(/∖/g, "\\setminus ")
@@ -568,7 +572,7 @@ function ExportAsTypst() {
         "pt)[#mi(" + JSON.stringify(labelToMiTeX(originalText, labelMode)) + ")]";
     } else {
       labelContent = "text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
-        "pt, $" + stripTypstMathDelimiters(originalText) + "$)";
+        "pt, $" + labelPreviewExpression(originalText, "typst") + "$)";
     }
     this._append(
       "  content(" +
@@ -604,10 +608,11 @@ function ExportAsTypst() {
     var textSize = fixed(fontSize * 0.75, 2);
     var labelContent;
     if (labelMode === "typst") {
-      var typstBody = lines.map(function (line) { return labelToTypstMath(line, "typst"); }).join(" \\" + "\n");
+      var typstBody = lines.map(function (line) { return labelPreviewExpression(line, "typst"); }).join(" \\" + "\n");
       labelContent = "text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt, $" + typstBody + "$)";
     } else {
+      this._usesMiTeX = true;
       var latexRows = lines.map(function (line) {
         return "#mi(" + JSON.stringify(labelToMiTeX(line, labelMode)) + ")";
       }).join(" \\" + "\n");

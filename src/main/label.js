@@ -99,6 +99,12 @@ var UNICODE_TO_LATEX = {
   "ε": "\\varepsilon ",
   "ϵ": "\\epsilon ",
   "ς": "\\varsigma ",
+  "φ": "\\phi ",
+  "ϕ": "\\varphi ",
+  "ϑ": "\\vartheta ",
+  "ϖ": "\\varpi ",
+  "ϰ": "\\varkappa ",
+  "ϱ": "\\varrho ",
   "∅": "\\emptyset ",
   "′": "'",
   "→": "\\to ",
@@ -185,32 +191,100 @@ function labelUnwrapMath(text, mode) {
   var match = /^\$([\s\S]*)\$$/.exec(value) || /^\\\(([\s\S]*)\\\)$/.exec(value) || /^\\\[([\s\S]*)\\\]$/.exec(value);
   if (!match) return String(text == null ? "" : text);
   value = match[1];
-  if (mode === "typst") value = value.replace(/\bwithout\b/g, "∖");
-  if (mode === "typst" && typeof greekLetterNames !== "undefined") {
-    value = value.replace(/\b[A-Za-z]+\b/g, function (word, offset) {
-      if (value.charAt(offset - 1) === "\\") return word;
-      for (var i = 0; i < greekLetterNames.length; i++) {
-        var name = greekLetterNames[i];
-        if (word === name || word === name.toLowerCase()) return "\\" + word;
+  if (mode === "typst") {
+    value = value.replace(/"(?:\\.|[^"\\])*"|\\[A-Za-z]+|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/g, function (word) {
+      if (word.charAt(0) === '"' || word.charAt(0) === "\\") return word;
+      if (word === "without") return "∖";
+      if (typeof greekLetterNames !== "undefined") {
+        for (var i = 0; i < greekLetterNames.length; i++) {
+          var name = greekLetterNames[i];
+          if (word === name || word === name.toLowerCase()) return "\\" + word;
+        }
       }
-      return word;
-    });
-  }
-  if (mode === "typst" && typeof LABEL_SYMBOL_CATALOG === "object" && LABEL_SYMBOL_CATALOG.typst) {
-    value = value.replace(/[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/g, function (name, offset) {
-      return value.charAt(offset - 1) === "\\" ? name : (LABEL_SYMBOL_CATALOG.typst[name] || name);
+      var catalog = typeof LABEL_SYMBOL_CATALOG === "object" ? LABEL_SYMBOL_CATALOG.typst : null;
+      return catalog && catalog[word] || word;
     });
   }
   return value;
 }
 
+function labelModeMismatch(text, mode) {
+  var value = String(text == null ? "" : text);
+  if (!value.trim()) return "";
+  if (mode === "lean4" && /^\s*\$[\s\S]*\$\s*$/.test(value)) {
+    return "This looks like LaTeX or Typst math; Unicode mode does not interpret its markup the same way.";
+  }
+  if (mode === "latex") {
+    if (/\bSigma\s+without\s*\{/.test(value) || /_\(\s*\d+\s*\)/.test(value)) {
+      return "This looks like Typst math. Use LaTeX notation or switch this label to Typst.";
+    }
+    return "";
+  }
+  if (mode === "typst") {
+    var unquoted = value.replace(/"(?:\\.|[^"\\])*"/g, function (match) { return " ".repeat(match.length); });
+    if (/_\{\s*\d+\s*\}/.test(unquoted)) {
+      return "This looks like a LaTeX subscript. Typst uses q_0 or q_(12).";
+    }
+    if (/\\setminus\s*\\\{/.test(unquoted)) {
+      return "This looks like LaTeX set-difference notation. Use Typst notation or switch this label to LaTeX.";
+    }
+    for (var i = 0; i < unquoted.length; i++) {
+      if (unquoted.charAt(i) !== "\\") continue;
+      if (unquoted.charAt(i + 1) === "\\") { i++; continue; }
+      var command = labelCommandAt(unquoted, i);
+      var alias = labelLeanAliasAt(unquoted, i);
+      if (command && /^\\[A-Za-z]+$/.test(command.raw) && (!alias || alias.len !== command.len)) {
+        return "This looks like a LaTeX command. Use Typst notation or switch this label to LaTeX.";
+      }
+    }
+  }
+  return "";
+}
+
+function labelPreviewExpression(line, mode) {
+  var text = String(line || "").trim();
+  var wrapped = /^\$([\s\S]*)\$$/.exec(text);
+  var mathWrapped = !!wrapped;
+  if (wrapped) text = wrapped[1];
+  else if (mode === "latex") {
+    wrapped = /^\\(?:\(([\s\S]*)\\\)|\[([\s\S]*)\\\])$/.exec(text);
+    if (wrapped) text = wrapped[1] == null ? wrapped[2] : wrapped[1];
+  }
+  if (mode === "typst") {
+    var out = "";
+    for (var i = 0; i < text.length;) {
+      var quoted = /^"(?:\\.|[^"\\])*"/.exec(text.slice(i));
+      if (quoted) { out += quoted[0]; i += quoted[0].length; continue; }
+      var alias = labelLeanAliasAt(text, i);
+      if (alias) { out += alias.t; i += alias.len; continue; }
+      if (!mathWrapped && text.charAt(i) === "/") { out += '"/"'; i++; continue; }
+      if (!mathWrapped && /[A-Za-z]/.test(text.charAt(i))) {
+        var word = /^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/.exec(text.slice(i))[0];
+        var symbols = typeof LABEL_SYMBOL_CATALOG === "object" ? LABEL_SYMBOL_CATALOG.typst : null;
+        if (word.length > 1 && word !== "without" && !(symbols && symbols[word]) &&
+            !/^\s*\(/.test(text.slice(i + word.length))) out += JSON.stringify(word);
+        else out += word;
+        i += word.length;
+        continue;
+      }
+      out += text.charAt(i++);
+    }
+    return out;
+  }
+  return text;
+}
+
+function labelNativeLatexMath(text) {
+  var expression = labelPreviewExpression(text, "latex");
+  return /\\[A-Za-z]+\s*(?:\[[^\]]*\]\s*)?\{/.test(expression) ? expression : null;
+}
+
 function unicodeSymbolToLatex(ch) {
   if (Object.prototype.hasOwnProperty.call(UNICODE_TO_LATEX, ch)) return UNICODE_TO_LATEX[ch];
   var catalog = typeof LABEL_SYMBOL_CATALOG === "object" ? LABEL_SYMBOL_CATALOG : null;
-  if (catalog && catalog.unicodeToLatex && catalog.unicodeToLatex[ch]) return catalog.unicodeToLatex[ch];
   var code = ch.codePointAt(0);
   if (typeof greekLetterNames !== "undefined") {
-    if (code >= 945 && code <= 969) {
+    if (code >= 945 && code <= 969 && code !== 962) {
       var lowerIdx = code - 945 - (code > 962 ? 1 : 0);
       var lowerName = greekLetterNames[lowerIdx];
       if (lowerName) return lowerName === "Omicron" ? "o" : "\\" + lowerName.toLowerCase() + " ";
@@ -222,6 +296,7 @@ function unicodeSymbolToLatex(ch) {
       if (upperName) return romanFallback[upperName] || "\\" + upperName + " ";
     }
   }
+  if (catalog && catalog.unicodeToLatex && catalog.unicodeToLatex[ch]) return catalog.unicodeToLatex[ch];
   return null;
 }
 
@@ -326,7 +401,8 @@ function labelSymbolsToUnicode(text) {
 function labelTypstAliasesToUnicode(text) {
   var symbols = typeof LABEL_SYMBOL_CATALOG === "object" ? LABEL_SYMBOL_CATALOG.typst : null;
   if (!symbols) return String(text || "");
-  return String(text || "").replace(/[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/g, function (name) {
+  return String(text || "").replace(/"(?:\\.|[^"\\])*"|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/g, function (name) {
+    if (name.charAt(0) === '"') return name;
     return symbols[name] || name;
   });
 }
@@ -380,13 +456,24 @@ function labelTextWithLineBreakEscapes(text, mode, enabled) {
 }
 
 function labelAtomAt(text, pos, mode) {
+  if (mode !== "lean4" && text.charAt(pos) === "\\" && /[#$%&]/.test(text.charAt(pos + 1))) {
+    var punctuation = text.charAt(pos + 1);
+    return { raw: "\\" + punctuation, t: punctuation, latex: "\\" + punctuation, len: 2, greek: false };
+  }
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "_") return { raw: "_", t: "_", latex: "\\_", len: 2, greek: false };
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "^") return { raw: "^", t: "^", latex: "\\^{}", len: 2, greek: false };
+  if (mode !== "lean4" && text.slice(pos, pos + 9) === "\\setminus" &&
+      !/[A-Za-z]/.test(text.charAt(pos + 9))) return labelCommandAt(text, pos);
   if (text.charAt(pos) === "\\") {
     var leanAlias = labelLeanAliasAt(text, pos);
     if (leanAlias) return leanAlias;
   }
   if (mode === "typst") {
+    var quoted = /^"(?:[^"\\\u0000-\u001f]|\\["\\])*"/.exec(text.slice(pos));
+    if (quoted) {
+      var literal = JSON.parse(quoted[0]);
+      return { raw: quoted[0], t: literal, latex: literal, len: quoted[0].length, greek: false };
+    }
     var typstSymbol = labelTypstSymbolAt(text, pos);
     if (typstSymbol) return typstSymbol;
   }
@@ -482,6 +569,29 @@ function labelSegments(text, mode) {
   return segs;
 }
 
+function labelCanvasLayout(text, mode, interpretLineBreaks, sourceText, showMismatchesRaw, forceRaw) {
+  var source = sourceText == null ? text : sourceText;
+  var raw = showMismatchesRaw && (forceRaw || !!labelModeMismatch(source, mode));
+  var display = raw ? String(source == null ? "" : source) : labelTextWithLineBreakEscapes(text, mode, interpretLineBreaks);
+  var lines = display.split(/\r?\n/);
+  return {
+    text: display,
+    lines: lines,
+    segments: lines.map(function (line) {
+      return raw ? [{ t: line, sub: false, sup: false }] : labelSegments(line, mode);
+    }),
+  };
+}
+
+function labelCanvasWidth(c, text, mode, interpretLineBreaks, fontSize) {
+  var layout = labelCanvasLayout(text, mode, interpretLineBreaks, null, true);
+  var preview = typeof labelCompilerCheck === "function" ? labelCompilerCheck(text, mode || "latex", interpretLineBreaks) : null;
+  return layout.segments.reduce(function (width, segments, index) {
+    var entry = preview && preview.state === "ready" && preview.entries[index];
+    return Math.max(width, entry ? entry.image.width / entry.scale * fontSize / 24 : richTextWidth(c, segments, fontSize));
+  }, 0);
+}
+
 function richTextWidth(c, segs, fontSize) {
   var w = 0;
   for (var i = 0; i < segs.length; i++) {
@@ -527,7 +637,12 @@ function latexOfAtoms(atoms) {
 function labelToLatexMath(text, mode) {
   if (mode === "typst") {
     if (typeof TylaxConverter === "undefined") throw new Error("Tylax is not available for Typst-to-LaTeX conversion.");
-    return TylaxConverter.typstToLatex(labelTypstAliasesToUnicode(text));
+    var typstSource = /^\s*\$[\s\S]*\$\s*$/.test(text) ? text : labelPreviewExpression(text, "typst");
+    return TylaxConverter.typstToLatex(labelTypstAliasesToUnicode(typstSource));
+  }
+  if (mode === "latex") {
+    var nativeMath = labelNativeLatexMath(text);
+    if (nativeMath !== null) return nativeMath;
   }
   var segs = labelSegments(text, mode || "latex");
   var out = "";

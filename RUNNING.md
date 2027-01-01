@@ -5,8 +5,8 @@
 - Python 3.11 or newer
 - Git, to clone the repository
 
-Lean checking and Typst-label-to-LaTeX conversion have separate optional setup steps below.
-Node.js 20 or newer and npm are needed to build the additional browser image encoders.
+Lean checking, Typst label previews, and Typst-label-to-LaTeX conversion have separate optional setup steps below.
+Node.js 20 or newer and npm are needed to build the browser math preview and additional image encoders.
 
 ## Install and start
 
@@ -52,8 +52,18 @@ npm run build:image-codecs
 GitHub Pages builds these assets automatically. PNG, SVG, WebP, and JPEG do not require this build.
 Rebuild the codecs after updating the npm dependencies or their worker source.
 
+For browser LaTeX math validation and previews, build the KaTeX assets:
+
+```bash
+npm ci
+npm run build:math-preview
+```
+
+GitHub Pages builds these assets automatically. KaTeX supports a subset of LaTeX; preview validation does not
+replace compiling the exported document.
+
 The editor and its saved diagrams run in your browser; diagrams are stored in that browser's local storage. Keep the
-server running for regex conversion and the optional Lean buttons.
+server running for regex conversion, optional Typst previews, and the optional Lean buttons.
 
 Saved FSMs are compressed losslessly where it saves space; workspace JSON exports remain uncompressed and portable.
 If browser storage is full, first back up with **Your FSMs → Export all (.json)**, close other tabs of this site, then
@@ -80,6 +90,9 @@ Only expose the server on a network you trust.
 
 ## Optional integrations
 
+- **Typst label validation and previews:** With the same virtual environment activated that runs the server, install
+  `python -m pip install typst==0.15.2`. Restart the server and reload the page. These previews require the local
+  server and are unavailable on GitHub Pages; the editor falls back to its lightweight renderer when unavailable.
 - **Lean 4 checking:** Install Lean 4 with [elan](https://github.com/leanprover/elan), then install the Python
   integration with `python -m pip install -r requirements-lean.txt`. Restart the server afterwards. See the
   [PyPantograph installation notes](https://github.com/stanford-centaur/PyPantograph#installation).

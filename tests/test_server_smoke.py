@@ -1,6 +1,7 @@
 """Starts the real server on a free port and exercises it over HTTP.
 Standard library only. Run:  python3 -m unittest discover -s tests -t . -v"""
 import json
+import importlib.util
 import os
 import socket
 import subprocess
@@ -83,6 +84,16 @@ class ServerSmoke(unittest.TestCase):
         self.assertTrue(accepts(body["automaton"], "colour"))
         self.assertFalse(body["automaton"]["experimental"])
 
+    def test_regex_endpoint_minimized_dfa(self):
+        status, body = post(self.port, "/api/automata/regex",
+                            {"regex": "[a-z][a-z][a-z]", "mode": "dfa_minimized", "syntax": "python"})
+        self.assertEqual(status, 200, body)
+        machine = body["automaton"]
+        self.assertEqual(machine["type"], "dfa")
+        self.assertEqual((len(machine["nodes"]), len(machine["edges"])), (5, 130))
+        self.assertTrue(accepts(machine, "abc"))
+        self.assertFalse(accepts(machine, "ab"))
+
     def test_regex_endpoint_native_pyformlang_textbook_regex(self):
         status, body = post(
             self.port,
@@ -127,6 +138,16 @@ class ServerSmoke(unittest.TestCase):
     def test_unknown_endpoint_is_404(self):
         status, _ = post(self.port, "/api/nope", {})
         self.assertEqual(status, 404)
+
+    def test_typst_label_endpoint_checks_payload(self):
+        status, body = post(self.port, "/api/labels/typst", {"text": "q_(12)"})
+        self.assertEqual(status, 200, body)
+        if importlib.util.find_spec("typst"):
+            self.assertIn("<svg", body["svg"])
+        else:
+            self.assertIn("typst-py", body["unavailable"])
+        status, body = post(self.port, "/api/labels/typst", {"text": 12})
+        self.assertEqual(status, 400, body)
 
 
 class RegexWorkerTests(unittest.TestCase):
@@ -267,6 +288,39 @@ regex_worker.main()
             httpd.shutdown()
             thread.join()
             httpd.server_close()
+
+
+class TypstLabelWorkerTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("typst"), "optional typst-py dependency")
+    def test_compiles_math_and_reports_compiler_errors(self):
+        for expression in ("q_(12)", "q_{0}", "frac(a,b)", '"#"'):
+            with self.subTest(expression=expression):
+                result = server.run_typst_label_worker({"text": expression})
+                self.assertIn("<svg", result["svg"])
+        self.assertIn("delimiter", server.run_typst_label_worker({"text": "frac("})["error"])
+        for expression in ('#read("/etc/passwd")', '//"\n#read("/etc/passwd")', r'\" #read("x")', '`" #read("x")'):
+            with self.subTest(expression=expression):
+                self.assertIn("math only", server.run_typst_label_worker({"text": expression})["unavailable"])
+
+    def test_missing_dependency_is_reported_explicitly(self):
+        process = subprocess.run(
+            [sys.executable, "-S", server.TYPST_LABEL_WORKER], input='{"text":"q_0"}',
+            capture_output=True, text=True, timeout=10, check=True,
+        )
+        self.assertIn("typst-py", json.loads(process.stdout)["unavailable"])
+
+    def test_busy_and_timeout_are_reported(self):
+        slots = threading.BoundedSemaphore(1)
+        slots.acquire()
+        try:
+            with patch.object(server, "TYPST_LABEL_SLOTS", slots):
+                with self.assertRaises(server.RegexWorkerBusy):
+                    server.run_typst_label_worker({"text": "q_0"})
+        finally:
+            slots.release()
+        with patch.object(server.subprocess, "run", side_effect=subprocess.TimeoutExpired("typst", 10)):
+            with self.assertRaises(server.RegexWorkerTimeout):
+                server.run_typst_label_worker({"text": "q_0"})
 
 
 if __name__ == "__main__":

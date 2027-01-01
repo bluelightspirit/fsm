@@ -32,6 +32,8 @@ from thompson_port import compile_regex
 MAX_REGEX_LENGTH = 512
 MAX_STATES = 512
 MAX_TRANSITIONS = 2048
+MAX_INTERMEDIATE_DFA_STATES = 1024
+MAX_INTERMEDIATE_DFA_TRANSITIONS = 8192
 
 
 def _complete_dfa(
@@ -331,6 +333,24 @@ def _determinize_nfa(
     }
 
 
+def _minimize_complete_dfa(dfa: dict[str, Any]) -> dict[str, Any]:
+    from pyformlang.finite_automaton import DeterministicFiniteAutomaton, Symbol
+
+    machine = DeterministicFiniteAutomaton()
+    machine.add_start_state(dfa["starts"][0])
+    for state in dfa["accepts"]:
+        machine.add_final_state(state)
+    for edge in dfa["edges"]:
+        machine.add_transition(edge["from"], Symbol(edge["symbol"]), edge["to"])
+    result = _pyformlang_to_dict(machine.minimize())
+    result["alphabet"] = dfa["alphabet"][:]
+    if not result["accepts"]:
+        result["edges"] = [{"from": 0, "to": 0, "symbol": symbol} for symbol in result["alphabet"]]
+    else:
+        result = _complete_dfa(result)
+    return result
+
+
 def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
     expression = payload.get("regex", "")
     mode = payload.get("mode", "nfa")
@@ -340,8 +360,8 @@ def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Enter a regular expression first.")
     if len(expression) > MAX_REGEX_LENGTH:
         raise ValueError(f"Regular expressions are limited to {MAX_REGEX_LENGTH} characters.")
-    if mode not in ("nfa", "dfa", "moore", "mealy"):
-        raise ValueError("Choose ε-NFA, DFA, Moore, or Mealy output.")
+    if mode not in ("nfa", "dfa", "dfa_minimized", "moore", "mealy"):
+        raise ValueError("Choose ε-NFA, DFA, minimized DFA, Moore, or Mealy output.")
     if syntax not in ("theory", "python", "pyformlang", "pyfoma"):
         raise ValueError("Choose Pyformlang PythonRegex, Pyformlang Regex, PyFoma-style, or formal (theory, experimental) regex syntax.")
     if syntax == "theory":
@@ -353,13 +373,23 @@ def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
     else:
         nfa = _build_python_nfa(expression)
 
-    deterministic_output = mode in ("dfa", "moore", "mealy")
+    deterministic_output = mode in ("dfa", "dfa_minimized", "moore", "mealy")
     if deterministic_output:
         # Use the same explicit epsilon-closure subset construction for both
         # regex syntax. This guarantees one transition per state/symbol,
         # which is essential for valid DFA, Moore, and Mealy output.
-        automaton = _determinize_nfa(nfa, max_states=MAX_STATES, max_transitions=MAX_TRANSITIONS)
-        automaton = _complete_dfa(automaton, max_states=MAX_STATES, max_transitions=MAX_TRANSITIONS)
+        minimizing = mode == "dfa_minimized"
+        state_limit = MAX_INTERMEDIATE_DFA_STATES if minimizing else MAX_STATES
+        transition_limit = MAX_INTERMEDIATE_DFA_TRANSITIONS if minimizing else MAX_TRANSITIONS
+        try:
+            automaton = _determinize_nfa(nfa, max_states=state_limit, max_transitions=transition_limit)
+            automaton = _complete_dfa(automaton, max_states=state_limit, max_transitions=transition_limit)
+        except ValueError as exc:
+            if minimizing:
+                raise ValueError(f"Intermediate DFA limit exceeded: {exc}") from exc
+            raise
+        if minimizing:
+            automaton = _minimize_complete_dfa(automaton)
     else:
         automaton = nfa
 
@@ -389,7 +419,7 @@ def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
     else:
         nodes = [{"id": i, "name": f"q{i}", "accepting": i in accepts_set} for i in range(total_states)]
     return {
-        "type": mode,
+        "type": "dfa" if mode == "dfa_minimized" else mode,
         "syntax": syntax,
         "experimental": syntax == "theory",
         "nodes": nodes,

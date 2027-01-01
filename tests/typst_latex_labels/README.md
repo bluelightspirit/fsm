@@ -33,11 +33,12 @@ The script requires CeTZ 0.4.2 and MiTeX 0.2.8 in Typst's package cache, and
 reports the following observed limitations rather than treating them as successful
 round trips:
 
-- Unicode-mode `α` exported to Typst currently becomes MiTeX `\mupalpha`,
-  which MiTeX 0.2.8 rejects.
 - Tylax converts Typst `vec(a,b)` to `\vec{a}{b}`, not a two-element vector.
-- The canvas parser treats Typst `frac(a,b)` as text; multiline Typst exports
-  use that parser and do not preserve the fraction structure.
+- When typst-py or the local server is unavailable, the fallback canvas parser
+  treats Typst `frac(a,b)` as text. Native Typst export preserves the fraction.
+
+Unicode Greek letters including `α` are mapped to standard LaTeX commands for
+MiTeX; the round-trip fixture compiles representative letters and variants.
 
 ## Local Tylax setup
 

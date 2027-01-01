@@ -2,12 +2,15 @@
   "name": "fsm-designer-image-encoders",
   "private": true,
   "scripts": {
-    "build:image-codecs": "node scripts/build-image-codecs.mjs"
+    "build:image-codecs": "node scripts/build-image-codecs.mjs",
+    "build:math-preview": "node scripts/build-math-preview.mjs"
   },
   "dependencies": {
     "@jsquash/avif": "3.0.0",
     "@jsquash/jxl": "2.0.0",
     "gifenc": "1.0.3",
+    "html2canvas": "1.4.1",
+    "katex": "0.19.8",
     "pako": "1.0.11",
     "upng-js": "2.1.0",
     "utif": "3.1.0"

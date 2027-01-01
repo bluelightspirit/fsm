@@ -40,6 +40,9 @@ test("common set symbols, ASCII arrows, and Unicode subscripts remain supported"
   assert.equal(context.labelSegments("\\cup", "latex")[0].t, "∪");
   assert.equal(context.labelSegments("->", "latex")[0].t, "→");
   assert.equal(context.labelToLatexMath("q₁₂", "lean4"), "q_{12}");
+  assert.equal(context.labelSegments(String.raw`\Sigma \setminus \{o\}`, "latex")[0].t.trim(), "Σ ∖ {o}");
+  assert.equal(context.labelUnwrapMath('$"alpha"$', "typst"), '"alpha"');
+  assert.equal(context.labelTypstAliasesToUnicode('"alpha" alpha'), '"alpha" α');
 });
 
 test("the full LaTeX and Typst catalogs render named symbols", () => {
@@ -58,4 +61,111 @@ test("Lean aliases and direct Unicode handle literal braces and supplementary sy
   assert.equal(supplementary.t, "𝔸");
   assert.equal(supplementary.atoms.length, 1);
   assert.equal(context.labelToLatexMath("𝔸", "lean4"), "\\BbbA");
+  assert.equal(context.labelToLatexMath("αβΩ", "lean4"), "\\alpha \\beta \\Omega ");
+});
+
+test("mode mismatch checks flag distinctive foreign markup but allow shared or literal syntax", () => {
+  const latex = String.raw`$\Sigma \setminus \{a\}$`;
+  const typst = "$Sigma without {a}$";
+  assert.match(context.labelModeMismatch(latex, "typst"), /LaTeX/);
+  assert.match(context.labelModeMismatch(latex, "lean4"), /Unicode mode/);
+  assert.match(context.labelModeMismatch(typst, "latex"), /Typst math/);
+  assert.match(context.labelModeMismatch("$q_{12}$", "typst"), /LaTeX subscript/);
+  assert.match(context.labelModeMismatch("$q_(12)$", "latex"), /Typst math/);
+  for (const [label, mode] of [
+    [latex, "latex"], [typst, "typst"], ["$q_0$", "latex"], ["$q_0$", "typst"],
+    ["q_{0}", "lean4"], [String.raw`\alpha`, "lean4"], [String.raw`\alpha`, "typst"],
+    [' $"\\Sigma"$ ', "typst"],
+    ["α", "lean4"], ["Σ ∖ {a}", "lean4"],
+  ]) {
+    assert.equal(context.labelModeMismatch(label, mode), "", `${mode}: ${label}`);
+  }
+});
+
+test("compiler inputs preserve native math and normalize plain Typst labels", () => {
+  assert.equal(context.labelPreviewExpression("$frac(a,b)$", "typst"), "frac(a,b)");
+  assert.equal(context.labelPreviewExpression("q_0 / even", "typst"), 'q_0 "/" "even"');
+  assert.equal(context.labelPreviewExpression(String.raw`\alpha`, "typst"), "α");
+  assert.equal(context.labelToLatexMath(String.raw`$\frac{a}{b}$`, "latex"), String.raw`\frac{a}{b}`);
+  assert.equal(context.labelToLatexMath(String.raw`\sqrt{x}`, "latex"), String.raw`\sqrt{x}`);
+});
+
+test("canvas draws mismatched labels literally, but keeps valid and export rendering", () => {
+  context.window = context;
+  context.document = {};
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, "../src/main/fsm.js"), "utf8"),
+    context,
+    { filename: "src/main/fsm.js" },
+  );
+  context.styleStateFontSize = 20;
+  context.styleLinkFontSize = 16;
+  context.styleFontCSS = (size) => `${size}px serif`;
+  context.constrainToMargins = false;
+  const drawn = [];
+  const canvas = {
+    measureText: (text) => ({ width: text.length * 10 }),
+    fillText: (text) => drawn.push(text),
+  };
+  const latex = String.raw`$\Sigma \setminus \{a\}$`;
+  const typst = "$Sigma without {a}$";
+  for (const [label, mode, angle] of [[latex, "typst", null], [latex, "lean4", 0], [typst, "latex", 0]]) {
+    drawn.length = 0;
+    context.drawText(canvas, label, 0, 0, angle, false, mode, true);
+    assert.deepEqual(drawn, [label]);
+  }
+  drawn.length = 0;
+  context.drawText(canvas, latex, 0, 0, null, false, "latex", true);
+  assert.equal(drawn.join("").trim(), "Σ ∖ {a}");
+  drawn.length = 0;
+  context.drawText(canvas, "q_{0}", 0, 0, null, false, "lean4", true);
+  assert.equal(drawn.join(""), "q_{0}");
+  drawn.length = 0;
+  context.drawText(canvas, "processed/3", 0, 0, null, false, "lean4", true, latex);
+  assert.deepEqual(drawn, [latex]);
+  const multiline = "$q_{12}$\n" + String.raw`a\nb`;
+  drawn.length = 0;
+  context.drawText(canvas, multiline, 0, 0, null, false, "typst", true);
+  assert.deepEqual(drawn, ["$q_{12}$", String.raw`a\nb`]);
+  assert.equal(context.labelCanvasWidth(canvas, multiline, "typst", true, 20), 80);
+
+  const exported = [];
+  const exporter = { measureText: canvas.measureText, advancedFillText: (text) => exported.push(text) };
+  context.drawText(exporter, latex, 0, 0, null, false, "typst", true);
+  assert.deepEqual(exported, [latex]);
+});
+
+test("compiler status changes invalidate labels and drive the canvas preview", () => {
+  vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, "../src/main/label_preview.js"), "utf8"),
+    context,
+    { filename: "src/main/label_preview.js" },
+  );
+  context.setTimeout = () => 1;
+  const text = "$q_0$";
+  let check = context.labelCompilerCheck(text, "latex", true);
+  assert.equal(check.state, "pending");
+  const entry = check.entries[0];
+  entry.state = "invalid";
+  entry.message = "parse error";
+  assert.equal(context.labelCompilerCheck(text, "latex", true).message, "parse error");
+  const drawn = [], images = [];
+  const canvas = {
+    measureText: (value) => ({ width: value.length * 10 }),
+    fillText: (value) => drawn.push(value),
+    drawImage: (...args) => images.push(args),
+    fillStyle: "#000000",
+  };
+  context.drawText(canvas, text, 0, 0, null, false, "latex", true);
+  assert.deepEqual(drawn, [text]);
+  entry.state = "ready";
+  entry.image = { width: 48, height: 48 };
+  entry.scale = 2;
+  context.labelPreviewColoredImage = () => entry.image;
+  drawn.length = 0;
+  context.drawText(canvas, text, 0, 0, null, false, "latex", true);
+  assert.equal(drawn.length, 0);
+  assert.equal(images.length, 1);
+  assert.equal(images[0][3], 20);
+  assert.equal(context.labelCompilerCheck("q_{0}", "lean4", true), null);
 });

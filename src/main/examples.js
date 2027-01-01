@@ -171,11 +171,24 @@ var FSM_REGEX_EXAMPLES = [
 function fsmExampleDataWithLabelMode(example, labelMode) {
   var data = JSON.parse(JSON.stringify(example.data));
   data.labelModeDefault = labelMode;
-  data.nodes.forEach(function (node) { node.labelMode = labelMode; });
-  data.links.forEach(function (link) { link.labelMode = labelMode; });
+  data.nodes.forEach(function (node, index) {
+    if (labelMode !== "lean4") {
+      var name = node.text.replace(/[₀-₉]/g, function (digit) {
+        return String(digit.charCodeAt(0) - 0x2080);
+      });
+      node.text = automataGeneratedStateName(name, index, labelMode);
+    }
+    node.labelMode = labelMode;
+  });
+  data.links.forEach(function (link) {
+    if (link.type !== "StartLink" && labelMode !== "lean4") {
+      link.text = automataGeneratedTransitionLabel(link.text, labelMode, data.automataType);
+    }
+    link.labelMode = labelMode;
+  });
   return data;
 }
 
 function fsmRegexExampleOutputMode(example, selection) {
-  return selection === "nfa" || selection === "dfa" ? selection : example.mode || "nfa";
+  return selection === "nfa" || selection === "dfa" || selection === "dfa_minimized" ? selection : example.mode || "nfa";
 }

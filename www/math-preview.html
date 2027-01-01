@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="vendor/katex/katex-embedded.css">
+  <script src="vendor/katex/katex.min.js"></script>
+  <script src="vendor/katex/html2canvas.min.js"></script>
+  <style>body { margin: 0; } #label { display: inline-block; font-size: 24px; white-space: nowrap; color: black; }</style>
+</head>
+<body>
+  <div id="label"></div>
+  <script>
+    async function renderLatexPreview(text) {
+      if (typeof katex === "undefined" || typeof html2canvas === "undefined") {
+        throw new Error("KaTeX preview assets are missing. Run npm ci and npm run build:math-preview.");
+      }
+      if (!Array.from(document.styleSheets).some(function (sheet) { return sheet.href && sheet.href.includes("katex-embedded.css"); })) {
+        throw new Error("KaTeX preview styles are missing. Run npm ci and npm run build:math-preview.");
+      }
+      var label = document.getElementById("label");
+      label.innerHTML = katex.renderToString(text, { output: "html", throwOnError: true, trust: false, maxSize: 20 });
+      await document.fonts.ready;
+      var fonts = Array.from(document.fonts);
+      if (!fonts.some(function (font) { return font.family === "KaTeX_Main"; }) ||
+          fonts.some(function (font) { return font.status === "error"; })) {
+        throw new Error("KaTeX preview fonts failed to load; rebuild the math-preview assets.");
+      }
+      var bounds = label.getBoundingClientRect();
+      if (bounds.width > 2048 || bounds.height > 512) {
+        throw new Error("The KaTeX label exceeds the preview dimensions (2048 × 512 pixels at the base size).");
+      }
+      return html2canvas(label, { backgroundColor: null, logging: false, scale: 2 });
+    }
+  </script>
+</body>
+</html>

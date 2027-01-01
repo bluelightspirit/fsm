@@ -92,16 +92,23 @@ function releaseCanvasControlFocus() {
   resetCaret();
 }
 
-function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode, interpretLineBreaks) {
+function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode, interpretLineBreaks, sourceText) {
   // State and arrow labels can contain actual newlines or mode-specific escape sequences.
   var fontSize = angleOrNull == null ? styleStateFontSize : styleLinkFontSize;
-  var displayText = labelTextWithLineBreakEscapes(originalText, labelMode, interpretLineBreaks);
-  var lines = displayText.split(/\r?\n/);
-  var lineSegments = [], widths = [], width = 0;
+  var source = sourceText == null ? originalText : sourceText;
+  var canvasContext = typeof c.drawImage === "function" && !("advancedFillText" in c);
+  var preview = canvasContext && typeof labelCompilerCheck === "function"
+    ? labelCompilerCheck(source, labelMode || "latex", interpretLineBreaks) : null;
+  var layout = labelCanvasLayout(originalText, labelMode, interpretLineBreaks, sourceText,
+    !("advancedFillText" in c), !!(preview && preview.state === "invalid"));
+  var displayText = layout.text, lines = layout.lines, lineSegments = layout.segments;
+  var showPreview = preview && preview.state === "ready" && source === originalText;
+  var widths = [], heights = [], width = 0, totalHeight = 0;
   for (var li = 0; li < lines.length; li++) {
-    var segs = labelSegments(lines[li], labelMode);
-    lineSegments.push(segs);
-    widths.push(richTextWidth(c, segs, fontSize));
+    var image = showPreview && preview.entries[li];
+    widths.push(image ? image.image.width / image.scale * fontSize / 24 : richTextWidth(c, lineSegments[li], fontSize));
+    heights.push(image ? Math.max(fontSize * 1.15, image.image.height / image.scale * fontSize / 24) : fontSize * 1.15);
+    totalHeight += heights[li];
     width = Math.max(width, widths[li]);
   }
 
@@ -125,7 +132,7 @@ function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode, int
   // midpoint falls in a side, top, bottom, or inter-page margin.
   if (angleOrNull != null && constrainToMargins && typeof pageHeightPx === "function") {
     var halfLabelWidth = width / 2 + 3;
-    var halfLabelHeight = Math.max(fontSize / 2, lines.length * fontSize * 0.575) + 3;
+    var halfLabelHeight = Math.max(fontSize / 2, totalHeight / 2) + 3;
     var firstPageMargins = marginsForPage(0);
     var firstPageOrigin = pageOrigin(0);
     var printableLeft = firstPageOrigin.x + firstPageMargins.left * PX_PER_INCH;
@@ -166,8 +173,10 @@ function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode, int
 
   // Draw each line centered around the same anchor.
   var lastCaretX = centerX, lastCaretY = y;
+  var lineTop = -totalHeight / 2;
   for (var line = 0; line < lines.length; line++) {
-    var offset = (line - (lines.length - 1) / 2) * fontSize * 1.15;
+    var offset = lineTop + heights[line] / 2;
+    lineTop += heights[line];
     var lineX = centerX, lineY = y + offset;
     if (angleOrNull != null) {
       lineX -= Math.sin(angleOrNull) * offset;
@@ -175,6 +184,11 @@ function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode, int
     }
     if ("advancedFillText" in c) {
       c.advancedFillText(lines[line], lines[line], lineX, lineY, angleOrNull, labelMode);
+    } else if (showPreview && preview.entries[line]) {
+      var entry = preview.entries[line];
+      var imageHeight = entry.image.height / entry.scale * fontSize / 24;
+      c.drawImage(labelPreviewColoredImage(entry, c.fillStyle), lineX - widths[line] / 2, lineY - imageHeight / 2, widths[line], imageHeight);
+      if (line === lines.length - 1) { lastCaretX = lineX + widths[line] / 2; lastCaretY = lineY; }
     } else {
       var startX = Math.round(lineX - widths[line] / 2);
       var baselineY = Math.round(lineY + fontSize * 0.3);

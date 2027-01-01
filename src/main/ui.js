@@ -185,7 +185,7 @@ function wireUI() {
     setSidebarTab("your");
     automataGenerateRegex(null, {
       regex: expression,
-      mode: selectedOutput === "dfa" ? "dfa" : "nfa",
+      mode: fsmRegexExampleOutputMode({}, selectedOutput),
       syntax: exampleRegexSyntax ? exampleRegexSyntax.value : "python",
       labelMode: exampleLabelMode ? exampleLabelMode.value : "lean4",
       button: exampleRegexGenerate,

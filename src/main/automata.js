@@ -22,8 +22,16 @@ function automataEpsilon(symbol, labelMode) {
 }
 
 function automataSplitLabel(label) {
-  var parts = [], current = "", braceDepth = 0;
+  var parts = [], current = "", braceDepth = 0, quoted = false, escaped = false;
   String(label || "").split("").forEach(function (ch) {
+    if (quoted) {
+      current += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') quoted = false;
+      return;
+    }
+    if (ch === '"') { quoted = true; current += ch; return; }
     if (ch === "{") braceDepth++;
     else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
     if ((ch === "," || ch === "\n" || ch === "\r") && braceDepth === 0) {
@@ -39,11 +47,28 @@ function automataExpandSymbolToken(token, alphabet) {
   var value = String(token || "").trim();
   var math = /^\$([\s\S]*)\$$/.exec(value) || /^\\\(([\s\S]*)\\\)$/.exec(value) || /^\\\[([\s\S]*)\\\]$/.exec(value);
   if (math) value = math[1].trim();
-  value = value.replace(/\\Sigma\b|\bSigma\b/g, "Σ").replace(/\\setminus\b|\bwithout\b/g, "∖");
+  function quotedAlphabetSymbol(symbol) {
+    if (!/^"(?:[^"\\\u0000-\u001f]|\\["\\])*"$/.test(symbol)) return null;
+    var decoded = JSON.parse(symbol);
+    return alphabet.indexOf(decoded) >= 0 ? decoded : null;
+  }
+  var quoted = quotedAlphabetSymbol(value);
+  if (quoted !== null) return [quoted];
+  value = value.replace(/^(?:\\Sigma\b|Sigma\b)/, "Σ")
+    .replace(/^(Σ\s*)(?:\\setminus\b|without\b)/, "$1∖");
   if (value === "Σ") return alphabet.slice();
-  var match = /^Σ\s*(?:-|−|∖|\\)\s*\{([\s\S]*)\}$/.exec(value);
-  if (!match) return [value];
-  var excluded = automataSplitLabel(match[1]);
+  var match = /^Σ\s*(?:-|−|∖|\\)\s*\\?\{([\s\S]*?)\\?\}$/.exec(value);
+  function alphabetSymbol(symbol) {
+    if (alphabet.indexOf(symbol) >= 0) return symbol;
+    var quotedSymbol = quotedAlphabetSymbol(symbol);
+    if (quotedSymbol !== null) return quotedSymbol;
+    if (/^\\[#$%&_]$/.test(symbol) && alphabet.indexOf(symbol.charAt(1)) >= 0) return symbol.charAt(1);
+    if (typeof labelSymbolsToUnicode !== "function") return symbol;
+    var decoded = labelSymbolsToUnicode(symbol);
+    return alphabet.indexOf(decoded) >= 0 ? decoded : symbol;
+  }
+  if (!match) return [alphabetSymbol(value)];
+  var excluded = automataSplitLabel(match[1]).map(alphabetSymbol);
   return alphabet.filter(function (symbol) { return excluded.indexOf(symbol) < 0; });
 }
 
@@ -146,7 +171,19 @@ function automataBuildModel() {
   var type = automataSelectedType();
   var nodeIds = new Map();
   nodes.forEach(function (node, i) { nodeIds.set(node, i); });
-  var edges = [], starts = [];
+  var edges = [], starts = [], labelIssues = [], labelWarnings = [], labelPending = 0;
+  function checkLabel(obj, description) {
+    if (typeof labelModeMismatch !== "function") return;
+    var issue = labelModeMismatch(obj.text, obj.labelMode || "latex");
+    if (issue) labelIssues.push({ description: description, message: issue });
+    else if (typeof labelCompilerCheck === "function") {
+      var check = labelCompilerCheck(obj.text, obj.labelMode || "latex", obj.interpretLineBreaks);
+      if (check && check.state === "invalid") labelIssues.push({ description: description, message: check.message });
+      else if (check && check.state === "unavailable" && labelWarnings.indexOf(check.message) < 0) labelWarnings.push(check.message);
+      else if (check && check.state === "pending") labelPending++;
+    }
+  }
+  nodes.forEach(function (node, i) { checkLabel(node, "State " + (i + 1)); });
   links.forEach(function (link) {
     if (link instanceof StartLink) {
       var startIndex = nodeIds.get(link.node);
@@ -157,6 +194,7 @@ function automataBuildModel() {
     if (link instanceof SelfLink) from = to = nodeIds.get(link.node);
     else if (link instanceof Link) { from = nodeIds.get(link.nodeA); to = nodeIds.get(link.nodeB); }
     else return;
+    checkLabel(link, "Arrow " + (from + 1) + " → " + (to + 1));
     var explicitAlphabet = automataAlphabetInputSymbols();
     var symbols = automataTransitionLabelTokens(link).reduce(function (all, token) {
       var parts = automataTransitionParts(token, type);
@@ -183,6 +221,9 @@ function automataBuildModel() {
     accepts: nodes.map(function (node, i) { return node.isAcceptState ? i : -1; }).filter(function (i) { return i >= 0; }),
     edges: edges,
     inferredAlphabet: inferred,
+    labelIssues: labelIssues,
+    labelWarnings: labelWarnings,
+    labelPending: labelPending,
   };
 }
 
@@ -216,6 +257,14 @@ function automataWeightStatus(model, type) {
 
 function automataAnalyze(model, type, alphabet) {
   var errors = [], warnings = [], n = model.nodes.length;
+  var issues = model.labelIssues || [];
+  if (issues.length) {
+    errors.push(issues.length + " label(s) may not match their selected input mode or could not be parsed: " +
+      issues.slice(0, 3).map(function (issue) { return issue.description + ": " + issue.message; }).join(" ") +
+      (issues.length > 3 ? " See highlighted labels in States & arrows." : ""));
+  }
+  (model.labelWarnings || []).forEach(function (message) { warnings.push("Label preview unavailable: " + message); });
+  if (model.labelPending) warnings.push("Compiler checks pending for " + model.labelPending + " label(s).");
   var deterministicType = type === "dfa" || type === "moore" || type === "mealy";
   if (!n) errors.push("Add at least one state.");
   if (!model.starts.length) errors.push("No start arrow is assigned.");
@@ -315,7 +364,7 @@ function refreshAutomataPanel(force, manualValidationRequest) {
   var model = automataBuildModel();
   var mode = document.getElementById("automata-type").value;
   var alphaInputEl = document.getElementById("automata-alphabet");
-  var signature = JSON.stringify({ nodes: model.nodes, starts: model.starts, edges: model.edges, mode: mode, alpha: alphaInputEl ? alphaInputEl.value : "" });
+  var signature = JSON.stringify({ nodes: model.nodes, starts: model.starts, edges: model.edges, labelIssues: model.labelIssues, labelWarnings: model.labelWarnings, labelPending: model.labelPending, mode: mode, alpha: alphaInputEl ? alphaInputEl.value : "" });
   if (typeof automataRefreshSimulationPanel === "function") {
     automataRefreshSimulationPanel(model, signature, mode);
   }
@@ -661,7 +710,42 @@ function automataGeneratedStateName(name, index, labelMode) {
 }
 
 function automataGeneratedTransitionLabel(text, labelMode, machineType) {
-  if ((labelMode === "latex" || labelMode === "typst") && machineType !== "mealy") {
+  if (labelMode === "latex" || labelMode === "typst") {
+    function formatSymbol(symbol) {
+      if (symbol === "ε") return labelMode === "latex" ? "\\varepsilon" : "epsilon";
+      if (labelMode === "latex" && /^[#$%&_]$/.test(symbol)) return "\\" + symbol;
+      if (labelMode === "latex" && Array.from(symbol).length === 1 && typeof unicodeSymbolToLatex === "function") {
+        return (unicodeSymbolToLatex(symbol) || symbol).trim();
+      }
+      if (labelMode === "typst" && typeof greekLetterNames !== "undefined" && symbol.length === 1) {
+        var code = symbol.charCodeAt(0);
+        if (code >= 945 && code <= 969 && code !== 962) {
+          return greekLetterNames[code - 945 - (code > 962 ? 1 : 0)].toLowerCase();
+        }
+      }
+      if (labelMode === "typst" && /^[A-Za-z]{2,}$/.test(symbol)) return '"' + symbol + '"';
+      if (labelMode === "typst" && /^[#$%&_{}]$/.test(symbol)) return JSON.stringify(symbol);
+      return symbol;
+    }
+    if (machineType === "mealy") {
+      var changed = false;
+      var transitions = automataSplitLabel(text).map(function (token) {
+        var slash = token.indexOf("/");
+        if (slash < 0) return token;
+        var symbol = token.slice(0, slash).trim();
+        var formatted = formatSymbol(symbol);
+        if (formatted !== symbol) changed = true;
+        return formatted + token.slice(slash);
+      });
+      return changed ? "$" + transitions.join(",") + "$" : text;
+    }
+    var complement = /^Σ ∖ \{([\s\S]*)\}$/.exec(text);
+    if (text === "Σ") text = labelMode === "latex" ? "\\Sigma" : "Sigma";
+    else if (complement) {
+      var excluded = automataSplitLabel(complement[1]).map(formatSymbol).join(",");
+      text = labelMode === "latex" ? "\\Sigma \\setminus \\{" + excluded + "\\}"
+        : "Sigma without {" + excluded + "}";
+    } else text = automataSplitLabel(text).map(formatSymbol).join(",");
     return "$" + text + "$";
   }
   return text;
@@ -887,7 +971,7 @@ function ensureRegexSyntaxSelect() {
   if (!modeSelect) return null;
   var select = document.createElement("select");
   select.id = "automata-regex-syntax";
-  select.title = "Choose Pyformlang PythonRegex (Python syntax), Pyformlang Regex (textbook syntax), PyFoma-style, or formal-theory regex. Each supports ε-NFA, DFA, Moore, and Mealy output.";
+  select.title = "Choose Pyformlang PythonRegex (Python syntax), Pyformlang Regex (textbook syntax), PyFoma-style, or formal-theory regex. Each supports ε-NFA, DFA, minimized DFA, Moore, and Mealy output.";
   [["python", "Pyformlang PythonRegex (Python syntax)"], ["pyformlang", "Pyformlang Regex (textbook)"], ["pyfoma", "PyFoma-style regex"], ["theory", "Formal (theory) regex (experimental)"]].forEach(function (pair) {
     var opt = document.createElement("option");
     opt.value = pair[0]; opt.textContent = pair[1];
@@ -899,10 +983,22 @@ function ensureRegexSyntaxSelect() {
   return select;
 }
 
-// Lean verification currently only covers theory-syntax ep-NFA output
-// (lean_regex_check.py's by-decide equality theorem against
-// RegexNFA.compileRegex). DFA mode gets this disabled until the DFA path
-// has its own proof mechanism, rather than a confusing failure message.
+var regexLeanChecking = false;
+function syncRegexLeanButton() {
+  var btn = document.getElementById("automata-regex-lean");
+  var syntaxSelect = document.getElementById("automata-regex-syntax");
+  if (!btn || !syntaxSelect) return;
+  var modeSelect = document.getElementById("automata-regex-mode");
+  var mode = modeSelect ? modeSelect.value : "nfa";
+  var supported = syntaxSelect.value === "theory" && (mode === "nfa" || mode === "dfa");
+  btn.disabled = !supported || regexLeanChecking;
+  btn.title = supported
+    ? "Check that Python and Lean agree exactly on this construction (ε-NFA, plus the DFA step when DFA output is selected)"
+    : mode === "dfa_minimized"
+      ? "Lean's regex-construction check does not verify minimization or sink completion."
+      : "Regex-construction verification supports only formal syntax with ε-NFA or DFA output";
+}
+
 function ensureRegexLeanButton(syntaxSelect) {
   var existing = document.getElementById("automata-regex-lean");
   if (existing) return existing;
@@ -914,20 +1010,10 @@ function ensureRegexLeanButton(syntaxSelect) {
   btn.addEventListener("click", automataVerifyRegexWithLean);
   syntaxSelect.insertAdjacentElement("afterend", btn);
 
-  function sync() {
-    var modeSelect = document.getElementById("automata-regex-mode");
-    var syntax = syntaxSelect.value;
-    var mode = modeSelect ? modeSelect.value : "nfa";
-    var supported = syntax === "theory" && (mode === "nfa" || mode === "dfa");
-    btn.disabled = !supported;
-    btn.title = supported
-      ? "Check that Python and Lean agree exactly on this construction (\u03b5-NFA, plus the DFA step when DFA output is selected)"
-      : "Regex-construction verification supports only formal syntax with ε-NFA or DFA output";
-  }
-  syntaxSelect.addEventListener("change", sync);
+  syntaxSelect.addEventListener("change", syncRegexLeanButton);
   var modeSelect = document.getElementById("automata-regex-mode");
-  if (modeSelect) modeSelect.addEventListener("change", sync);
-  sync();
+  if (modeSelect) modeSelect.addEventListener("change", syncRegexLeanButton);
+  syncRegexLeanButton();
   return btn;
 }
 
@@ -936,7 +1022,8 @@ function automataVerifyRegexWithLean() {
   var btn = document.getElementById("automata-regex-lean");
   var expression = input.value.trim();
   if (!expression) { automataStatusMessage = "Enter a regular expression first."; refreshAutomataPanel(true); return; }
-  btn.disabled = true;
+  regexLeanChecking = true;
+  syncRegexLeanButton();
   automataStatusMessage = "Verifying this construction with Lean (this can take a while on a cold PyPantograph start)\u2026";
   refreshAutomataPanel(true);
   fetch("/api/automata/lean-regex-check", {
@@ -954,7 +1041,8 @@ function automataVerifyRegexWithLean() {
       refreshAutomataPanel(true);
     })
     .finally(function () {
-      btn.disabled = false;
+      regexLeanChecking = false;
+      syncRegexLeanButton();
     });
 }
 
@@ -977,6 +1065,7 @@ function automataGenerateRegex(nameOverride, options) {
   input.value = expression;
   if (modeSelect) modeSelect.value = mode;
   if (syntaxSelect) syntaxSelect.value = syntax;
+  syncRegexLeanButton();
   if (labelModeSelect && options.labelMode) labelModeSelect.value = options.labelMode;
   button.disabled = true;
   var engineLabel = syntax === "theory" ? "the experimental formal-theory engine"

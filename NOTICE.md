@@ -20,6 +20,11 @@ Its JPEG XL WebAssembly contains libjxl 0.13.0, Brotli, Highway, and skcms. Thei
 applicable patent notices are included in `licenses/image-codecs/`; the build copies them and
 the npm packages' licenses into `www/vendor/image-codecs/licenses/` for redistribution.
 
+## Browser math preview (included in built assets)
+
+KaTeX and html2canvas are MIT-licensed. The math-preview build copies their licenses to
+`www/vendor/katex/` along with the browser assets and embedded KaTeX fonts.
+
 ## Used, but not included (installed separately)
 
 | Component | License | How it is used |
@@ -28,6 +33,7 @@ the npm packages' licenses into `www/vendor/image-codecs/licenses/` for redistri
 | **Pyformlang** | MIT | `requirements.txt` installs it; `src/python/automata_integration.py` uses `PythonRegex` for Pyformlang-style regexes, and generated export scripts use its finite-automaton and FST APIs. No Pyformlang code is copied into this repository. |
 | **PyFoma** | Apache-2.0 | `requirements.txt` installs it; `src/python/automata_integration.py` uses `FST.re` for the PyFoma-style regex syntax. Generated scripts use its public `FST` and `State` APIs. No PyFoma code is copied into this repository. |
 | **Lean 4** | Apache-2.0 | Installed by you through [elan](https://github.com/leanprover/elan); PyPantograph runs it. The Lean source this project sends for checking (embedded in `src/python/lean_regex_check.py`) was written for this project. |
+| **typst-py / Typst** | Apache-2.0 | Optional Python binding used by the local server for Typst math label validation and preview. |
 
 PyPantograph and Lean are not redistributed here, so their license texts and NOTICE files are not shipped with this
 repository. **If you redistribute them together with this project** (for example in a container image or an

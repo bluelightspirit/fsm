@@ -3,8 +3,9 @@ import runpy
 import unittest
 from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
-from automata_integration import regex_to_automaton
+from automata_integration import _minimize_complete_dfa, regex_to_automaton
 
 
 HARNESS = runpy.run_path(str(
@@ -13,6 +14,72 @@ HARNESS = runpy.run_path(str(
 
 
 class RegexMatrix(unittest.TestCase):
+    def test_production_minimized_dfa_languages_and_minimality(self):
+        for case in HARNESS["project_cases"]():
+            for syntax in HARNESS["PROJECT_SYNTAXES"]:
+                with self.subTest(case=case.name, syntax=syntax):
+                    original = HARNESS["compile_project_case"](case, syntax, "dfa")
+                    minimized = HARNESS["compile_project_case"](case, syntax, "dfa_minimized")
+                    states = [node["id"] for node in minimized["nodes"]]
+                    self.assertEqual(minimized["type"], "dfa")
+                    self.assertIsNone(HARNESS["distinguishing_word"](original, minimized))
+                    self.assertEqual(minimized["alphabet"], original["alphabet"])
+                    self.assertEqual(len(minimized["starts"]), 1)
+                    self.assertCountEqual(
+                        [(e["from"], e["symbol"]) for e in minimized["edges"]],
+                        [(state, symbol) for state in states for symbol in minimized["alphabet"]],
+                    )
+                    reachable = set(minimized["starts"])
+                    while True:
+                        expanded = reachable | {e["to"] for e in minimized["edges"] if e["from"] in reachable}
+                        if expanded == reachable:
+                            break
+                        reachable = expanded
+                    self.assertEqual(reachable, set(states))
+                    for index, state in enumerate(states):
+                        for other in states[index + 1:]:
+                            self.assertIsNotNone(HARNESS["distinguishing_word"](
+                                {**minimized, "starts": [state]}, {**minimized, "starts": [other]}))
+
+    def test_minimized_dfa_budget_and_output_limits(self):
+        pattern = "[a-z][a-z][a-z]"
+        minimized = regex_to_automaton({"regex": pattern, "syntax": "python", "mode": "dfa_minimized"})
+        self.assertEqual((len(minimized["nodes"]), len(minimized["edges"])), (5, 130))
+        with patch("automata_integration.MAX_INTERMEDIATE_DFA_TRANSITIONS", 100):
+            with self.assertRaisesRegex(ValueError, "Intermediate DFA limit exceeded"):
+                regex_to_automaton({"regex": pattern, "syntax": "python", "mode": "dfa_minimized"})
+        with patch("automata_integration.MAX_INTERMEDIATE_DFA_STATES", 1):
+            with self.assertRaisesRegex(ValueError, "Intermediate DFA limit exceeded"):
+                regex_to_automaton({"regex": "a", "syntax": "theory", "mode": "dfa_minimized"})
+        with patch("automata_integration.MAX_STATES", 1):
+            with self.assertRaisesRegex(ValueError, "limit is 1"):
+                regex_to_automaton({"regex": "a", "syntax": "theory", "mode": "dfa_minimized"})
+        with patch("automata_integration.MAX_TRANSITIONS", 1):
+            with self.assertRaisesRegex(ValueError, "1-transition limit"):
+                regex_to_automaton({"regex": "a", "syntax": "theory", "mode": "dfa_minimized"})
+
+    def test_minimizer_preserves_atomic_tokens_and_empty_alphabet(self):
+        for symbol in ("ab", "epsilon", "$"):
+            machine = {"states": 3, "starts": [0], "accepts": [1], "alphabet": [symbol],
+                       "edges": [{"from": 0, "to": 1, "symbol": symbol},
+                                 {"from": 1, "to": 2, "symbol": symbol},
+                                 {"from": 2, "to": 2, "symbol": symbol}]}
+            result = _minimize_complete_dfa(machine)
+            self.assertEqual(result["alphabet"], [symbol])
+            self.assertIsNone(HARNESS["distinguishing_word"](machine, result))
+        for accepts in ([], [0]):
+            machine = {"states": 1, "starts": [0], "accepts": accepts, "alphabet": [], "edges": []}
+            result = _minimize_complete_dfa(machine)
+            self.assertEqual(result["alphabet"], [])
+            self.assertEqual(result["edges"], [])
+            self.assertIsNone(HARNESS["distinguishing_word"](machine, result))
+        machine = {"states": 2, "starts": [0], "accepts": [], "alphabet": ["a"],
+                   "edges": [{"from": 0, "to": 1, "symbol": "a"}, {"from": 1, "to": 1, "symbol": "a"}]}
+        result = _minimize_complete_dfa(machine)
+        self.assertEqual(result["states"], 1)
+        self.assertEqual(result["edges"], [{"from": 0, "to": 0, "symbol": "a"}])
+        self.assertIsNone(HARNESS["distinguishing_word"](machine, result))
+
     def test_project_dialects_and_output_modes(self):
         for case in HARNESS["project_cases"]():
             for syntax in HARNESS["PROJECT_SYNTAXES"]:

@@ -23,8 +23,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 WWW = os.path.join(ROOT, "www")
 BUILD_SCRIPT = os.path.join(ROOT, "src", "python", "build.py")
 REGEX_WORKER = os.path.join(ROOT, "src", "python", "regex_worker.py")
+TYPST_LABEL_WORKER = os.path.join(ROOT, "src", "python", "typst_label_worker.py")
 REGEX_TIMEOUT_SECONDS = 10
 REGEX_WORKER_SLOTS = threading.BoundedSemaphore(2)
+TYPST_LABEL_SLOTS = threading.BoundedSemaphore(2)
 
 
 class RegexWorkerBusy(Exception):
@@ -33,6 +35,30 @@ class RegexWorkerBusy(Exception):
 
 class RegexWorkerTimeout(Exception):
     pass
+
+
+def run_typst_label_worker(payload):
+    if not TYPST_LABEL_SLOTS.acquire(blocking=False):
+        raise RegexWorkerBusy("Typst preview is busy; try again.")
+    try:
+        try:
+            process = subprocess.run(
+                [sys.executable, TYPST_LABEL_WORKER], input=json.dumps(payload),
+                capture_output=True, text=True, timeout=10,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RegexWorkerTimeout("Typst label preview exceeded its 10-second time limit.") from exc
+        if process.returncode:
+            raise RuntimeError("Typst preview worker failed: " + process.stderr.strip()[:500])
+        try:
+            result = json.loads(process.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("Typst preview worker returned invalid JSON.") from exc
+        if not isinstance(result, dict) or not any(isinstance(result.get(key), str) for key in ("svg", "error", "unavailable")):
+            raise RuntimeError("Typst preview worker returned an invalid response.")
+        return result
+    finally:
+        TYPST_LABEL_SLOTS.release()
 
 
 def run_regex_worker(payload):
@@ -110,7 +136,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         endpoint = urlparse(self.path).path
-        if endpoint not in ("/api/lean/check", "/api/automata/regex", "/api/automata/lean-regex-check"):
+        if endpoint not in ("/api/lean/check", "/api/automata/regex", "/api/automata/lean-regex-check", "/api/labels/typst"):
             self._send_json(404, {"error": "Not found"})
             return
         try:
@@ -119,7 +145,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._send_json(413, {"error": "Request must be between 1 byte and 512 KB"})
                 return
             payload = json.loads(self.rfile.read(size).decode("utf-8"))
-            if endpoint == "/api/lean/check":
+            if endpoint == "/api/labels/typst":
+                if not isinstance(payload, dict) or not isinstance(payload.get("text"), str) or len(payload["text"]) > 4096:
+                    raise ValueError("A Typst math label must be a string of at most 4096 characters.")
+                result = run_typst_label_worker(payload)
+                self._send_json(200, result)
+            elif endpoint == "/api/lean/check":
                 result = check_with_pypantograph(payload)
                 self._send_json(200, {"lean": result})
             elif endpoint == "/api/automata/lean-regex-check":

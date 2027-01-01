@@ -16,7 +16,7 @@ const context = {
     removeItem: (key) => values.delete(key),
   },
 };
-for (const file of ["../src/main/workspace.js", "../src/main/examples.js"]) {
+for (const file of ["../src/main/workspace.js", "../src/main/automata.js", "../src/main/examples.js"]) {
   vm.runInNewContext(
     fs.readFileSync(path.join(__dirname, file), "utf8"),
     context,
@@ -41,10 +41,11 @@ test("example label preference updates a copy without changing the preset", () =
   assert.equal(data.labelModeDefault, "typst");
   assert.ok(data.nodes.every((node) => node.labelMode === "typst"));
   assert.ok(data.links.every((link) => link.labelMode === "typst"));
+  assert.equal(data.nodes[0].text, "$q_0$");
   assert.ok(example.data.nodes.every((node) => node.labelMode === "lean4"));
 });
 
-test("Mealy and Moore examples are editable, valid, and produce their documented outputs", () => {
+test("examples and generated machines preserve semantics in all label modes", () => {
   class Node {
     constructor(x, y) { this.x = x; this.y = y; }
   }
@@ -69,10 +70,13 @@ test("Mealy and Moore examples are editable, valid, and produce their documented
     },
     document: { getElementById: (id) => fields[id] || null },
     normalizeLabelMode: (mode) => mode,
+    greekLetterNames: ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta",
+      "Iota", "Kappa", "Lambda", "Mu", "Nu", "Xi", "Omicron", "Pi", "Rho",
+      "Sigma", "Tau", "Upsilon", "Phi", "Chi", "Psi", "Omega"],
     applyStyle() {}, setPageSize() {}, setPageCount() {}, setPageMargins() {},
     setConstrainToMargins() {}, PAGE_MARGIN_PRESETS: { apa: {} }, constrainToMargins: false,
   };
-  for (const file of ["workspace.js", "examples.js", "label.js", "automata.js", "save.js"]) {
+  for (const file of ["workspace.js", "examples.js", "label.js", "label_catalog.js", "automata.js", "save.js"]) {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/main", file), "utf8"), c);
   }
   c.Workspace.init();
@@ -115,6 +119,135 @@ test("Mealy and Moore examples are editable, valid, and produce their documented
       assert.notEqual(example.data.nodes[0].text, "edited");
     }
   }
+
+  for (const labelMode of ["latex", "typst", "lean4"]) {
+    for (const name of ["ε-NFA for a or b", "Greek-symbol labels"]) {
+      const example = c.FSM_EXAMPLES.find((item) => item.name === name);
+      const data = c.fsmExampleDataWithLabelMode(example, labelMode);
+      const id = c.Workspace.createWithData(example.name, data);
+      c.Workspace.switchTo(id);
+      c.deserializeState(c.Workspace.loadActive());
+      const model = c.automataBuildModel();
+      const report = c.automataAnalyze(model, data.automataType, c.automataAlphabet(model));
+      assert.equal(report.valid, true, `${name} (${labelMode}): ${report.errors.join("; ")}`);
+      if (name === "Greek-symbol labels") {
+        assert.deepEqual(Array.from(model.edges, (edge) => edge.symbol), ["α", "β"]);
+        assert.equal(data.links[1].text, labelMode === "latex" ? String.raw`$\alpha,\beta$`
+          : labelMode === "typst" ? "$alpha,beta$" : "α, β");
+      } else {
+        assert.equal(data.links[1].text, labelMode === "latex" ? String.raw`$\varepsilon$`
+          : labelMode === "typst" ? "$epsilon$" : "ε");
+      }
+    }
+  }
+
+  Object.assign(c, {
+    pageWidthPx: () => 800, pageHeightPx: () => 600, MAX_PAGES: 10,
+    nodeRadius: 30, styleStateFontSize: 16, pageMargins: { left: 0, right: 0, top: 0, bottom: 0 },
+    PX_PER_INCH: 96, flushHistory() {}, saveBackup: () => true,
+    getStyle: () => ({}), pageSizeKey: "letter", pagesLayOutHorizontally: () => false,
+    pageMarginsForExport: () => ({}), History: { reset() {} }, snapshotJSON: () => "{}",
+    draw() {}, refreshAutomataPanel() {}, autoCurveBidirectionalLink() {},
+  });
+  const generated = {
+    type: "dfa", nodes: [{ name: "q0" }, { name: "q1", accepting: true }], starts: [0],
+    edges: ["a", "b", "o"].flatMap((symbol) => [
+      { from: 0, to: symbol === "o" ? 0 : 1, symbol },
+      { from: 1, to: 1, symbol },
+    ]),
+  };
+  for (const mode of ["latex", "typst", "lean4"]) {
+    c.automataCreateWorkspace("Generated", generated, ["a", "b", "o"], mode);
+    const data = c.Workspace.loadActive();
+    const label = data.links.find((link) => link.type === "Link").text;
+    assert.equal(label, mode === "latex" ? String.raw`$\Sigma \setminus \{o\}$`
+      : mode === "typst" ? "$Sigma without {o}$" : "Σ ∖ {o}");
+    const model = c.automataBuildModel();
+    const report = c.automataAnalyze(model, "dfa", c.automataAlphabet(model));
+    assert.equal(report.valid, true, `${mode}: ${report.errors.join("; ")}`);
+    assert.deepEqual(
+      Array.from(model.edges, (edge) => `${edge.from}/${edge.symbol}/${edge.to}`).sort(),
+      generated.edges.map((edge) => `${edge.from}/${edge.symbol}/${edge.to}`).sort(),
+    );
+  }
+  c.automataCreateWorkspace("Mode switch", generated, ["a", "b", "o"], "latex");
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/main/names.js"), "utf8"), c);
+  c.commitHistory = () => {};
+  const originalLabels = c.links.map((link) => link.text);
+  c.setAllLabelModes("typst");
+  let switchedModel = c.automataBuildModel();
+  let switchedReport = c.automataAnalyze(switchedModel, "dfa", c.automataAlphabet(switchedModel));
+  assert.equal(switchedReport.valid, false);
+  assert.match(switchedReport.errors.join(" "), /selected input mode.*LaTeX/);
+  assert.deepEqual(Array.from(c.links, (link) => link.text), Array.from(originalLabels));
+  c.setAllLabelModes("lean4");
+  switchedModel = c.automataBuildModel();
+  switchedReport = c.automataAnalyze(switchedModel, "dfa", c.automataAlphabet(switchedModel));
+  assert.equal(switchedReport.valid, false);
+  assert.match(switchedReport.errors.join(" "), /Unicode mode/);
+  c.setAllLabelModes("latex");
+  switchedModel = c.automataBuildModel();
+  assert.equal(c.automataAnalyze(switchedModel, "dfa", c.automataAlphabet(switchedModel)).valid, true);
+  c.nodes[0].text = "$q_{12}$";
+  c.setObjectLabelMode(c.nodes[0], "typst");
+  switchedModel = c.automataBuildModel();
+  switchedReport = c.automataAnalyze(switchedModel, "dfa", c.automataAlphabet(switchedModel));
+  assert.match(switchedReport.errors.join(" "), /State 1:.*LaTeX subscript/);
+  c.setObjectLabelMode(c.nodes[0], "latex");
+  assert.equal(c.automataAnalyze(c.automataBuildModel(), "dfa", c.automataAlphabet(c.automataBuildModel())).valid, true);
+  const latexArrow = c.links.find((link) => link.text.includes("setminus"));
+  c.setObjectLabelMode(latexArrow, "typst");
+  switchedModel = c.automataBuildModel();
+  assert.match(c.automataAnalyze(switchedModel, "dfa", c.automataAlphabet(switchedModel)).errors.join(" "), /Arrow .*LaTeX/);
+  c.setObjectLabelMode(latexArrow, "latex");
+  assert.equal(c.automataAnalyze(c.automataBuildModel(), "dfa", c.automataAlphabet(c.automataBuildModel())).valid, true);
+  c.automataCreateWorkspace("Typst switch", generated, ["a", "b", "o"], "typst");
+  c.setAllLabelModes("latex");
+  switchedModel = c.automataBuildModel();
+  switchedReport = c.automataAnalyze(switchedModel, "dfa", c.automataAlphabet(switchedModel));
+  assert.equal(switchedReport.valid, false);
+  assert.match(switchedReport.errors.join(" "), /Typst math/);
+  c.setAllLabelModes("typst");
+  switchedModel = c.automataBuildModel();
+  assert.equal(c.automataAnalyze(switchedModel, "dfa", c.automataAlphabet(switchedModel)).valid, true);
+  const atomic = {
+    type: "dfa", nodes: [{ name: "q0" }, { name: "q1" }], starts: [0],
+    edges: ["alpha", "beta", "x"].flatMap((symbol) => [
+      { from: 0, to: symbol === "alpha" ? 0 : 1, symbol },
+      { from: 1, to: 1, symbol },
+    ]),
+  };
+  c.automataCreateWorkspace("Atomic symbols", atomic, ["alpha", "beta", "x"], "typst");
+  assert.equal(c.Workspace.loadActive().links.find((link) => link.type === "Link").text,
+    '$Sigma without {"alpha"}$');
+  const atomicModel = c.automataBuildModel();
+  assert.equal(c.automataAnalyze(atomicModel, "dfa", c.automataAlphabet(atomicModel)).valid, true);
+  assert.deepEqual(
+    Array.from(atomicModel.edges, (edge) => `${edge.from}/${edge.symbol}/${edge.to}`).sort(),
+    atomic.edges.map((edge) => `${edge.from}/${edge.symbol}/${edge.to}`).sort(),
+  );
+  const mealy = {
+    type: "mealy", nodes: [{ name: "q0" }], starts: [0],
+    edges: [{ from: 0, to: 0, symbol: "α/accept" }, { from: 0, to: 0, symbol: "β/reject" }],
+  };
+  for (const mode of ["latex", "typst", "lean4"]) {
+    c.automataCreateWorkspace("Greek Mealy", mealy, ["α", "β"], mode);
+    const data = c.Workspace.loadActive();
+    assert.equal(data.links[1].text, mode === "latex" ? String.raw`$\alpha/accept,\beta/reject$`
+      : mode === "typst" ? "$alpha/accept,beta/reject$" : "α/accept,β/reject");
+    const model = c.automataBuildModel();
+    assert.equal(c.automataAnalyze(model, "mealy", c.automataAlphabet(model)).valid, true);
+    assert.deepEqual(Array.from(model.edges, (edge) => edge.symbol), ["α/accept", "β/reject"]);
+  }
+  for (const mode of ["latex", "typst"]) {
+    for (const symbol of ["#", "$", "%", "&", "_", "alpha"]) {
+      const text = c.automataGeneratedTransitionLabel(symbol, mode, "dfa");
+      const tokens = c.automataTransitionLabelTokens({ text, labelMode: mode });
+      assert.deepEqual(Array.from(c.automataExpandSymbolToken(tokens[0], [symbol])), [symbol], `${mode}: ${text}`);
+      const displayed = Array.from(c.labelSegments(text, mode), (part) => part.t).join("");
+      assert.equal(displayed, symbol, `${mode}: ${text}`);
+    }
+  }
 });
 
 test("regex output preference can use a preset, NFA, or DFA", () => {
@@ -123,6 +256,8 @@ test("regex output preference can use a preset, NFA, or DFA", () => {
   assert.equal(context.fsmRegexExampleOutputMode(example, "suggested"), "dfa");
   assert.equal(context.fsmRegexExampleOutputMode(example, "nfa"), "nfa");
   assert.equal(context.fsmRegexExampleOutputMode(example, "dfa"), "dfa");
+  assert.equal(context.fsmRegexExampleOutputMode(example, "dfa_minimized"), "dfa_minimized");
+  assert.equal(context.fsmRegexExampleOutputMode({}, "dfa_minimized"), "dfa_minimized");
 });
 
 test("regex example catalog stays within backend conversion limits", () => {

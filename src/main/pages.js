@@ -468,7 +468,7 @@ function nodeColumnCopies(node, page, margins) {
   if (gap <= 0) return [{ x: node.x, columnIndex: null }];
   var textWidth = 0;
   if (typeof canvas !== "undefined" && canvas && typeof labelSegments === "function") {
-    textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || "", node.labelMode), styleStateFontSize);
+    textWidth = labelCanvasWidth(canvas.getContext("2d"), node.text || "", node.labelMode, node.interpretLineBreaks, styleStateFontSize);
   }
   var reach = Math.max(nodeRadius, textWidth / 2) + 2;
   var offsetX = pageOrigin(page).x;
@@ -555,7 +555,7 @@ function constrainNodeToMargins(node) {
   var scale = typeof styleDiagramScale === "number" && isFinite(styleDiagramScale) ? styleDiagramScale : 1;
   var textWidth = 0;
   if (canvas && typeof labelSegments === "function") {
-    textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || "", node.labelMode), styleStateFontSize);
+    textWidth = labelCanvasWidth(canvas.getContext("2d"), node.text || "", node.labelMode, node.interpretLineBreaks, styleStateFontSize);
   }
   var insetX = Math.max(nodeRadius, textWidth / 2) * scale + 2;
   var insetY = Math.max(nodeRadius, styleStateFontSize * 0.75) * scale + 2;
