@@ -3,7 +3,7 @@ var __namesRows = [];
 var labelModeDefault = "latex";
 
 function normalizeLabelMode(mode) {
-  return mode === "typst" ? "typst" : "latex";
+  return mode === "typst" || mode === "lean4" ? mode : "latex";
 }
 
 function labelModeOf(obj) {
@@ -13,6 +13,17 @@ function labelModeOf(obj) {
 function setObjectLabelMode(obj, mode) {
   if (!obj) return;
   obj.labelMode = normalizeLabelMode(mode);
+  draw();
+  commitHistory();
+}
+
+function lineBreakInterpretationOf(obj) {
+  return !obj || obj.interpretLineBreaks !== false;
+}
+
+function toggleObjectLineBreakInterpretation(obj) {
+  if (!obj) return;
+  obj.interpretLineBreaks = !lineBreakInterpretationOf(obj);
   draw();
   commitHistory();
 }
@@ -81,7 +92,14 @@ function buildNamesRow(obj) {
   modeButton.type = "button";
   modeButton.style.cssText = "font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
   modeButton.addEventListener("click", function () {
-    setObjectLabelMode(obj, labelModeOf(obj) === "latex" ? "typst" : "latex");
+    var modes = ["latex", "typst", "lean4"];
+    setObjectLabelMode(obj, modes[(modes.indexOf(labelModeOf(obj)) + 1) % modes.length]);
+  });
+  var lineBreakButton = document.createElement("button");
+  lineBreakButton.type = "button";
+  lineBreakButton.style.cssText = "font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
+  lineBreakButton.addEventListener("click", function () {
+    toggleObjectLineBreakInterpretation(obj);
   });
   var del = document.createElement("button");
   del.type = "button";
@@ -94,8 +112,9 @@ function buildNamesRow(obj) {
   row.appendChild(desc);
   row.appendChild(input);
   row.appendChild(modeButton);
+  row.appendChild(lineBreakButton);
   row.appendChild(del);
-  return { obj: obj, row: row, desc: desc, input: input, modeButton: modeButton };
+  return { obj: obj, row: row, desc: desc, input: input, modeButton: modeButton, lineBreakButton: lineBreakButton };
 }
 
 // Called from draw(). Rebuilds the rows only when the set of objects changes,
@@ -132,8 +151,16 @@ function refreshNamesPanel() {
     if (r.input.rows !== Math.max(1, Math.min(5, lineCount))) r.input.rows = Math.max(1, Math.min(5, lineCount));
     var isSel = r.obj === selectedObject || (typeof selectedNodes !== "undefined" && selectedNodes.indexOf(r.obj) >= 0);
     r.row.style.background = isSel ? "rgba(99,102,241,0.18)" : "transparent";
-    r.modeButton.textContent = labelModeOf(r.obj) === "typst" ? "Typst" : "LaTeX";
-    r.modeButton.title = "This label uses " + (labelModeOf(r.obj) === "typst" ? "Typst" : "LaTeX") + " syntax in Typst export. Click to switch.";
+    var mode = labelModeOf(r.obj);
+    var modeName = mode === "typst" ? "Typst" : mode === "lean4" ? "Unicode" : "LaTeX";
+    r.modeButton.textContent = modeName;
+    r.modeButton.title = "This label uses " + modeName + " input. Click to cycle LaTeX, Typst, and Lean 4 / direct Unicode.";
+    var interpretsBreaks = lineBreakInterpretationOf(r.obj);
+    var breakSyntax = mode === "typst" ? "\\" : mode === "lean4" ? "\\n" : "\\\\";
+    r.lineBreakButton.textContent = interpretsBreaks ? "↵" : "↵×";
+    r.lineBreakButton.title = (interpretsBreaks ? "Interpret " : "Keep literal ") +
+      breakSyntax + " as a line break for this label. Click to toggle.";
+    r.lineBreakButton.setAttribute("aria-label", "Line-break escapes " + (interpretsBreaks ? "on" : "off"));
   }
   updateLabelModeButton();
 }
@@ -151,9 +178,9 @@ function wireNamesUI() {
   heading.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;";
   var allModes = document.createElement("select");
   allModes.id = "select-all-label-mode";
-  allModes.title = "Set every state and transition label's Typst export syntax";
+  allModes.title = "Set every state and transition label's input syntax";
   allModes.setAttribute("aria-label", "Set syntax for all state and transition labels");
-  [["", "Set all labels…"], ["latex", "All labels: LaTeX"], ["typst", "All labels: Typst"]].forEach(function (option) {
+  [["", "Set all labels…"], ["latex", "All labels: LaTeX"], ["typst", "All labels: Typst"], ["lean4", "All labels: Lean 4 / Unicode"]].forEach(function (option) {
     var item = document.createElement("option");
     item.value = option[0];
     item.textContent = option[1];

@@ -68,6 +68,7 @@ StartLink.prototype.draw = function (c) {
     textAngle,
     selectedObject == this,
     this.labelMode,
+    this.interpretLineBreaks,
   );
 
   // draw the head of the arrow

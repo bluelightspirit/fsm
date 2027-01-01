@@ -31,19 +31,31 @@ Link.prototype._linkCenters = function () {
   var ph = pageHeightPx(), gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
   var reach = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
   function candidates(node) {
-    var out = [{ x: node.x, y: node.y }];
+    var out = [];
+    function addAt(y) {
+      var page = Math.max(0, Math.min(pageCount - 1, Math.floor(y / ph)));
+      var margins = typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins;
+      var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(node, page, margins) : [node.x];
+      centers.forEach(function (x) { out.push({ x: x, y: y }); });
+    }
+    addAt(node.y);
     for (var p = 0; p + 1 < pageCount; p++) {
       var nextTop = (p + 1) * ph + pageMargins.top * PX_PER_INCH;
       var priorBottom = (p + 1) * ph - pageMargins.bottom * PX_PER_INCH;
-      if (Math.abs(node.y - nextTop) <= reach) out.push({ x: node.x, y: node.y - gap });
-      if (Math.abs(node.y - priorBottom) <= reach) out.push({ x: node.x, y: node.y + gap });
+      if (Math.abs(node.y - nextTop) <= reach) addAt(node.y - gap);
+      if (Math.abs(node.y - priorBottom) <= reach) addAt(node.y + gap);
     }
     return out;
   }
-  function choose(node, highY) {
+  function choose(node, highY, towardX) {
     var list = candidates(node), best = list[0];
     for (var i = 1; i < list.length; i++) {
       if (highY ? list[i].y > best.y : list[i].y < best.y) best = list[i];
+      else if (list[i].y === best.y) {
+        if (towardX > node.x && list[i].x > best.x) best = list[i];
+        else if (towardX < node.x && list[i].x < best.x) best = list[i];
+        else if (towardX === node.x && Math.abs(list[i].x - node.x) < Math.abs(best.x - node.x)) best = list[i];
+      }
     }
     return best;
   }
@@ -51,7 +63,7 @@ Link.prototype._linkCenters = function () {
   // source side toward the fragment on the destination side. This lets the
   // curve continue across the printable-area gap instead of ending in it.
   var down = this.nodeB.y >= this.nodeA.y;
-  var a = choose(this.nodeA, !down), b = choose(this.nodeB, down);
+  var a = choose(this.nodeA, !down, this.nodeB.x), b = choose(this.nodeB, down, this.nodeA.x);
   return { a: a, b: b };
 };
 
@@ -68,12 +80,19 @@ Link.prototype._visibleCirclePoint = function (node, center, toward, inset, pref
   var right = pageWidthPx() - pageMargins.right * PX_PER_INCH - pad;
   var reach = Math.max(radius, styleStateFontSize * 0.75) + 2;
   var gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
-  var circleCenters = [{ x: node.x, y: node.y }];
+  var circleCenters = [];
+  function addCircleCenters(y) {
+    var page = Math.max(0, Math.min(pageCount - 1, Math.floor(y / ph)));
+    var margins = typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins;
+    var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(node, page, margins) : [node.x];
+    centers.forEach(function (x) { circleCenters.push({ x: x, y: y }); });
+  }
+  addCircleCenters(node.y);
   for (var p = 0; p + 1 < pageCount; p++) {
     var nextTop = (p + 1) * ph + pageMargins.top * PX_PER_INCH;
     var priorBottom = (p + 1) * ph - pageMargins.bottom * PX_PER_INCH;
-    if (Math.abs(node.y - nextTop) <= reach) circleCenters.push({ x: node.x, y: node.y - gap });
-    if (Math.abs(node.y - priorBottom) <= reach) circleCenters.push({ x: node.x, y: node.y + gap });
+    if (Math.abs(node.y - nextTop) <= reach) addCircleCenters(node.y - gap);
+    if (Math.abs(node.y - priorBottom) <= reach) addCircleCenters(node.y + gap);
   }
   preferredPage = preferredPage == null
     ? Math.max(0, Math.min(pageCount - 1, Math.floor(node.y / ph)))
@@ -86,13 +105,24 @@ Link.prototype._visibleCirclePoint = function (node, center, toward, inset, pref
     var page = Math.max(0, Math.min(pageCount - 1, Math.floor(circleCenter.y / ph)));
     var top = page * ph + pageMargins.top * PX_PER_INCH + pad;
     var bottom = (page + 1) * ph - pageMargins.bottom * PX_PER_INCH - pad;
+    var columns = typeof printableColumnRects === "function"
+      ? printableColumnRects(page, typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins)
+      : [];
+    var column = null;
+    if (columns.length === 2) {
+      column = columns[0];
+      if (Math.abs(columns[1].x + columns[1].width / 2 - circleCenter.x) <
+          Math.abs(columns[0].x + columns[0].width / 2 - circleCenter.x)) column = columns[1];
+    }
     var targetAngle = Math.atan2(toward.y - circleCenter.y, toward.x - circleCenter.x);
     for (var i = 0; i < 720; i++) {
       var angle = Math.PI * 2 * i / 720;
       var x = circleCenter.x + Math.cos(angle) * radius, y = circleCenter.y + Math.sin(angle) * radius;
       if (x < left || x > right || y < top || y > bottom) continue;
+      if (column && (x < column.x + pad || x > column.x + column.width - pad)) continue;
       var delta = Math.atan2(Math.sin(angle - targetAngle), Math.cos(angle - targetAngle));
-      var score = Math.abs(page - preferredPage) * 100 + delta * delta;
+      var centerDistance = Math.hypot(circleCenter.x - center.x, circleCenter.y - center.y);
+      var score = Math.abs(page - preferredPage) * 100 + centerDistance + delta * delta;
       if (score < bestScore) { bestScore = score; best = { x: x, y: y }; }
     }
   });
@@ -227,10 +257,11 @@ Link.prototype.setAnchorPoint = function (x, y) {
 
 Link.prototype.getEndPointsAndCircle = function () {
   if (this.perpendicularPart == 0 && !this.curvePoints) {
-    var midX = (this.nodeA.x + this.nodeB.x) / 2;
-    var midY = (this.nodeA.y + this.nodeB.y) / 2;
-    var start = this.nodeA.closestPointOnCircle(midX, midY);
-    var end = this.nodeB.closestPointOnCircle(midX, midY);
+    var centers = this._linkCenters();
+    var sourcePage = Math.max(0, Math.min(pageCount - 1, Math.floor(centers.a.y / pageHeightPx())));
+    var targetPage = Math.max(0, Math.min(pageCount - 1, Math.floor(centers.b.y / pageHeightPx())));
+    var start = this._visibleCirclePoint(this.nodeA, centers.a, centers.b, 0, sourcePage);
+    var end = this._visibleCirclePoint(this.nodeB, centers.b, centers.a, styleArrowSize || 0, targetPage);
     return {
       hasCircle: false,
       startX: start.x,
@@ -343,7 +374,7 @@ Link.prototype.draw = function (c) {
     var textX = (middle.startX + 3 * middle.control1X + 3 * middle.control2X + middle.endX) / 8;
     var textY = (middle.startY + 3 * middle.control1Y + 3 * middle.control2Y + middle.endY) / 8;
     var textAngle = Math.atan2(stuff.endY - stuff.startY, stuff.endX - stuff.startX);
-    drawText(c, this.text, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode);
+    drawText(c, this.text, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode, this.interpretLineBreaks);
   } else if (stuff.hasCircle) {
     var startAngle = stuff.startAngle;
     var endAngle = stuff.endAngle;
@@ -361,6 +392,7 @@ Link.prototype.draw = function (c) {
       textAngle,
       selectedObject == this,
       this.labelMode,
+      this.interpretLineBreaks,
     );
   } else {
     var textX = (stuff.startX + stuff.endX) / 2;
@@ -377,6 +409,7 @@ Link.prototype.draw = function (c) {
       textAngle + this.lineAngleAdjust,
       selectedObject == this,
       this.labelMode,
+      this.interpretLineBreaks,
     );
   }
   if (stuff.hasCurve && (c.canvas !== canvas ? includeCurveHandlesInExports : false)) this.drawCurveHandles(c);

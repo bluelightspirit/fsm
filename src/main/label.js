@@ -39,6 +39,7 @@ var LABEL_LATEX_COMMANDS = [
   ["\\subset", "⊂", "\\subset "],
   ["\\supset", "⊃", "\\supset "],
   ["\\mapsto", "↦", "\\mapsto "],
+  ["\\nabla", "∇", "\\nabla "],
   ["\\otimes", "⊗", "\\otimes "],
   ["\\approx", "≈", "\\approx "],
   ["\\models", "⊨", "\\models "],
@@ -91,6 +92,7 @@ var LABEL_ASCII_SHORTCUTS = [
 ];
 
 var UNICODE_TO_LATEX = {
+  "∇": "\\nabla ",
   "∖": "\\setminus ",
   "ε": "\\varepsilon ",
   "ϵ": "\\epsilon ",
@@ -237,6 +239,43 @@ function labelAsciiShortcutAt(text, pos) {
   return null;
 }
 
+// Interpret each label mode's newline escape without changing its stored text.
+function labelTextWithLineBreakEscapes(text, mode, enabled) {
+  var value = String(text == null ? "" : text);
+  if (enabled === false) return value;
+  mode = mode || "latex";
+  var out = "";
+  for (var i = 0; i < value.length;) {
+    if (value.charAt(i) !== "\\") {
+      out += value.charAt(i++);
+      continue;
+    }
+    var command = labelCommandAt(value, i) || greekAt(value, i);
+    if (command) {
+      out += command.raw;
+      i += command.len;
+      continue;
+    }
+    if (value.charAt(i + 1) === "n") {
+      out += "\n";
+      i += 2;
+      continue;
+    }
+    if ((mode === "latex" || mode === "typst") && value.charAt(i + 1) === "\\") {
+      out += "\n";
+      i += 2;
+      continue;
+    }
+    if (mode === "typst") {
+      out += "\n";
+      i++;
+      continue;
+    }
+    out += value.charAt(i++);
+  }
+  return out;
+}
+
 function labelAtomAt(text, pos) {
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "_") return { raw: "_", t: "_", latex: "\\_", len: 2, greek: false };
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "^") return { raw: "^", t: "^", latex: "\\^{}", len: 2, greek: false };
@@ -262,10 +301,30 @@ function labelSegments(text, mode) {
   var a;
   while (i < text.length) {
     var ch = text.charAt(i);
+    if (/[₀-₉]/.test(ch)) {
+      var subscriptText = "";
+      while (i < text.length && /[₀-₉]/.test(text.charAt(i))) {
+        var digit = String.fromCharCode(text.charCodeAt(i) - 0x2080 + 0x30);
+        subscriptText += digit;
+        i++;
+      }
+      atoms.push({ raw: subscriptText, t: subscriptText, latex: subscriptText, sub: true, sup: false, greek: false });
+      continue;
+    }
+    if (mode === "lean4" && ch === "_" && /[0-9]/.test(text.charAt(i + 1))) {
+      var leanDigits = "";
+      while (i + 1 < text.length && /[0-9]/.test(text.charAt(i + 1))) {
+        leanDigits += text.charAt(i + 1);
+        i++;
+      }
+      atoms.push({ raw: leanDigits, t: leanDigits, latex: leanDigits, sub: true, sup: false, greek: false });
+      i++;
+      continue;
+    }
     if ((ch === "_" || ch === "^") && i + 1 < text.length) {
       var isSub = ch === "_";
       var open = text.charAt(i + 1);
-      if (open === "{" || open === "(") {
+      if ((open === "{" || open === "(") && mode !== "lean4") {
         var close = open === "{" ? "}" : ")";
         i += 2;
         while (i < text.length && text.charAt(i) !== close) {
@@ -278,15 +337,18 @@ function labelSegments(text, mode) {
         i += 1; // skip the closing bracket
         continue;
       }
-      a = labelAtomAt(text, i + 1);
-      a.sub = isSub;
-      a.sup = !isSub;
-      atoms.push(a);
-      i += 1 + a.len;
-      continue;
+      if (!(mode === "lean4" && (open === "{" || open === "("))) {
+        a = labelAtomAt(text, i + 1);
+        a.sub = isSub;
+        a.sup = !isSub;
+        atoms.push(a);
+        i += 1 + a.len;
+        continue;
+      }
     }
     // (a trailing lone "_" or "^" falls through and shows literally while typing)
     a = labelAtomAt(text, i);
+    if (mode === "lean4" && a.raw === "_") a.latex = "\\_";
     a.sub = false;
     a.sup = false;
     atoms.push(a);

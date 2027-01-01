@@ -80,6 +80,17 @@ class ServerSmoke(unittest.TestCase):
         self.assertTrue(accepts(body["automaton"], "colour"))
         self.assertFalse(body["automaton"]["experimental"])
 
+    def test_regex_endpoint_native_pyformlang_textbook_regex(self):
+        status, body = post(
+            self.port,
+            "/api/automata/regex",
+            {"regex": "(a+b)*.a.b.b", "mode": "dfa", "syntax": "pyformlang"},
+        )
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["automaton"]["alphabet"], ["a", "b"])
+        self.assertTrue(accepts(body["automaton"], "babb"))
+        self.assertFalse(accepts(body["automaton"], "abba"))
+
     def test_bad_regex_is_a_400_with_a_message(self):
         status, body = post(self.port, "/api/automata/regex", {"regex": "a|", "mode": "nfa", "syntax": "theory"})
         self.assertEqual(status, 400)

@@ -10,16 +10,35 @@ function ExportAsSVG() {
   this._svgData = "";
   this._transX = 0;
   this._transY = 0;
+  this._columnClipId = 0;
   this.beginNodeClip = function (page, margins, ppi, pageW, pageH) {
     var clipId = "fsm-node-page-" + page;
-    this._svgData += '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse"><rect x="' + margins.left * ppi + '" y="' + (page * pageH + margins.top * ppi) + '" width="' + (pageW - (margins.left + margins.right) * ppi) + '" height="' + (pageH - (margins.top + margins.bottom) * ppi) + '"/></clipPath></defs>\n<g clip-path="url(#' + clipId + ')">\n';
+    var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
+    if (!rects.length) rects = [{ x: margins.left * ppi, y: page * pageH + margins.top * ppi,
+      width: pageW - (margins.left + margins.right) * ppi, height: pageH - (margins.top + margins.bottom) * ppi }];
+    this._svgData += '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse">' +
+      rects.map(function (rect) { return '<rect x="' + rect.x + '" y="' + rect.y + '" width="' + rect.width + '" height="' + rect.height + '"/>'; }).join("") +
+      '</clipPath></defs>\n<g clip-path="url(#' + clipId + ')">\n';
   };
   this.endNodeClip = function () { this._svgData += "</g>\n"; };
+  this.beginColumnNodeClip = function (page, column, margins) {
+    var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
+    var rect = rects[column];
+    if (!rect) return;
+    var clipId = "fsm-node-column-" + this._columnClipId++;
+    this._svgData += '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse"><rect x="' + rect.x + '" y="' + rect.y + '" width="' + rect.width + '" height="' + rect.height + '"/></clipPath></defs>\n<g clip-path="url(#' + clipId + ')">\n';
+  };
+  this.endColumnNodeClip = function () { this._svgData += "</g>\n"; };
   this.beginArrowClip = function (pages, margins, ppi, pageW, pageH) {
     var rects = [];
     for (var p = 0; p < pages; p++) {
-      var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
-      rects.push('<rect x="' + pm.left * ppi + '" y="' + (p * pageH + pm.top * ppi) + '" width="' + (pageW - (pm.left + pm.right) * ppi) + '" height="' + (pageH - (pm.top + pm.bottom) * ppi) + '"/>');
+      var pageRects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(p, margins) : [];
+      if (!pageRects.length) {
+        var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
+        pageRects = [{ x: pm.left * ppi, y: p * pageH + pm.top * ppi,
+          width: pageW - (pm.left + pm.right) * ppi, height: pageH - (pm.top + pm.bottom) * ppi }];
+      }
+      pageRects.forEach(function (rect) { rects.push('<rect x="' + rect.x + '" y="' + rect.y + '" width="' + rect.width + '" height="' + rect.height + '"/>'); });
     }
     this._svgData += '<defs><clipPath id="fsm-arrow-pages" clipPathUnits="userSpaceOnUse">' + rects.join("") + '</clipPath></defs>\n<g clip-path="url(#fsm-arrow-pages)">\n';
   };
@@ -29,7 +48,7 @@ function ExportAsSVG() {
     this._svgData += '<circle cx="' + fixed(x, 3) + '" cy="' + fixed(y, 3) + '" r="' + fixed(r, 2) + '" fill="white" stroke="black" stroke-width="2"/>\n';
   };
 
-  this.toSVG = function (pages, margins, constrainMargins, pageMode, pageIndex, contentOptions) {
+  this.toSVG = function (pages, margins, constrainMargins, pageMode, pageIndex, contentOptions, columnIndex) {
     pages = pages || 1;
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var fallbackW = (typeof canvas !== "undefined" && canvas.width) || 800;
@@ -65,13 +84,26 @@ function ExportAsSVG() {
         '<svg width="' + fixed(cw, 3) + '" height="' + fixed(ch, 3) + '" viewBox="0 0 ' + fixed(cw, 3) + ' ' + fixed(ch, 3) + '" version="1.1" xmlns="http://www.w3.org/2000/svg">\n' + bodyFit + '</svg>\n';
     }
     var top = paged ? (pageIndex || 0) * pageH : 0;
-    var outW = paged ? pageW : pageW;
-    var outH = paged ? pageH : pageH * pages;
-    var body = paged ? '<g transform="translate(0 ' + (-top) + ')">\n' + this._svgData + "</g>\n" : this._svgData;
+    var cropRect = paged && columnIndex != null && typeof pageColumnRectsForExport === "function"
+      ? pageColumnRectsForExport(pageIndex || 0, margins)[columnIndex]
+      : null;
+    var outW = cropRect ? cropRect.width : pageW;
+    var outH = cropRect ? cropRect.height : (paged ? pageH : pageH * pages);
+    var body = paged
+      ? '<g transform="translate(' + (cropRect ? -cropRect.x : 0) + ' ' + (cropRect ? -cropRect.y : -top) + ')">\n' + this._svgData + "</g>\n"
+      : this._svgData;
     if (paged && constrainMargins) {
-      var pm = typeof marginsAt === "function" ? marginsAt(margins, pageIndex || 0) : (margins && margins.pages ? margins.pages[pageIndex || 0] : margins);
       var clipId = "fsm-printable-page";
-      var clip = '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse"><rect x="' + pm.left * PX_PER_INCH + '" y="' + pm.top * PX_PER_INCH + '" width="' + (pageW - (pm.left + pm.right) * PX_PER_INCH) + '" height="' + (pageH - (pm.top + pm.bottom) * PX_PER_INCH) + '"/></clipPath></defs>\n';
+      var pageRects = cropRect ? [{ x: 0, y: 0, width: outW, height: outH }]
+        : (typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(pageIndex || 0, margins) : []);
+      if (!pageRects.length) {
+        var pm = typeof marginsAt === "function" ? marginsAt(margins, pageIndex || 0) : (margins && margins.pages ? margins.pages[pageIndex || 0] : margins);
+        pageRects = [{ x: pm.left * PX_PER_INCH, y: pm.top * PX_PER_INCH,
+          width: pageW - (pm.left + pm.right) * PX_PER_INCH, height: pageH - (pm.top + pm.bottom) * PX_PER_INCH }];
+      }
+      var clip = '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse">' +
+        pageRects.map(function (rect) { return '<rect x="' + rect.x + '" y="' + (cropRect ? rect.y : rect.y - top) + '" width="' + rect.width + '" height="' + rect.height + '"/>'; }).join("") +
+        '</clipPath></defs>\n';
       body = clip + '<g clip-path="url(#' + clipId + ')">\n' + body + '</g>\n';
     }
     return (

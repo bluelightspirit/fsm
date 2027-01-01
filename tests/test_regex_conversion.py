@@ -107,11 +107,11 @@ class AutomatonStructure(unittest.TestCase):
         self.assertEqual(sorted(n["id"] for n in auto["nodes"] if n["accepting"]), sorted(auto["accepts"]))
 
     def test_character_classes_stay_small(self):
-        """\\d must be ONE symbol, not ten branches (the old engine produced 80-160 states here)."""
+        """Pyformlang PythonRegex expands classes to their concrete symbols."""
         nfa = build(r"\d+(\.\d\d)?", "nfa", "python")
         dfa = build(r"\d+(\.\d\d)?", "dfa", "python")
-        self.assertLessEqual(len(nfa["nodes"]), 8)
-        self.assertLessEqual(len(dfa["nodes"]), 10)
+        self.assertEqual(nfa["alphabet"], ["."] + list("0123456789"))
+        self.assertEqual(dfa["alphabet"], ["."] + list("0123456789"))
         for good in ("7", "42", "3.14", "100.00"):
             self.assertTrue(accepts(dfa, good), good)
         for bad in ("", ".", "3.1", "3.141", "a", "3.14.15"):
@@ -210,7 +210,7 @@ class PyFomaRegex(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "surrounding /.../ slashes"):
             build("/a(b|c)*/", "dfa", "pyfoma")
 
-    def test_bounded_repetition_falls_back_to_pyformlang(self):
+    def test_bounded_repetition_uses_native_python_regex(self):
         auto = build("[ab]*a[ab]{5}", "dfa", "python")
         self.assertEqual(auto["alphabet"], ["a", "b"])
         self.assertTrue(accepts(auto, "abbbbb"))
@@ -234,6 +234,24 @@ class PyFomaRegex(unittest.TestCase):
         with patch("pyfoma.FST.re", return_value=weighted_final):
             with self.assertRaisesRegex(ValueError, "non-zero final weights"):
                 build("a", "nfa", "pyfoma")
+
+
+class PyformlangTextbookRegex(unittest.TestCase):
+    def test_native_textbook_regex_uses_explicit_concatenation(self):
+        auto = build("(a+b)*.a.b.b", "dfa", "pyformlang")
+        self.assertEqual(auto["alphabet"], ["a", "b"])
+        for word in ACCEPT_ABB:
+            self.assertTrue(accepts(auto, word), word)
+        for word in REJECT_ABB:
+            self.assertFalse(accepts(auto, word), word)
+
+    def test_native_textbook_regex_supports_all_machine_outputs(self):
+        for mode in ("nfa", "dfa", "moore", "mealy"):
+            auto = build("a.b", mode, "pyformlang")
+            self.assertEqual(auto["type"], mode)
+            self.assertEqual(auto["alphabet"], ["a", "b"])
+            if mode == "nfa":
+                self.assertTrue(accepts(auto, "ab"))
 
 
 if __name__ == "__main__":

@@ -2,11 +2,10 @@
 
 Regex syntaxes, chosen by "syntax" in the request payload:
 
-  "python" (default): Parsed by glushkov_regex.py and compiled with Glushkov
-      construction. Character classes and `.` stay one alphabet symbol (`\\d` is "d"),
-      which keeps patterns like `\\d+(\\.\\d\\d)?` small. Bounded repetitions (`{m,n}`),
-      which that parser does not accept, fall back to Pyformlang's PythonRegex and are
-      expanded to concrete characters.
+  "python" (default): Compiled by Pyformlang's PythonRegex, which follows Python's
+      regular-expression syntax rather than the textbook Regex dialect.
+  "pyformlang": Compiled by Pyformlang's textbook Regex, whose concatenation operator is
+      `.` and union operator is `+`.
 
   "theory" (EXPERIMENTAL): textbook regular expressions. Every character is its own symbol
       (`abb` is a, b, b); union is `+` or `|`, star is `*`, `ε`, `epsilon` or `$` is the empty string,
@@ -118,28 +117,32 @@ def _pyformlang_to_dict(automaton: Any) -> dict[str, Any]:
     }
 
 
-def _build_pyformlang_nfa(expression: str) -> Any:
-    """Pyformlang fallback for Python-style syntax Glushkov does not parse, such as `{m,n}`."""
+def _build_python_nfa(expression: str) -> dict[str, Any]:
+    """Compile Python-style syntax using Pyformlang's native PythonRegex implementation."""
     try:
         from pyformlang.regular_expression import PythonRegex
     except ImportError as exc:
         raise ValueError("Pyformlang-style regex conversion requires Pyformlang 1.0.11. Run `python -m pip install --upgrade -r requirements.txt` and restart the server.") from exc
     try:
-        return PythonRegex(expression).to_epsilon_nfa()
+        return _pyformlang_to_dict(PythonRegex(expression).to_epsilon_nfa())
     except ValueError:
         raise
     except Exception as exc:
         raise ValueError(f"Could not parse that Pyformlang-style regex: {str(exc)[:400]}") from exc
 
 
-def _build_python_nfa(expression: str) -> dict[str, Any]:
-    """Compile Python-style regex so a character class is one symbol, not one branch per character."""
-    from glushkov_regex import RegexSyntaxError, build_glushkov_nfa
-
+def _build_pyformlang_regex_nfa(expression: str) -> dict[str, Any]:
+    """Compile Pyformlang's textbook regular-expression dialect natively."""
     try:
-        return build_glushkov_nfa(expression)
-    except RegexSyntaxError:
-        return _pyformlang_to_dict(_build_pyformlang_nfa(expression))
+        from pyformlang.regular_expression import Regex
+    except ImportError as exc:
+        raise ValueError("Pyformlang Regex conversion requires Pyformlang 1.0.11. Run `python -m pip install --upgrade -r requirements.txt` and restart the server.") from exc
+    try:
+        return _pyformlang_to_dict(Regex(expression).to_epsilon_nfa())
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Could not parse that Pyformlang textbook regex: {str(exc)[:400]}") from exc
 
 
 def _build_pyfoma_nfa(expression: str) -> dict[str, Any]:
@@ -202,86 +205,6 @@ def _build_pyfoma_nfa(expression: str) -> dict[str, Any]:
         "accepts": sorted(state_ids[state] for state in fst.finalstates if state in state_ids),
         "edges": edges,
         "alphabet": sorted(alphabet, key=str),
-    }
-
-
-def _flatten_regex_alt(ast: Any) -> list[Any]:
-    if ast[0] == "alt":
-        return _flatten_regex_alt(ast[1]) + _flatten_regex_alt(ast[2])
-    return [ast]
-
-
-def _flatten_regex_cat(ast: Any) -> list[Any]:
-    if ast[0] == "cat":
-        return _flatten_regex_cat(ast[1]) + _flatten_regex_cat(ast[2])
-    return [ast]
-
-
-def _literal_regex_leaf(ast: Any) -> str | None:
-    if ast[0] != "leaf" or len(ast[1]) != 1:
-        return None
-    # Classes and wildcard labels are multi-character tokens; only literal
-    # one-character alphabet symbols participate in this optimization.
-    return ast[1]
-
-
-def _build_unique_final_symbol_nfa(expression: str) -> dict[str, Any] | None:
-    """Compact a union of (all-other-symbols)* final-symbol branches.
-
-    For example, (1|2|...|9)*0 | (0|2|...|9)*1 | ... is the language
-    where the final symbol has not appeared earlier. A branch-per-symbol
-    Thompson NFA duplicates every branch's final state. This equivalent NFA
-    uses one start, one branch state per possible final symbol, and one shared
-    accepting state.
-    """
-    try:
-        from glushkov_regex import parse_regex
-
-        ast = parse_regex(expression)
-    except Exception:
-        return None
-
-    branches = _flatten_regex_alt(ast)
-    if len(branches) < 2:
-        return None
-    branch_symbols: list[tuple[str, set[str]]] = []
-    finals: set[str] = set()
-    for branch in branches:
-        parts = _flatten_regex_cat(branch)
-        if len(parts) != 2 or parts[0][0] != "star":
-            return None
-        final = _literal_regex_leaf(parts[1])
-        if final is None or final in finals:
-            return None
-        repeated = {_literal_regex_leaf(item) for item in _flatten_regex_alt(parts[0][1])}
-        if None in repeated or len(repeated) != len(_flatten_regex_alt(parts[0][1])):
-            return None
-        finals.add(final)
-        branch_symbols.append((final, repeated))
-
-    if any(repeated != finals - {final} for final, repeated in branch_symbols):
-        return None
-
-    alphabet = sorted(finals)
-    branch_state = {symbol: i + 1 for i, symbol in enumerate(alphabet)}
-    accept_state = len(alphabet) + 1
-    edges = []
-    for current in alphabet:
-        edges.append({"from": 0, "to": accept_state, "symbol": current})
-        for excluded in alphabet:
-            if current != excluded:
-                state = branch_state[excluded]
-                edges.append({"from": 0, "to": state, "symbol": current})
-                edges.append({"from": state, "to": state, "symbol": current})
-    for final in alphabet:
-        edges.append({"from": branch_state[final], "to": accept_state, "symbol": final})
-
-    return {
-        "states": accept_state + 1,
-        "starts": [0],
-        "accepts": [accept_state],
-        "edges": edges,
-        "alphabet": alphabet,
     }
 
 
@@ -360,16 +283,16 @@ def regex_to_automaton(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"Regular expressions are limited to {MAX_REGEX_LENGTH} characters.")
     if mode not in ("nfa", "dfa", "moore", "mealy"):
         raise ValueError("Choose ε-NFA, DFA, Moore, or Mealy output.")
-    if syntax not in ("theory", "python", "pyfoma"):
-        raise ValueError("Choose Pyformlang-style, PyFoma-style, or formal (theory, experimental) regex syntax.")
+    if syntax not in ("theory", "python", "pyformlang", "pyfoma"):
+        raise ValueError("Choose Pyformlang PythonRegex, Pyformlang Regex, PyFoma-style, or formal (theory, experimental) regex syntax.")
     if syntax == "theory":
         nfa = _build_theory_nfa(expression)
     elif syntax == "pyfoma":
         nfa = _build_pyfoma_nfa(expression)
+    elif syntax == "pyformlang":
+        nfa = _build_pyformlang_regex_nfa(expression)
     else:
-        nfa = _build_unique_final_symbol_nfa(expression)
-        if nfa is None:
-            nfa = _build_python_nfa(expression)
+        nfa = _build_python_nfa(expression)
 
     deterministic_output = mode in ("dfa", "moore", "mealy")
     if deterministic_output:

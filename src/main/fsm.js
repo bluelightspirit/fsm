@@ -83,10 +83,20 @@ function canvasHasFocus() {
   return (document.activeElement || document.body) == document.body;
 }
 
-function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode) {
-  // State and arrow labels can contain explicit line breaks via Shift+Enter.
+function releaseCanvasControlFocus() {
+  if (canvasHasFocus()) return;
+  var focusedElement = document.activeElement;
+  if (focusedElement && focusedElement !== document.body && typeof focusedElement.blur === "function") {
+    focusedElement.blur();
+  }
+  resetCaret();
+}
+
+function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode, interpretLineBreaks) {
+  // State and arrow labels can contain actual newlines or mode-specific escape sequences.
   var fontSize = angleOrNull == null ? styleStateFontSize : styleLinkFontSize;
-  var lines = String(originalText).split(/\r?\n/);
+  var displayText = labelTextWithLineBreakEscapes(originalText, labelMode, interpretLineBreaks);
+  var lines = displayText.split(/\r?\n/);
   var lineSegments = [], widths = [], width = 0;
   for (var li = 0; li < lines.length; li++) {
     var segs = labelSegments(lines[li], labelMode);
@@ -145,6 +155,11 @@ function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode) {
       }
     }
     if (bestLabel) { centerX = bestLabel.x; y = bestLabel.y; }
+  }
+
+  if (lines.length > 1 && typeof c.advancedFillMultilineText === "function") {
+    c.advancedFillMultilineText(displayText, centerX, y, angleOrNull, labelMode, fontSize);
+    return;
   }
 
   // Draw each line centered around the same anchor.
@@ -224,24 +239,42 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
   c.save();
   if (editorContext) c.scale(ratio, ratio);
   c.translate(0.5, 0.5);
-  if (!ignoreMarginClip && constrainToMargins && typeof c.rect === "function" && typeof c.clip === "function") {
-    c.beginPath();
-    for (var p = 0; p < pageCount; p++) {
-      var pgClip = marginsForPage(p);
-      c.rect(pgClip.left * PX_PER_INCH, p * pageHeightPx() + pgClip.top * PX_PER_INCH,
-        pageWidthPx() - (pgClip.left + pgClip.right) * PX_PER_INCH,
-        pageHeightPx() - (pgClip.top + pgClip.bottom) * PX_PER_INCH);
-    }
-    c.clip();
-  }
 
-  function drawNode(node, yOffset) {
+  function drawNode(node, yOffset, xPosition) {
     c.lineWidth = styleStateLineWidth;
     c.fillStyle = c.strokeStyle = isNodeSelected(node) ? colors.selected : colors.fg;
+    var originalX = node.x;
     var originalY = node.y;
+    node.x = xPosition == null ? originalX : xPosition;
     node.y += yOffset;
-    node.draw(c);
-    node.y = originalY;
+    try {
+      node.draw(c);
+    } finally {
+      node.x = originalX;
+      node.y = originalY;
+    }
+  }
+  function drawNodeOnPage(node, page, yOffset, pgMargins) {
+    var copies = constrainToMargins && typeof nodeColumnCopies === "function"
+      ? nodeColumnCopies(node, page, pgMargins)
+      : [{ x: node.x, columnIndex: null }];
+    var columns = copies.some(function (copy) { return copy.columnIndex != null; })
+      ? printableColumnRects(page, pgMargins)
+      : [];
+    copies.forEach(function (copy) {
+      var column = copy.columnIndex == null ? null : columns[copy.columnIndex];
+      var canvasClip = column && typeof c.save === "function" && typeof c.rect === "function" && typeof c.clip === "function";
+      var backendClip = column && !canvasClip && typeof c.beginColumnNodeClip === "function";
+      if (canvasClip) {
+        c.save();
+        c.beginPath();
+        c.rect(column.x, column.y, column.width, column.height);
+        c.clip();
+      } else if (backendClip) c.beginColumnNodeClip(page, copy.columnIndex, pgMargins, PX_PER_INCH, pageWidthPx(), pageHeightPx());
+      drawNode(node, yOffset, copy.x);
+      if (canvasClip) c.restore();
+      else if (backendClip && typeof c.endColumnNodeClip === "function") c.endColumnNodeClip();
+    });
   }
   if (constrainToMargins) {
     var ph = pageHeightPx();
@@ -254,24 +287,27 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
       } else if (typeof c.rect === "function" && typeof c.clip === "function") {
         c.save();
         c.beginPath();
-        c.rect(pgMargins.left * PX_PER_INCH, page * ph + topInset,
-          pageWidthPx() - (pgMargins.left + pgMargins.right) * PX_PER_INCH,
-          ph - topInset - bottomInset);
+        var nodeClipRects = typeof printableColumnRects === "function"
+          ? printableColumnRects(page, pgMargins)
+          : [{ x: pgMargins.left * PX_PER_INCH, y: page * ph + topInset,
+               width: pageWidthPx() - (pgMargins.left + pgMargins.right) * PX_PER_INCH,
+               height: ph - topInset - bottomInset }];
+        nodeClipRects.forEach(function (rect) { c.rect(rect.x, rect.y, rect.width, rect.height); });
         c.clip();
       }
       for (var i = 0; i < nodes.length; i++) {
         var node = nodes[i];
         var reach = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
-        drawNode(node, 0); // the state’s ordinary position on this page
+        drawNodeOnPage(node, page, 0, pgMargins); // the state’s ordinary position on this page
         if (page > 0) {
           var prevMargins = marginsForPage(page - 1);
           var priorBottom = page * ph - prevMargins.bottom * PX_PER_INCH;
-          if (Math.abs(node.y - priorBottom) <= reach) drawNode(node, (prevMargins.bottom + pgMargins.top) * PX_PER_INCH);
+          if (Math.abs(node.y - priorBottom) <= reach) drawNodeOnPage(node, page, (prevMargins.bottom + pgMargins.top) * PX_PER_INCH, pgMargins);
         }
         if (page + 1 < pageCount) {
           var nextMargins = marginsForPage(page + 1);
           var nextTop = (page + 1) * ph + nextMargins.top * PX_PER_INCH;
-          if (Math.abs(node.y - nextTop) <= reach) drawNode(node, -(pgMargins.bottom + nextMargins.top) * PX_PER_INCH);
+          if (Math.abs(node.y - nextTop) <= reach) drawNodeOnPage(node, page, -(pgMargins.bottom + nextMargins.top) * PX_PER_INCH, pgMargins);
         }
       }
       if (typeof c.endNodeClip === "function") c.endNodeClip();
@@ -280,10 +316,27 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
   } else {
     for (var j = 0; j < nodes.length; j++) drawNode(nodes[j], 0);
   }
-  var arrowClip = false;
-  if (constrainToMargins && !ignoreMarginClip && typeof c.beginArrowClip === "function") {
-    c.beginArrowClip(pageCount, pageMarginsForExport(), PX_PER_INCH, pageWidthPx(), pageHeightPx());
-    arrowClip = true;
+  var arrowClip = false, arrowClipSaved = false;
+  if (constrainToMargins && !ignoreMarginClip) {
+    if (typeof c.beginArrowClip === "function") {
+      c.beginArrowClip(pageCount, pageMarginsForExport(), PX_PER_INCH, pageWidthPx(), pageHeightPx());
+      arrowClip = true;
+    } else if (typeof c.rect === "function" && typeof c.clip === "function") {
+      c.save();
+      c.beginPath();
+      for (var clipPage = 0; clipPage < pageCount; clipPage++) {
+        var pgClip = marginsForPage(clipPage);
+        var clipRects = typeof printableColumnRects === "function"
+          ? printableColumnRects(clipPage, pgClip)
+          : [{ x: pgClip.left * PX_PER_INCH, y: clipPage * pageHeightPx() + pgClip.top * PX_PER_INCH,
+               width: pageWidthPx() - (pgClip.left + pgClip.right) * PX_PER_INCH,
+               height: pageHeightPx() - (pgClip.top + pgClip.bottom) * PX_PER_INCH }];
+        clipRects.forEach(function (rect) { c.rect(rect.x, rect.y, rect.width, rect.height); });
+      }
+      c.clip();
+      arrowClip = true;
+      arrowClipSaved = true;
+    }
   }
   for (var i = 0; i < links.length; i++) {
     c.lineWidth = styleLineWidth;
@@ -291,23 +344,17 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
       links[i] == selectedObject ? colors.selected : colors.fg;
     links[i].draw(c);
   }
-  if (arrowClip) c.endArrowClip();
   if (currentLink != null) {
     c.lineWidth = styleLineWidth;
     c.fillStyle = c.strokeStyle = colors.fg;
     currentLink.draw(c);
   }
+  drawDiagramCaption(c, colors, editorContext);
+  if (arrowClipSaved) c.restore();
+  else if (arrowClip) c.endArrowClip();
 
   c.restore();
-  // Draw optional alphabet/language caption outside the margin clip so it
-  // stays visible even if dragged into a margin or when nodes sit near the bottom.
-  c.save();
-  if (editorContext) c.scale(ratio, ratio);
-  c.translate(0.5, 0.5);
-  drawDiagramCaption(c, colors, editorContext);
-  c.restore();
-  // Editor handles stay visible and draggable in the margin gaps; the
-  // diagram strokes themselves remain clipped to each printable page.
+  // Handles stay visible in gaps; state positions remain free while node and transition strokes clip to columns.
   if (editorContext && (showCurveHandles || (marqueeStart && marqueeEnd))) {
     var editorCtx = canvas.getContext("2d");
     editorCtx.save();
@@ -471,18 +518,30 @@ function draw() {
 
 function selectObject(x, y, extraTolerance, preferLinks) {
   extraTolerance = extraTolerance || 0;
+  function nodeHit(node) {
+    var page = typeof pageIndexForY === "function" ? pageIndexForY(node.y) : 0;
+    var margins = typeof marginsForPage === "function" ? marginsForPage(page) : null;
+    var centers = typeof nodeColumnCenters === "function" && margins
+      ? nodeColumnCenters(node, page, margins)
+      : [node.x];
+    var radius = nodeRadius + extraTolerance;
+    return centers.some(function (centerX) {
+      var dx = centerX - x, dy = node.y - y;
+      return dx * dx + dy * dy < radius * radius;
+    });
+  }
   if (preferLinks) {
     // A click inside a state's circle always means that state. Lines only win
     // when the click lands outside every state.
     for (var ni = 0; ni < nodes.length; ni++) {
-      if (nodes[ni].containsPoint(x, y, 0)) return nodes[ni];
+      if (nodeHit(nodes[ni])) return nodes[ni];
     }
     for (var li = links.length - 1; li >= 0; li--) {
       if (links[li].containsPoint(x, y, extraTolerance)) return links[li];
     }
   }
   for (var i = 0; i < nodes.length; i++) {
-    if (nodes[i].containsPoint(x, y, extraTolerance)) {
+    if (nodeHit(nodes[i])) {
       return nodes[i];
     }
   }
@@ -562,15 +621,20 @@ window.onload = function () {
     var previousSelection = selectedObject;
     var preciseEditClick = !!(e.ctrlKey || e.metaKey);
     selectedObject = selectObject(mouse.x, mouse.y, preciseEditClick ? 18 : 0, preciseEditClick);
-    if (selectedObject == null && !shiftDown && !e.altKey && captionContainsPoint(mouse.x, mouse.y)) {
-      var capPos = getCaptionPosition();
-      captionDrag = { offsetX: capPos.x - mouse.x, offsetY: capPos.y - mouse.y, moved: false };
+    var captionHit = selectedObject == null && !shiftDown && !e.altKey ? captionHitAtPoint(mouse.x, mouse.y) : null;
+    if (captionHit) {
+      selectedCaption = captionHit.type;
+      selectedNodes = [];
+      var capPos = getCaptionPosition(selectedCaption);
+      captionDrag = { type: selectedCaption, offsetX: capPos.x - mouse.x, offsetY: capPos.y - mouse.y, moved: false };
       textEntryActive = false;
       movingObject = false;
       labelDrag = null;
+      releaseCanvasControlFocus();
       draw();
       return false;
     }
+    selectedCaption = null;
     textEntryActive = selectedObject != null && !shiftDown;
     movingObject = false;
     objectDragStarted = false;
@@ -636,19 +700,24 @@ window.onload = function () {
     // Always claim the click. Letting the browser run its default action
     // whenever a panel control still had focus made the first click or drag on
     // a state unreliable, so move focus off the control ourselves instead.
-    if (!canvasHasFocus()) {
-      var focusedElement = document.activeElement;
-      if (focusedElement && focusedElement !== document.body && typeof focusedElement.blur === "function") {
-        focusedElement.blur();
-      }
-      resetCaret();
-    }
+    releaseCanvasControlFocus();
     return false;
   };
 
   canvas.ondblclick = function (e) {
     var mouse = crossBrowserRelativeMousePos(e);
     flushHistory();
+    var captionHit = captionHitAtPoint(mouse.x, mouse.y);
+    if (captionHit) {
+      selectedCaption = captionHit.type;
+      selectedObject = null;
+      selectedNodes = [];
+      textEntryActive = true;
+      resetCaret();
+      draw();
+      return;
+    }
+    selectedCaption = null;
     if (e.altKey) {
       // Alt+double-click on a link resets its label to the default spot
       var hit = selectObject(mouse.x, mouse.y);
@@ -708,8 +777,7 @@ window.onload = function () {
         nextCapX = Math.max(20, Math.min(pageWidthPx() - 20, nextCapX));
         nextCapY = Math.max(16, Math.min(pageHeightPx() * pageCount - 16, nextCapY));
       }
-      captionX = nextCapX;
-      captionY = nextCapY;
+      setCaptionPosition(captionDrag.type, nextCapX, nextCapY);
       captionDrag.moved = true;
       draw();
       return;
@@ -870,6 +938,7 @@ window.onload = function () {
 var shift = false;
 var labelDrag = null; // active Alt+drag of a link label
 var captionDrag = null; // active drag of the optional alphabet/language caption
+var selectedCaption = null;
 var curveHandleDrag = null;
 var linkGestureSource = null;
 var linkGestureMoved = false;
@@ -940,6 +1009,32 @@ function isEditableTarget(target) {
   return false;
 }
 
+function selectedTextContent() {
+  if (selectedCaption === "alphabet") {
+    if (captionAlphabetText) return captionAlphabetText;
+    var items = typeof diagramCaptionItems === "function" ? diagramCaptionItems(true) : [];
+    var item = items.filter(function (caption) { return caption.type === "alphabet"; })[0];
+    return item ? item.text : "";
+  }
+  if (selectedCaption === "language") return captionLanguageText || "";
+  return selectedObject && "text" in selectedObject ? selectedObject.text : "";
+}
+
+function setSelectedTextContent(text) {
+  if (selectedCaption === "alphabet") {
+    captionAlphabetText = text;
+    if (typeof syncCaptionUI === "function") syncCaptionUI();
+  } else if (selectedCaption === "language") {
+    captionLanguageText = text;
+    if (typeof syncCaptionUI === "function") syncCaptionUI();
+  } else if (selectedObject && "text" in selectedObject) {
+    selectedObject.text = text;
+  } else return;
+  resetCaret();
+  draw();
+  commitHistoryDebounced();
+}
+
 document.onkeydown = function (e) {
   var key = crossBrowserKey(e);
   var meta = e.metaKey || e.ctrlKey;
@@ -948,6 +1043,7 @@ document.onkeydown = function (e) {
   if (key === 27 && !isEditableTarget(target)) {
     selectedObject = null;
     selectedNodes = [];
+    selectedCaption = null;
     marqueeStart = null;
     marqueeEnd = null;
     multiDragOffsets = null;
@@ -967,13 +1063,11 @@ document.onkeydown = function (e) {
     return false;
   }
 
-  if (key === 13 && !isEditableTarget(target) && canvasHasFocus() && selectedObject != null && "text" in selectedObject) {
+  if (key === 13 && !isEditableTarget(target) && canvasHasFocus() &&
+    (selectedCaption != null || (selectedObject != null && "text" in selectedObject))) {
     if (e.shiftKey) {
-      selectedObject.text += "\n";
       textEntryActive = true;
-      resetCaret();
-      draw();
-      commitHistoryDebounced();
+      setSelectedTextContent(selectedTextContent() + "\n");
       e.preventDefault();
       return false;
     }
@@ -1022,14 +1116,8 @@ document.onkeydown = function (e) {
     if (meta) {
       // Cmd/Ctrl+Backspace = delete selected (treat like Delete key)
       deleteSelected();
-    } else if (selectedObject != null && "text" in selectedObject) {
-      selectedObject.text = selectedObject.text.substr(
-        0,
-        selectedObject.text.length - 1,
-      );
-      resetCaret();
-      draw();
-      commitHistoryDebounced();
+    } else if (selectedCaption != null || (selectedObject != null && "text" in selectedObject)) {
+      setSelectedTextContent(Array.from(selectedTextContent()).slice(0, -1).join(""));
     }
 
     // backspace is a shortcut for the back button, but do NOT want to change pages
@@ -1051,23 +1139,21 @@ document.onkeyup = function (e) {
 document.onkeypress = function (e) {
   // don't read keystrokes when other things have focus
   var key = crossBrowserKey(e);
+  var typedKey = typeof e.key === "string" && Array.from(e.key).length === 1
+    ? e.key
+    : key >= 0x20 && key <= 0x7e ? String.fromCharCode(key) : "";
   if (!canvasHasFocus()) {
     // don't read keystrokes when other things have focus
     return true;
   } else if (
-    key >= 0x20 &&
-    key <= 0x7e &&
+    typedKey &&
     !e.metaKey &&
     !e.altKey &&
     !e.ctrlKey &&
     textEntryActive &&
-    selectedObject != null &&
-    "text" in selectedObject
+    (selectedCaption != null || (selectedObject != null && "text" in selectedObject))
   ) {
-    selectedObject.text += String.fromCharCode(key);
-    resetCaret();
-    draw();
-    commitHistoryDebounced();
+    setSelectedTextContent(selectedTextContent() + typedKey);
 
     // don't let keys do their actions (like space scrolls down the page)
     return false;
@@ -1125,14 +1211,59 @@ function crossBrowserRelativeMousePos(e) {
   return { x: x, y: y };
 }
 
+function renderSelectedImageRegion(exportScale) {
+  var page = selectedImageExportPage();
+  var column = selectedImageExportColumn();
+  var rect = printableColumnRects(page, pageMarginsForExport())[column];
+  var pageCanvas = document.createElement("canvas");
+  pageCanvas.width = Math.max(1, Math.round(pageWidthPx() * exportScale));
+  pageCanvas.height = Math.max(1, Math.round(pageHeightPx() * exportScale));
+  var pageContext = pageCanvas.getContext("2d");
+  pageContext.scale(exportScale, exportScale);
+  pageContext.translate(0, -page * pageHeightPx());
+  drawUsing(pageContext, EXPORT_COLORS, false);
+
+  var segmentCanvas = document.createElement("canvas");
+  segmentCanvas.width = Math.max(1, Math.round(rect.width * exportScale));
+  segmentCanvas.height = Math.max(1, Math.round(rect.height * exportScale));
+  segmentCanvas.getContext("2d").drawImage(pageCanvas,
+    Math.round(rect.x * exportScale), Math.round((rect.y - page * pageHeightPx()) * exportScale),
+    segmentCanvas.width, segmentCanvas.height, 0, 0, segmentCanvas.width, segmentCanvas.height);
+  return { canvas: segmentCanvas, page: page, column: column };
+}
+
+function selectedImageRegionFileName(extension, region) {
+  var suffix = pageColumnCount() === 2
+    ? "-page" + (region.page + 1) + "-column" + (region.column + 1)
+    : "-page" + (region.page + 1);
+  return activeFSMFileName(extension).replace(new RegExp("\\." + extension + "$", "i"), suffix + "." + extension);
+}
+
 function saveAsPNG() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
   if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var exportScale = (typeof selectedExportPpi === "function" ? selectedExportPpi() : 96) / 96;
+  var ppi = typeof selectedExportPpi === "function" ? selectedExportPpi() : 96;
+  if (ppi == null) { selectedObject = oldSelectedObject; return; }
+  var exportScale = ppi / 96;
   var ok = true;
-  if (exportFlow()) {
+  var imageMode = selectedImageExportMode();
+  if (imageMode === "region") {
+    var region = renderSelectedImageRegion(exportScale);
+    selectedObject = oldSelectedObject;
+    draw();
+    var regionOk = !shouldDownload || downloadDataURL(selectedImageRegionFileName("png", region), region.canvas.toDataURL("image/png"));
+    if (shouldCopy) copyPNGCanvasToClipboard(region.canvas).then(function (copied) {
+      if (shouldDownload && regionOk && copied) showToast("Selected PNG area downloaded and copied");
+      else if (shouldDownload && regionOk) showToast("Selected PNG area downloaded; clipboard copy unavailable");
+      else if (copied) showToast("Selected PNG area copied");
+      else showToast("Could not copy PNG image", "error");
+    });
+    else if (regionOk) showToast("Selected PNG area downloaded"); else showToast("Could not download PNG", "error");
+    return;
+  }
+  if (imageMode === "flow") {
     var flowCanvas = renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96));
     selectedObject = oldSelectedObject;
     draw();
@@ -1146,7 +1277,7 @@ function saveAsPNG() {
     else if (flowOk) showToast("Fit-content PNG downloaded"); else showToast("Could not download PNG", "error");
     return;
   }
-  if (!exportPaged()) {
+  if (imageMode === "full") {
     var fullCanvas = document.createElement("canvas");
     fullCanvas.width = Math.round(pageWidthPx() * exportScale); fullCanvas.height = Math.round(pageHeightPx() * pageCount * exportScale);
     var wasLocked = constrainToMargins; constrainToMargins = false;
@@ -1173,7 +1304,7 @@ function saveAsPNG() {
     var ctx = pageCanvas.getContext("2d");
     ctx.scale(exportScale, exportScale);
     ctx.translate(0, -p * pageHeightPx());
-    // The paper edge clips exports; margin guides do not clip connector paths.
+    // The page export uses the same per-column clips as the editor preview.
     drawUsing(ctx, EXPORT_COLORS, false);
     var suffix = pageCount > 1 ? "-" + (p + 1) : "";
     if (p === 0) firstPageCanvas = pageCanvas;
@@ -1196,9 +1327,26 @@ function saveAsWebP() {
   if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var exportScale = (typeof selectedExportPpi === "function" ? selectedExportPpi() : 96) / 96;
+  var ppi = typeof selectedExportPpi === "function" ? selectedExportPpi() : 96;
+  if (ppi == null) { selectedObject = oldSelectedObject; return; }
+  var exportScale = ppi / 96;
   var ok = true;
-  if (exportFlow()) {
+  var imageMode = selectedImageExportMode();
+  if (imageMode === "region") {
+    var region = renderSelectedImageRegion(exportScale);
+    selectedObject = oldSelectedObject;
+    draw();
+    var regionOk = !shouldDownload || downloadDataURL(selectedImageRegionFileName("webp", region), region.canvas.toDataURL("image/webp", 0.95));
+    if (shouldCopy) copyPNGCanvasToClipboard(region.canvas).then(function (copied) {
+      if (shouldDownload && regionOk && copied) showToast("Selected WebP area downloaded and copied");
+      else if (shouldDownload && regionOk) showToast("Selected WebP area downloaded; clipboard copy unavailable");
+      else if (copied) showToast("Selected WebP area copied");
+      else showToast("Could not copy image", "error");
+    });
+    else if (regionOk) showToast("Selected WebP area downloaded"); else showToast("Could not download WebP", "error");
+    return;
+  }
+  if (imageMode === "flow") {
     var flowCanvas = renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96));
     selectedObject = oldSelectedObject;
     draw();
@@ -1212,7 +1360,7 @@ function saveAsWebP() {
     else if (flowOk) showToast("Fit-content WebP downloaded"); else showToast("Could not download WebP", "error");
     return;
   }
-  if (!exportPaged()) {
+  if (imageMode === "full") {
     var fullCanvas = document.createElement("canvas");
     fullCanvas.width = Math.round(pageWidthPx() * exportScale); fullCanvas.height = Math.round(pageHeightPx() * pageCount * exportScale);
     var wasLocked = constrainToMargins; constrainToMargins = false;
@@ -1239,7 +1387,7 @@ function saveAsWebP() {
     var ctx = pageCanvas.getContext("2d");
     ctx.scale(exportScale, exportScale);
     ctx.translate(0, -p * pageHeightPx());
-    // The paper edge clips exports; margin guides do not clip connector paths.
+    // The page export uses the same per-column clips as the editor preview.
     drawUsing(ctx, EXPORT_COLORS, false);
     var suffix = pageCount > 1 ? "-" + (p + 1) : "";
     if (p === 0) firstPageCanvas = pageCanvas;
@@ -1263,12 +1411,29 @@ function saveAsSVG() {
   var exporter = new ExportAsSVG();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var wasLocked = constrainToMargins; constrainToMargins = exportPaged() && wasLocked;
+  var imageMode = selectedImageExportMode();
+  var wasLocked = constrainToMargins;
+  constrainToMargins = ["pages", "region"].indexOf(imageMode) >= 0 && wasLocked;
   drawUsing(exporter, EXPORT_COLORS);
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
-  var svgPaged = exportPaged();
-  if (exportFlow()) {
+  var svgPaged = imageMode === "pages";
+  if (imageMode === "region") {
+    var regionPage = selectedImageExportPage();
+    var regionColumn = selectedImageExportColumn();
+    var regionSvg = exporter.toSVG(pageCount, pageMarginsForExport(), wasLocked, true, regionPage, null, regionColumn);
+    var regionSvgOk = !shouldDownload || downloadBlob(selectedImageRegionFileName("svg", { page: regionPage, column: regionColumn }), regionSvg, "image/svg+xml;charset=utf-8");
+    Promise.resolve(shouldCopy ? copyToClipboard(regionSvg) : false).then(function (copied) {
+      if (shouldDownload && regionSvgOk && copied) showToast("Selected SVG area downloaded and copied");
+      else if (shouldDownload && regionSvgOk) showToast("Selected SVG area downloaded");
+      else if (shouldDownload) showToast("Could not download SVG", "error");
+      else if (copied) showToast("Selected SVG area copied");
+      else showToast("Could not copy SVG source", "error");
+    });
+    draw();
+    return;
+  }
+  if (imageMode === "flow") {
     var fitOptions = flowExportOptions(exportBeforeText(), exportFollowingText(), 96);
     firstSvg = exporter.toSVG(pageCount, pageMarginsForExport(), false, false, null, fitOptions);
     var fitOk = !shouldDownload || downloadBlob(activeFSMFileName("svg"), firstSvg, "image/svg+xml;charset=utf-8");
@@ -1319,12 +1484,14 @@ async function saveAsLaTeX() {
   var exporter = new ExportAsLaTeX();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var wasLocked = constrainToMargins; constrainToMargins = (exportPaged() || exportFlow()) && wasLocked;
+  var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
+  var latexFlow = exportFlow() || twoColumnExport;
+  var wasLocked = constrainToMargins; constrainToMargins = (exportPaged() || latexFlow) && wasLocked;
   drawUsing(exporter, EXPORT_COLORS);
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
-  var texFlowOptions = exportFlow() ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
-  var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, exportFlow() ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText());
+  var texFlowOptions = latexFlow ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
+  var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, latexFlow ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText());
   var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("tex"), texData, "text/plain;charset=utf-8");
   Promise.resolve(shouldCopy ? copyToClipboard(texData) : false).then(function (copied) {
     if (shouldDownload && downloaded && shouldCopy && copied) showToast("LaTeX downloaded and copied");
@@ -1385,7 +1552,8 @@ function saveAsPyformlang() {
   }
   var source;
   try {
-    source = new ExportAsPyformlang().toPyformlang(model, type, snapshotJSON());
+    source = new ExportAsPyformlang().toPyformlang(model, type, snapshotJSON(),
+      sourceRegex && sourceRegexSyntax ? { expression: sourceRegex, syntax: sourceRegexSyntax } : null);
   } catch (error) {
     showToast("Could not export Pyformlang automaton: " + error.message, "error");
     return false;
@@ -1517,14 +1685,15 @@ function saveAsJff() {
 }
 
 function captionFontSize() {
-  return Math.max(10, Math.round(styleLinkFontSize * 0.85));
+  return styleStateFontSize;
 }
 
-function measureCaptionBox(forCanvasPreview) {
-  if (typeof diagramCaptionLines !== "function") return null;
-  var lines = diagramCaptionLines(forCanvasPreview);
-  if (!lines.length) return null;
-  var pos = getCaptionPosition();
+function measureCaptionItem(type, forCanvasPreview) {
+  if (typeof diagramCaptionItems !== "function") return null;
+  var item = diagramCaptionItems(forCanvasPreview).filter(function (caption) { return caption.type === type; })[0];
+  if (!item) return null;
+  var lines = String(item.text).split(/\r?\n/);
+  var pos = { x: item.x, y: item.y };
   var fontSize = captionFontSize();
   var lineHeight = fontSize * 1.3;
   var maxW = 0;
@@ -1538,48 +1707,57 @@ function measureCaptionBox(forCanvasPreview) {
     lines.forEach(function (line) { maxW = Math.max(maxW, line.length * fontSize * 0.6); });
   }
   var totalH = lines.length * lineHeight;
-  return { lines: lines, x: pos.x, y: pos.y, width: maxW, height: totalH, fontSize: fontSize, lineHeight: lineHeight };
+  return { type: type, text: item.text, lines: lines, x: pos.x, y: pos.y, width: maxW, height: totalH, fontSize: fontSize, lineHeight: lineHeight };
 }
 
-function captionContainsPoint(x, y) {
-  var box = measureCaptionBox(true);
-  if (!box) return false;
+function captionHitAtPoint(x, y) {
+  var items = typeof diagramCaptionItems === "function" ? diagramCaptionItems(true) : [];
   var padX = 10, padY = 6;
-  return x >= box.x - box.width / 2 - padX && x <= box.x + box.width / 2 + padX &&
-    y >= box.y - box.height / 2 - padY && y <= box.y + box.height / 2 + padY;
+  for (var i = items.length - 1; i >= 0; i--) {
+    var box = measureCaptionItem(items[i].type, true);
+    if (box && x >= box.x - box.width / 2 - padX && x <= box.x + box.width / 2 + padX &&
+      y >= box.y - box.height / 2 - padY && y <= box.y + box.height / 2 + padY) return box;
+  }
+  return null;
 }
 
 function drawDiagramCaption(c, colors, editorContext) {
-  var box = measureCaptionBox(editorContext);
-  if (!box) return;
-  c.save();
-  c.fillStyle = colors.fg;
-  c.strokeStyle = colors.fg;
-  if (editorContext && captionDrag != null) {
+  var items = typeof diagramCaptionItems === "function" ? diagramCaptionItems(editorContext) : [];
+  items.forEach(function (item) {
+    var box = measureCaptionItem(item.type, editorContext);
+    if (!box) return;
     c.save();
-    c.strokeStyle = colors.selected;
-    c.lineWidth = 1;
-    if (typeof c.setLineDash === "function") c.setLineDash([4, 3]);
-    c.strokeRect(box.x - box.width / 2 - 8, box.y - box.height / 2 - 5, box.width + 16, box.height + 10);
+    c.fillStyle = colors.fg;
+    c.strokeStyle = colors.fg;
+    var selected = editorContext && selectedCaption === item.type;
+    if (selected) {
+      c.strokeStyle = colors.selected;
+      c.lineWidth = 1;
+      if (typeof c.setLineDash === "function") c.setLineDash([4, 3]);
+      c.strokeRect(box.x - box.width / 2 - 8, box.y - box.height / 2 - 5, box.width + 16, box.height + 10);
+    }
+    box.lines.forEach(function (line, i) {
+      var ly = box.y + (i - (box.lines.length - 1) / 2) * box.lineHeight;
+      if (typeof c.fillCaptionText === "function") c.fillCaptionText(line, box.x, ly, box.fontSize);
+      else if (typeof c.fillText === "function") {
+        c.font = styleFontCSS(box.fontSize);
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText(line, box.x, ly);
+      }
+    });
+    if (selected && textEntryActive && caretVisible && canvasHasFocus() && document.hasFocus() && typeof c.fillText === "function") {
+      var lastLine = box.lines[box.lines.length - 1] || "";
+      c.font = styleFontCSS(box.fontSize);
+      var caretX = box.x + c.measureText(lastLine).width / 2 + 1;
+      var caretY = box.y + (box.lines.length - 1) * box.lineHeight / 2;
+      c.beginPath();
+      c.moveTo(caretX, caretY - box.fontSize / 2);
+      c.lineTo(caretX, caretY + box.fontSize / 2);
+      c.stroke();
+    }
     c.restore();
-  }
-  if (typeof c.fillCaptionText === "function") {
-    box.lines.forEach(function (line, i) {
-      var ly = box.y + (i - (box.lines.length - 1) / 2) * box.lineHeight;
-      c.fillCaptionText(line, box.x, ly, box.fontSize);
-    });
-  } else if (typeof c.fillText === "function") {
-    c.font = styleFontCSS(box.fontSize);
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    box.lines.forEach(function (line, i) {
-      var ly = box.y + (i - (box.lines.length - 1) / 2) * box.lineHeight;
-      c.fillText(line, box.x, ly);
-    });
-    c.textAlign = "left";
-    c.textBaseline = "alphabetic";
-  }
-  c.restore();
+  });
 }
 
 function saveAsDOT(style) {
@@ -1627,14 +1805,16 @@ function saveAsTypst() {
   selectedObject = null;
   var wasLocked = constrainToMargins;
   var flowHasText = !!String(exportBeforeText() || "").trim() || !!String(exportFollowingText() || "").trim();
-  constrainToMargins = (exportPaged() || (exportFlow() && !flowHasText)) && wasLocked;
+  var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
+  var typstFlow = exportFlow() || twoColumnExport;
+  constrainToMargins = (exportPaged() || (typstFlow && (!flowHasText || twoColumnExport))) && wasLocked;
   drawUsing(exporter, EXPORT_COLORS);
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
   var json = snapshotJSON();
   if (typeof json !== "string") json = JSON.stringify(json);
-  var typFlowOptions = exportFlow() ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
-  var typData = exporter.toTypst(json, exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, exportFlow() ? "flow" : exportPaged(), exportFollowingText(), typFlowOptions, exportBeforeText());
+  var typFlowOptions = typstFlow ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
+  var typData = exporter.toTypst(json, exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, typstFlow ? "flow" : exportPaged(), exportFollowingText(), typFlowOptions, exportBeforeText());
   var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("typ"), typData, "text/plain;charset=utf-8");
   Promise.resolve(shouldCopy ? copyToClipboard(typData) : false).then(function (copied) {
     if (shouldDownload && downloaded && shouldCopy && copied) showToast("Typst downloaded and copied");

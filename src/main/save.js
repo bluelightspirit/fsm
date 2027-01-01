@@ -12,12 +12,19 @@ function serializeState() {
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
     labelModeDefault: typeof labelModeDefault === "string" ? labelModeDefault : "latex",
+    sourceRegex: typeof sourceRegex === "string" ? sourceRegex : "",
+    sourceRegexSyntax: typeof sourceRegexSyntax === "string" ? sourceRegexSyntax : "",
     caption: {
       showAlphabet: typeof captionShowAlphabet !== "undefined" ? !!captionShowAlphabet : false,
       showLanguage: typeof captionShowLanguage !== "undefined" ? !!captionShowLanguage : false,
+      alphabetText: typeof captionAlphabetText === "string" ? captionAlphabetText : "",
       languageText: typeof captionLanguageText === "string" ? captionLanguageText : "",
       x: typeof captionX === "number" && isFinite(captionX) ? captionX : null,
       y: typeof captionY === "number" && isFinite(captionY) ? captionY : null,
+      alphabetX: typeof captionAlphabetX === "number" && isFinite(captionAlphabetX) ? captionAlphabetX : null,
+      alphabetY: typeof captionAlphabetY === "number" && isFinite(captionAlphabetY) ? captionAlphabetY : null,
+      languageX: typeof captionLanguageX === "number" && isFinite(captionLanguageX) ? captionLanguageX : null,
+      languageY: typeof captionLanguageY === "number" && isFinite(captionLanguageY) ? captionLanguageY : null,
     },
   };
   var typeEl = typeof document !== "undefined" ? document.getElementById("automata-type") : null;
@@ -32,6 +39,7 @@ function serializeState() {
       text: node.text,
       isAcceptState: node.isAcceptState,
       labelMode: node.labelMode || "latex",
+      interpretLineBreaks: node.interpretLineBreaks !== false,
     });
   }
   for (var i = 0; i < links.length; i++) {
@@ -43,6 +51,7 @@ function serializeState() {
         node: nodes.indexOf(link.node),
         text: link.text,
         labelMode: link.labelMode || "latex",
+        interpretLineBreaks: link.interpretLineBreaks !== false,
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         anchorAngle: link.anchorAngle,
@@ -53,6 +62,7 @@ function serializeState() {
         node: nodes.indexOf(link.node),
         text: link.text,
         labelMode: link.labelMode || "latex",
+        interpretLineBreaks: link.interpretLineBreaks !== false,
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         deltaX: link.deltaX,
@@ -65,6 +75,7 @@ function serializeState() {
         nodeB: nodes.indexOf(link.nodeB),
         text: link.text,
         labelMode: link.labelMode || "latex",
+        interpretLineBreaks: link.interpretLineBreaks !== false,
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         lineAngleAdjust: link.lineAngleAdjust,
@@ -82,8 +93,11 @@ function deserializeState(data) {
   nodes.length = 0;
   links.length = 0;
   selectedObject = null;
+  if (typeof selectedCaption !== "undefined") selectedCaption = null;
   if (typeof selectedNodes !== "undefined") selectedNodes = [];
   labelModeDefault = normalizeLabelMode(data && data.labelModeDefault);
+  sourceRegex = data && typeof data.sourceRegex === "string" ? data.sourceRegex : null;
+  sourceRegexSyntax = data && typeof data.sourceRegexSyntax === "string" ? data.sourceRegexSyntax : null;
   if (!data || !data.nodes) return;
   applyStyle(data.style, false);
   setPageSize(data.pageSize || "letter", false);
@@ -96,15 +110,22 @@ function deserializeState(data) {
   if (data.caption && typeof data.caption === "object") {
     captionShowAlphabet = !!data.caption.showAlphabet;
     captionShowLanguage = !!data.caption.showLanguage;
+    captionAlphabetText = typeof data.caption.alphabetText === "string" ? data.caption.alphabetText : "";
     captionLanguageText = typeof data.caption.languageText === "string" ? data.caption.languageText : "";
     captionX = typeof data.caption.x === "number" && isFinite(data.caption.x) ? data.caption.x : null;
     captionY = typeof data.caption.y === "number" && isFinite(data.caption.y) ? data.caption.y : null;
+    captionAlphabetX = typeof data.caption.alphabetX === "number" && isFinite(data.caption.alphabetX) ? data.caption.alphabetX : null;
+    captionAlphabetY = typeof data.caption.alphabetY === "number" && isFinite(data.caption.alphabetY) ? data.caption.alphabetY : null;
+    captionLanguageX = typeof data.caption.languageX === "number" && isFinite(data.caption.languageX) ? data.caption.languageX : null;
+    captionLanguageY = typeof data.caption.languageY === "number" && isFinite(data.caption.languageY) ? data.caption.languageY : null;
   } else {
     captionShowAlphabet = false;
     captionShowLanguage = false;
+    captionAlphabetText = "";
     captionLanguageText = "";
     captionX = null;
     captionY = null;
+    captionAlphabetX = captionAlphabetY = captionLanguageX = captionLanguageY = null;
   }
   if (typeof syncCaptionUI === "function") syncCaptionUI();
   if (typeof syncPagesUI === "function") syncPagesUI();
@@ -115,6 +136,7 @@ function deserializeState(data) {
     node.isAcceptState = !!bn.isAcceptState;
     node.text = bn.text || "";
     node.labelMode = normalizeLabelMode(bn.labelMode || labelModeDefault);
+    node.interpretLineBreaks = bn.interpretLineBreaks !== false;
     nodes.push(node);
   }
   for (var i = 0; i < data.links.length; i++) {
@@ -125,6 +147,7 @@ function deserializeState(data) {
       link.anchorAngle = bl.anchorAngle;
       link.text = bl.text;
       link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
+      link.interpretLineBreaks = bl.interpretLineBreaks !== false;
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
     } else if (bl.type === "StartLink") {
@@ -133,6 +156,7 @@ function deserializeState(data) {
       link.deltaY = bl.deltaY;
       link.text = bl.text;
       link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
+      link.interpretLineBreaks = bl.interpretLineBreaks !== false;
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
     } else if (bl.type === "Link") {
@@ -142,6 +166,7 @@ function deserializeState(data) {
       link.curvePoints = Array.isArray(bl.curvePoints) ? bl.curvePoints : null;
       link.text = bl.text;
       link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
+      link.interpretLineBreaks = bl.interpretLineBreaks !== false;
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
       // Older/imported/generated links may omit this optional angle offset.

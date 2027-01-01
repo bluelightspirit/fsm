@@ -2,6 +2,8 @@
 var automataPanelSignature = "";
 var automataPanelWorkspaceId = null;
 var automataStatusMessage = "";
+var sourceRegex = null;
+var sourceRegexSyntax = null;
 
 function automataEpsilon(symbol, labelMode) {
   var raw = String(symbol == null ? "" : symbol).trim();
@@ -17,7 +19,7 @@ function automataSplitLabel(label) {
   String(label || "").split("").forEach(function (ch) {
     if (ch === "{") braceDepth++;
     else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
-    if (ch === "," && braceDepth === 0) {
+    if ((ch === "," || ch === "\n" || ch === "\r") && braceDepth === 0) {
       if (current.trim()) parts.push(current.trim());
       current = "";
     } else current += ch;
@@ -92,7 +94,15 @@ function automataBuildModel() {
     else if (link instanceof Link) { from = nodeIds.get(link.nodeA); to = nodeIds.get(link.nodeB); }
     else return;
     var explicitAlphabet = automataAlphabetInputSymbols();
-    var symbols = automataSplitLabel(link.text).reduce(function (all, token) {
+    var transitionLabel = labelTextWithLineBreakEscapes(
+      link.text,
+      link.labelMode,
+      link.interpretLineBreaks !== false,
+    );
+    if (link.labelMode === "latex" || link.labelMode === "typst") {
+      transitionLabel = labelUnwrapMath(transitionLabel, link.labelMode);
+    }
+    var symbols = automataSplitLabel(transitionLabel).reduce(function (all, token) {
       var parts = automataTransitionParts(token, type);
       var expanded = automataExpandSymbolToken(parts.symbol, explicitAlphabet);
       return all.concat(expanded.map(function (symbol) {
@@ -537,10 +547,35 @@ function automataConvertMachine() {
   refreshAutomataPanel(true);
 }
 
-function automataCreateWorkspace(name, generated, alphabet) {
+function automataGeneratedStateName(name, index, labelMode) {
+  var value = String(name || ("q" + index));
+  var match = /^([qQ])(\d+)(.*)$/.exec(value);
+  if (!match) return labelMode === "latex" || labelMode === "typst" ? "$" + value + "$" : value;
+  var base = match[1], digits = match[2], suffix = match[3];
+  var stateName;
+  if (labelMode === "latex") stateName = base + "_{" + digits + "}";
+  else if (labelMode === "typst") stateName = base + "_" + (digits.length > 1 ? "(" + digits + ")" : digits);
+  else if (labelMode === "lean4") {
+    var subscriptDigits = "₀₁₂₃₄₅₆₇₈₉";
+    stateName = base + digits.replace(/[0-9]/g, function (digit) { return subscriptDigits[Number(digit)]; });
+  } else stateName = base + "_{" + digits + "}";
+  if (suffix) return stateName + suffix;
+  return labelMode === "latex" || labelMode === "typst" ? "$" + stateName + "$" : stateName;
+}
+
+function automataGeneratedTransitionLabel(text, labelMode, machineType) {
+  if ((labelMode === "latex" || labelMode === "typst") && machineType !== "mealy") {
+    return "$" + text + "$";
+  }
+  return text;
+}
+
+function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) {
   var width = pageWidthPx(), height = pageHeightPx();
   var count = generated.nodes.length;
   var generatedAlphabet = alphabet || [];
+  var generatedType = generated.type || "nfa";
+  if (["latex", "typst", "lean4"].indexOf(generatedLabelMode) < 0) generatedLabelMode = null;
   var columns = 4, rows = Math.max(5, Math.min(7, Math.ceil(count / (4 * MAX_PAGES))));
   var perPage = columns * rows;
   var generatedPages = Math.max(1, Math.ceil(count / perPage));
@@ -561,6 +596,7 @@ function automataCreateWorkspace(name, generated, alphabet) {
   var orderRank = new Array(count);
   stateOrder.forEach(function (state, rank) { orderRank[state] = rank; });
   function displayGeneratedStateName(name, index) {
+    if (generatedLabelMode) return automataGeneratedStateName(name, index, generatedLabelMode);
     var value = String(name || ("q" + index));
     var match = /^q(\d+)$/i.exec(value);
     return match ? value.charAt(0) + "_{" + match[1] + "}" : value;
@@ -589,10 +625,12 @@ function automataCreateWorkspace(name, generated, alphabet) {
     var y = page * height + (actualRows <= 1
       ? (minY + maxY) / 2
       : minY + (maxY - minY) * row / (actualRows - 1));
-    return {
+    var generatedNode = {
       text: displayGeneratedStateName(node.name, i), isAcceptState: !!node.accepting,
       x: x, y: y
     };
+    if (generatedLabelMode) generatedNode.labelMode = generatedLabelMode;
+    return generatedNode;
   });
   var generatedLinks = [];
   (generated.starts || []).forEach(function (i) { generatedLinks.push({ type: "StartLink", node: i, text: "", deltaX: 0, deltaY: -Math.max(50, nodeRadius * 2) }); });
@@ -693,15 +731,18 @@ function automataCreateWorkspace(name, generated, alphabet) {
   var curveIndex = 0;
   grouped.forEach(function (edge) {
     var label = automataFormatSymbolSet(edge.symbols, generatedAlphabet);
-    if (edge.from === edge.to) generatedLinks.push({ type: "SelfLink", node: edge.from, text: label, anchorAngle: -Math.PI / 2 });
-    else generatedLinks.push({
+    if (generatedLabelMode) label = automataGeneratedTransitionLabel(label, generatedLabelMode, generatedType);
+    var generatedLink;
+    if (edge.from === edge.to) generatedLink = { type: "SelfLink", node: edge.from, text: label, anchorAngle: -Math.PI / 2 };
+    else generatedLink = {
       type: "Link", nodeA: edge.from, nodeB: edge.to, text: label, parallelPart: 0.5,
       perpendicularPart: curveOffsetFor(edge.from, edge.to, curveIndex++), curvePoints: null
-    });
+    };
+    if (generatedLabelMode) generatedLink.labelMode = generatedLabelMode;
+    generatedLinks.push(generatedLink);
   });
   flushHistory(); saveBackup();
   var newId = Workspace.create(name);
-  var generatedType = generated.type || "nfa";
   try {
     localStorage.setItem("fsm-automata-type-" + newId, generatedType);
     localStorage.setItem("fsm-automata-alphabet-" + newId, generatedAlphabet.join(", "));
@@ -715,8 +756,13 @@ function automataCreateWorkspace(name, generated, alphabet) {
     pageSize: pageSizeKey,
     margins: typeof pageBaseMarginsForSave === "function" ? pageBaseMarginsForSave() : pageMarginsForExport(),
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
-    constrainToMargins: constrainToMargins
+    constrainToMargins: constrainToMargins,
+    labelModeDefault: generatedLabelMode || "latex",
   };
+  if (generated.sourceRegex) {
+    data.sourceRegex = generated.sourceRegex;
+    data.sourceRegexSyntax = generated.sourceRegexSyntax || "";
+  }
   Workspace.saveActive(data); deserializeState(data);
   if (generated && generated.sourceRegex) {
     captionLanguageText = generated.sourceRegex;
@@ -741,8 +787,8 @@ function ensureRegexSyntaxSelect() {
   if (!modeSelect) return null;
   var select = document.createElement("select");
   select.id = "automata-regex-syntax";
-  select.title = "Choose Pyformlang-style (Glushkov + PythonRegex fallback, non-textbook), PyFoma-style, or formal-theory regex syntax. Each syntax supports ε-NFA, DFA, Moore, and Mealy output.";
-  [["python", "Pyformlang-style (PythonRegex, non-textbook)"], ["pyfoma", "PyFoma-style regex"], ["theory", "Formal (theory) regex (experimental)"]].forEach(function (pair) {
+  select.title = "Choose Pyformlang PythonRegex (Python syntax), Pyformlang Regex (textbook syntax), PyFoma-style, or formal-theory regex. Each supports ε-NFA, DFA, Moore, and Mealy output.";
+  [["python", "Pyformlang PythonRegex (Python syntax)"], ["pyformlang", "Pyformlang Regex (textbook)"], ["pyfoma", "PyFoma-style regex"], ["theory", "Formal (theory) regex (experimental)"]].forEach(function (pair) {
     var opt = document.createElement("option");
     opt.value = pair[0]; opt.textContent = pair[1];
     select.appendChild(opt);
@@ -821,14 +867,23 @@ function automataGenerateRegex() {
   var expression = input.value.trim();
   if (!expression) { automataStatusMessage = "Enter a regular expression first."; refreshAutomataPanel(true); return; }
   button.disabled = true;
-  var engineLabel = syntax === "theory" ? "the experimental formal-theory engine" : syntax === "pyfoma" ? "the PyFoma-style regex engine" : "the Pyformlang-style engine";
+  var engineLabel = syntax === "theory" ? "the experimental formal-theory engine"
+    : syntax === "pyfoma" ? "the PyFoma-style regex engine"
+      : syntax === "pyformlang" ? "Pyformlang's textbook Regex"
+        : "Pyformlang's PythonRegex";
   automataStatusMessage = "Generating an automaton with " + engineLabel + "…"; refreshAutomataPanel(true);
   fetch("/api/automata/regex", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ regex: expression, mode: mode, syntax: syntax }) })
     .then(function (response) { return response.json().then(function (body) { if (!response.ok) throw new Error(body.error || "Regex conversion failed"); return body.automaton; }); })
     .then(function (generated) {
       generated.sourceRegex = expression;
-      var tag = generated.experimental ? " [experimental formal-theory]" : syntax === "pyfoma" ? " [PyFoma]" : " [Pyformlang-style]";
-      automataCreateWorkspace("From regex: " + expression + tag, generated, generated.alphabet);
+      generated.sourceRegexSyntax = syntax;
+      var tag = generated.experimental ? " [experimental formal-theory]"
+        : syntax === "pyfoma" ? " [PyFoma]"
+          : syntax === "pyformlang" ? " [Pyformlang Regex]"
+            : " [Pyformlang PythonRegex]";
+      var labelModeSelect = document.getElementById("automata-regex-label-mode");
+      var generatedLabelMode = labelModeSelect ? labelModeSelect.value : "latex";
+      automataCreateWorkspace("From regex: " + expression + tag, generated, generated.alphabet, generatedLabelMode);
       if (generated.type === "mealy" && generated.emptyWordAccepted) {
         automataStatusMessage = "Created the Mealy machine, but it cannot represent acceptance of the empty word because it emits no output before input.";
         refreshAutomataPanel(true);
@@ -1137,7 +1192,7 @@ function automataShowRegex(syntax) {
     theory: "Formal theory regex: ",
     pyfoma: "PyFoma-style regex: ",
     lean4: "Lean 4 Regex (RegexNFA.Regex): ",
-    python: "Pyformlang-style regex: ",
+    python: "Pyformlang PythonRegex-style regex: ",
   };
   output.textContent = (labelMap[syntax] || labelMap.python) + expression;
   output.hidden = false;

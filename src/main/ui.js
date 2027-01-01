@@ -182,7 +182,7 @@ function wireUI() {
 
   if (allLabelModes) {
     allLabelModes.onchange = function () {
-      if (this.value === "latex" || this.value === "typst") setAllLabelModes(this.value);
+      if (this.value === "latex" || this.value === "typst" || this.value === "lean4") setAllLabelModes(this.value);
     };
     updateLabelModeButton();
   }

@@ -823,14 +823,14 @@
 
       <section class="export-area" aria-label="Export">
         <div class="export-formats" id="export-formats">
-          <strong>Export (canvas):</strong>
+          <strong>Diagram exports:</strong>
           <button id="btn-png">PNG</button>
           <button id="btn-svg">SVG</button>
           <button id="btn-webp">WebP</button>
           <button id="btn-latex">LaTeX</button>
           <button id="btn-typst">Typst</button>
           <span style="flex-basis: 100%; height: 4px;"></span>
-          <strong>Export (validated):</strong>
+          <strong>Validated machine exports:</strong>
           <button id="btn-pyfoma" hidden>PyFoma</button>
           <button id="btn-pyformlang" hidden>Pyformlang</button>
           <button id="btn-lean4" hidden>Lean 4</button>
@@ -838,6 +838,7 @@
           <button id="btn-jff" hidden>JFLAP (.jff)</button>
           <button id="btn-dot-pyfoma" hidden>DOT (PyFoma)</button>
           <button id="btn-dot-pyformlang" hidden>DOT (Pyformlang)</button>
+          <span style="font-size:0.85rem;opacity:0.75;">These export machine/source data; paper pages, margins, and columns do not apply.</span>
           <span style="flex-basis: 100%; height: 2px;"></span>
           <label id="pyfoma-weight-setting" hidden
             title="By default, PyFoma uses zero weights implicitly. Check this to write explicit 0.0 weights in the generated Python source. (Pyformlang export is unweighted.)"><input
@@ -862,8 +863,11 @@
           </ul>
           <ul>
             <li><b>Create a new FSM from a regex:</b> in <i>Machine properties</i>, enter a regex under <i>Regex →
-                automaton</i>, choose the syntax and output mode, then select <i>Create as new FSM</i>. All three syntax
-              choices support ε-NFA, DFA, Moore, and Mealy output. See <a href="https://cs.lmu.edu/~ray/notes/regex/"
+                automaton</i>, choose the syntax, output mode, and generated label style, then select
+              <i>Create as new FSM</i>. LaTeX and Typst styles wrap math-only labels in <code>$...$</code>; Lean 4 /
+              Unicode uses direct glyphs. The Pyformlang
+              PythonRegex and Regex choices, PyFoma, and formal theory support ε-NFA, DFA, Moore, and Mealy output. See
+              <a href="https://cs.lmu.edu/~ray/notes/regex/"
                 target="_blank" rel="noopener">regular expression notes</a> for general syntax.</li>
             <li><b>Alternative regex converter #1:</b> <a href="https://cyberzhg.github.io/toolbox/nfa2dfa"
                 target="_blank" rel="noopener">CyberZHG's nfa2dfa</a> is a useful alternative if you run into issues
@@ -876,9 +880,13 @@
             <li><b>Rename:</b> click a state or arrow and type, or use the list below the canvas</li>
             <li><b>Finish typing:</b> press Enter, then drag the selected state to move it; press Enter again to resume
               label typing</li>
-            <li><b>Continue on a new line:</b> press Shift+Enter while typing on the canvas, or press Enter inside the
-              <i>States &amp; arrows</i> boxes below the canvas
+            <li><b>Continue on a new line:</b> press Shift+Enter while typing on the canvas, or press Enter inside a
+              <i>States &amp; arrows</i> box below the canvas. You can also type the line-break escape for the selected
+              label mode: LaTeX <code>\\</code>, Typst <code>\</code>, or Lean 4 / Unicode <code>\n</code>. The adjacent
+              <code>↵</code> button interprets escapes by default; click it to keep them literal instead.
             </li>
+            <li><b>Move or edit a caption:</b> enable its checkbox below the canvas, click its text to select and drag,
+              or double-click it to edit on the canvas. Captions use the State text font and size.</li>
             <li><b>Multi-select states:</b> drag a rectangle on empty canvas (or press <kbd>Cmd/Ctrl</kbd>+<kbd>A</kbd>)
               to select multiple states, then drag any selected state to move them together, double-click to toggle
               accept, or press <kbd>Delete</kbd> to remove them all</li>
@@ -900,26 +908,47 @@
         <h3>Label syntax and export</h3>
         <div class="help-grid">
           <ul>
-            <li><b>Choose label syntax:</b> The button beside each state or arrow selects whether its text is
-              interpreted as LaTeX or Typst. <i>Set all labels</i> changes every label's mode without changing its text.
+            <li><b>Choose label syntax:</b> The button beside each state or arrow cycles between LaTeX, Typst, and
+              Lean 4 / direct Unicode input. The adjacent <code>↵</code> button toggles line-break escape interpretation
+              for that label (on by default). <i>Set all labels</i> changes input mode only; it does not rewrite or
+              convert existing text.
             </li>
             <li><b>Transition labels:</b> DFA/NFA arrows use input symbols such as <code>a</code> or <code>0</code>. For
-              an NFA ε transition, use <code>\epsilon</code> in LaTeX mode or <code>$epsilon$</code> in Typst mode.</li>
-            <li><b>LaTeX labels:</b> Examples include <code>q_0</code>, <code>\Sigma^*</code>, <code>\epsilon</code>,
-              <code>\alpha</code>, <code>\emptyset</code>, <code>\{a,b\}</code>, <code>\cup</code>, <code>\cap</code>,
-              <code>\setminus</code>, <code>\in</code>, <code>\subseteq</code>, <code>\neq</code>, <code>\leq</code>,
-              <code>\geq</code>, <code>\mathbb{N}</code>, <code>\to</code>, and ASCII arrows like <code>-&gt;</code>,
-              <code>&lt;-</code>, <code>&lt;-&gt;</code>, <code>=&gt;</code>. Subscripts (<code>s_1_2</code>,
-              <code>s_{12}</code>) and superscripts (<code>a^2</code>, <code>\Sigma^*</code>) are supported; use
-              <code>\_</code> / <code>\^</code> for literals.
+              an NFA ε transition, use <code>\epsilon</code> in LaTeX mode or <code>$epsilon$</code> in Typst mode.
+              Separate alternatives with commas or line breaks. With an explicit alphabet, the complement shorthand is
+              <code>Σ ∖ {a,b}</code> (or <code>Σ\{a,b}</code>); use <code>∖</code> in direct Unicode mode.</li>
+            <li><b>LaTeX labels:</b> Math examples include <code>$q_0$</code>, <code>$\Sigma^*$</code>,
+              <code>$\epsilon$</code>, <code>$\alpha$</code>, <code>$\emptyset$</code>, <code>$\{a,b\}$</code>,
+              <code>$\cup$</code>, <code>$\cap$</code>, <code>$\setminus$</code>, <code>$\in$</code>,
+              <code>$\subseteq$</code>, <code>$\neq$</code>, <code>$\leq$</code>, <code>$\geq$</code>,
+              <code>$\mathbb{N}$</code>, and <code>$\to$</code>; ASCII arrows like <code>-&gt;</code>,
+              <code>&lt;-</code>, <code>&lt;-&gt;</code>, <code>=&gt;</code> also work. Subscripts
+              (<code>$s_1_2$</code>, <code>$s_{12}$</code>) and superscripts (<code>$a^2$</code>) are supported;
+              use <code>\_</code> / <code>\^</code> for literals. Bare math such as <code>q_0</code> is also
+              accepted; dollar delimiters wrap the entire label.
             </li>
             <li><b>Typst labels:</b> Put math in dollar signs, for example <code>$q_0$</code>, <code>$epsilon$</code>,
-              or <code>$alpha$</code>. Plain labels such as <code>a</code> work in either mode.</li>
+              or <code>$alpha$</code>. Dollar delimiters wrap the whole label; generated regex math labels use them
+              too. Plain labels such as <code>a</code> work in either mode. Multiline labels export using Typst's
+              <code>\</code> line-break syntax.</li>
+            <li><b>Lean 4 / Unicode labels:</b> Type symbols directly, for example <code>ε</code>, <code>∅</code>,
+              <code>q₀</code>, <code>Σ*</code>, or <code>α</code>. Use <code>q₀</code> or <code>q_0</code> for a
+              subscript; <code>q_{0}</code> is LaTeX grouping and is shown literally in this mode. In Lean code it is
+              literal text inside a string and is not valid identifier syntax. Changing modes does not convert existing
+              label text. Unicode subscripts export as LaTeX <code>q_{0}</code> and Typst <code>$q_0$</code>; Lean
+              string literals encode newlines as <code>\n</code>.
+            </li>
+            <li><b>Multiline labels:</b> LaTeX uses <code>\\</code> inside centered TikZ nodes; Typst uses
+              <code>\</code> line breaks; Lean 4 string literals use <code>\n</code>. In transition labels, each
+              comma- or newline-separated item is treated as a separate input symbol; for example,
+              <code>c\\a</code> is equivalent to <code>c,a</code> in LaTeX mode.</li>
             <li><b>PyFoma and Pyformlang exports:</b> Export NFA, DFA, Moore, or Mealy machines as Python source using
               either library. All exports (<code>.tex</code>, <code>.typ</code>, <code>.py</code>, <code>.lean</code>,
-              <code>.dot</code>) embed an importable <code>fsm-data</code> snapshot comment that preserves label
-              LaTeX/Typst modes, machine type, alphabet, and caption settings; importing reads that comment only and
-              does not execute Python/Lean code. PyFoma export follows the reference designer's Python API style;
+              <code>.dot</code>) embed an importable <code>fsm-data</code> snapshot comment. Its JSON includes the
+              explicit alphabet input (<code>automataAlphabet</code>), machine type, label modes, caption settings,
+              and diagram data; importing reads that comment only and does not execute Python/Lean code. An empty
+              explicit alphabet remains empty so the app infers it from transitions. PyFoma export follows the
+              reference designer's Python API style;
               explicit zero weights are optional. The regex converter accepts unweighted PyFoma acceptors, not weighted
               regexes or transducer regexes. Pyformlang export uses its finite-automaton classes for NFA/DFA and
               unweighted FST class for Moore/Mealy. PyFoma uses general FSTs rather than separate Moore/Mealy classes:
@@ -951,9 +980,10 @@
               OpenType math font must contain the requested glyph. Standalone exports use this path by default.</li>
           </ul>
           <ul>
-            <li><b>Export conversion:</b> Typst export uses MiTeX to convert LaTeX-mode math labels. LaTeX export uses
-              Tylax to convert Typst-mode math labels.</li>
-            <li><b>Converting repositories:</b> <a href="https://github.com/mitex-rs/mitex" target="_blank"
+            <li><b>Generator label conversion (implementation):</b> Typst export uses MiTeX to convert LaTeX-mode math
+              labels. LaTeX export uses Tylax to convert Typst-mode math labels. These are generator internals, not
+              conversion steps users need to run.</li>
+            <li><b>Conversion source repositories:</b> <a href="https://github.com/mitex-rs/mitex" target="_blank"
                 rel="noopener">MiTeX</a> (LaTeX to Typst) &middot; <a href="https://github.com/scipenai/tylax"
                 target="_blank" rel="noopener">Tylax</a> (Typst to LaTeX).</li>
             <li><b>Notes why FSTs can't convert to FSAs and vice-versa always?:</b> <a
@@ -1003,6 +1033,43 @@
             href="https://verbs.colorado.edu/~mahu0110/fsmdesign/" target="_blank" rel="noopener">PyFoma visual designer
             format</a></p>
       </div>
+
+      <div class="help">
+        <h3>Export advice for papers</h3>
+        <div class="help-grid">
+          <div>
+            <ul>
+              <li><b>LaTeX and Typst layouts:</b> Choose <i>IEEE conference (2 columns)</i> for the native IEEEtran
+                LaTeX class and Charged IEEE Typst template, or <i>Custom (2 columns)</i> to set page margins and
+                column separation. Each editor page is one physical paper page; the FSM fills the left column top to
+                bottom, then the right column, before advancing to the next page. US Letter and A4 are supported.</li>
+              <li><b>Margins around prose:</b> Top/bottom overrides are useful for leaving space for text above or
+                below an FSM. First-page-top / last-page-bottom is suggested for one-column layouts; custom per column
+                is suggested for two columns. Left/right per-page or per-column controls are gray because local
+                horizontal changes are usually unnecessary. For horizontal spacing, adjust the shared margins for all
+                pages or the column separation instead. Shared page margins remain in effect for surrounding paper
+                text.</li>
+              <li><b>Text and clipping:</b> Use the document export text-before/text-after fields to place prose around
+                the FSM. States crossing a column gutter continue at both column edges, like at page breaks; states and
+                transitions are clipped to printable areas.</li>
+              <li><b>Other open formats:</b> Pandoc and ConTeXt exports are not available yet. Both are open-source
+                projects and are potential future export targets.</li>
+            </ul>
+            <div id="typst-compile-help-slot"></div>
+          </div>
+          <ul>
+            <li><b>Insert into Word or Google Docs:</b> Choose <i>One page / column</i> and select the printable page
+              or column to insert. SVG stays sharp when Word supports SVG pictures; high-resolution PNG is a reliable
+              fallback. Google Docs works most reliably with PNG; convert SVG or WebP to PNG if the image does not
+              insert correctly.</li>
+            <li><b>Whole-canvas images:</b> <i>Full diagram with all margins and gutters</i> includes every page,
+              margin, and column gutter, so it is better for a complete overview than for placing one FSM in paper
+              text.</li>
+            <li><b>Image resolution:</b> SVG is vector. PNG and WebP support the PPI selector, including custom values
+              from 1 to 2400; use a higher PPI for print than for screen viewing.</li>
+          </ul>
+        </div>
+      </div>
     </section>
 
     <aside class="analysis-sidebar" id="automata-panel" aria-label="Machine properties and validation">
@@ -1041,12 +1108,24 @@
             <option value="mealy">Mealy machine</option>
           </select>
         </label>
+        <label>Generated label style
+          <select id="automata-regex-label-mode">
+            <option value="latex" selected>LaTeX</option>
+            <option value="typst">Typst</option>
+            <option value="lean4">Lean 4 / Unicode</option>
+          </select>
+        </label>
         <div class="analysis-actions"><button id="automata-regex-create" type="button">Create as new FSM</button></div>
-        <div class="analysis-muted">Choose syntax with the selector beside Generate. <b>Pyformlang-style syntax</b> uses
-          Glushkov construction for character classes and falls back to Pyformlang's non-textbook
-          <code>PythonRegex</code> for bounded repetitions like <code>{m,n}</code> (Pyformlang's textbook
-          <code>Regex</code> class is <em>not</em> used here; choose <i>Formal (theory)</i> for textbook syntax).
-          Expressions describe whole strings; <code>^</code>/<code>$</code> anchors are not supported (<code>^</code> is
+        <div class="analysis-muted">Choose regex syntax with the selector beside Generate. Generated label style
+          controls label spelling: LaTeX <code>$q_{0}$</code>, Typst <code>$q_0$</code>, or Lean 4 / Unicode
+          <code>q₀</code>; LaTeX and Typst math-only labels are dollar-wrapped.
+          <b>Pyformlang PythonRegex</b>
+          follows Python regular-expression syntax, including character classes and bounded repetitions such as
+          <code>{m,n}</code>; it is not textbook syntax. <b>Pyformlang Regex (textbook)</b> uses <code>+</code> for
+          union and <code>.</code> for explicit concatenation (for example <code>(a+b)*.a.b.b</code>); juxtaposed text
+          may be one symbol rather than several. These are separate native Pyformlang classes:
+          <code>PythonRegex</code> and <code>Regex</code>. Expressions describe whole strings;
+          <code>^</code>/<code>$</code> anchors are not supported (<code>^</code> is
           a literal symbol). For strings beginning with <code>dog</code> and followed only by lowercase letters, use
           <code>dog[a-z]*</code>. Avoid <code>dog.*</code> for DFA output: dot expands to all printable characters and
           can exceed the 2,048-transition limit. Formal theory uses <code>+</code> or <code>|</code> for union, with
@@ -1132,9 +1211,10 @@
     by <a href="https://github.com/Aunsiels" target="_blank" rel="noopener">Aunsiels</a>
     · <a href="https://mhulden.github.io/pyfoma/" target="_blank" rel="noopener">PyFoma</a>
     by <a href="https://github.com/mhulden" target="_blank" rel="noopener">Mans Hulden</a>
+    <br />Lean 4 checks use the core <code>Init</code> library through optional PyPantograph support; neither Mathlib
+    nor CSLib is required.
     <br />Formal-language tools (non-Python):
-    <a href="https://github.com/leanprover/cslib" target="_blank" rel="noopener">CSLib</a>
-    &amp; <a href="https://github.com/leanprover/lean4" target="_blank" rel="noopener">Lean 4</a>
+    <a href="https://github.com/leanprover/lean4" target="_blank" rel="noopener">Lean 4</a>
     by <a href="https://github.com/leanprover" target="_blank" rel="noopener">leanprover</a>
     · <a href="https://smt-lib.org/" target="_blank" rel="noopener">SMT-LIB2</a>
     by <a href="https://github.com/SMT-LIB" target="_blank" rel="noopener">SMT-LIB Initiative</a>

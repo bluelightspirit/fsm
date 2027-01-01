@@ -247,15 +247,38 @@ function ExportAsLaTeX() {
   // measured from the real paper edges (see patch_latex_a4_margins.py).
   function paperPx(ppi) { var s = PAGE_SIZES[pageSizeKey]; return { w: s.w * ppi, h: s.h * ppi }; }
   this.beginNodeClip = function (page, margins, ppi, pageW, pageH) {
-    this._texData += "\\begin{scope}\n\\clip (" + (margins.left * ppi * 0.1 + CLIP_INSET).toFixed(3) + "," + (-(page * pageH + margins.top * ppi) * 0.1 - CLIP_INSET).toFixed(3) + ") rectangle (" + ((paperPx(ppi).w - margins.right * ppi) * 0.1 - CLIP_INSET).toFixed(3) + "," + (-(page * pageH + paperPx(ppi).h - margins.bottom * ppi) * 0.1 + CLIP_INSET).toFixed(3) + ");\n";
+    var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
+    if (!rects.length) rects = [{ x: margins.left * ppi, y: page * pageH + margins.top * ppi,
+      width: paperPx(ppi).w - (margins.left + margins.right) * ppi, height: paperPx(ppi).h - (margins.top + margins.bottom) * ppi }];
+    this._texData += "\\begin{scope}\n\\clip ";
+    this._texData += rects.map(function (rect) {
+      return "(" + (rect.x * 0.1 + CLIP_INSET).toFixed(3) + "," + (-(rect.y + rect.height) * 0.1 + CLIP_INSET).toFixed(3) + ") rectangle (" + ((rect.x + rect.width) * 0.1 - CLIP_INSET).toFixed(3) + "," + (-rect.y * 0.1 - CLIP_INSET).toFixed(3) + ")";
+    }).join(" ");
+    this._texData += ";\n";
   };
   this.endNodeClip = function () { this._texData += "\\end{scope}\n"; };
+  this.beginColumnNodeClip = function (page, column, margins, ppi) {
+    var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
+    var rect = rects[column];
+    if (!rect) return;
+    this._texData += "\\begin{scope}\n\\clip (" +
+      (rect.x * 0.1 + CLIP_INSET).toFixed(3) + "," + (-(rect.y + rect.height) * 0.1 + CLIP_INSET).toFixed(3) +
+      ") rectangle (" + ((rect.x + rect.width) * 0.1 - CLIP_INSET).toFixed(3) + "," + (-rect.y * 0.1 - CLIP_INSET).toFixed(3) + ");\n";
+  };
+  this.endColumnNodeClip = function () { this._texData += "\\end{scope}\n"; };
   this.beginArrowClip = function (pages, margins, ppi, pageW, pageH) {
     this._texData += "\\begin{scope}\n\\clip ";
     for (var p = 0; p < pages; p++) {
-      var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
+      var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(p, margins) : [];
+      if (!rects.length) {
+        var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
+        rects = [{ x: pm.left * ppi, y: p * pageH + pm.top * ppi,
+          width: paperPx(ppi).w - (pm.left + pm.right) * ppi, height: paperPx(ppi).h - (pm.top + pm.bottom) * ppi }];
+      }
       if (p) this._texData += " ";
-      this._texData += "(" + (pm.left * ppi * 0.1 + CLIP_INSET).toFixed(3) + "," + (-(p * pageH + pm.top * ppi) * 0.1 - CLIP_INSET).toFixed(3) + ") rectangle (" + ((paperPx(ppi).w - pm.right * ppi) * 0.1 - CLIP_INSET).toFixed(3) + "," + (-(p * pageH + paperPx(ppi).h - pm.bottom * ppi) * 0.1 + CLIP_INSET).toFixed(3) + ")";
+      this._texData += rects.map(function (rect) {
+        return "(" + (rect.x * 0.1 + CLIP_INSET).toFixed(3) + "," + (-(rect.y + rect.height) * 0.1 + CLIP_INSET).toFixed(3) + ") rectangle (" + ((rect.x + rect.width) * 0.1 - CLIP_INSET).toFixed(3) + "," + (-rect.y * 0.1 - CLIP_INSET).toFixed(3) + ")";
+      }).join(" ");
     }
     this._texData += ";\n";
   };
@@ -289,9 +312,9 @@ function ExportAsLaTeX() {
     var replacements = { "\\": "\\textbackslash{}", "{": "\\{", "}": "\\}", "$": "\\$", "&": "\\&", "#": "\\#", "%": "\\%", "_": "\\_", "^": "\\textasciicircum{}", "~": "\\textasciitilde{}" };
     return String(text || "").replace(/[\\{}$&#%_^~]/g, function (ch) { return replacements[ch]; });
   }
-  function flowTextLatex(text) {
+  function flowTextLatex(text, preserveParagraphStyle) {
     return String(text || "").trim().split(/\n\s*\n/).filter(Boolean).map(function (paragraph) {
-      return "\\noindent " + escapePlainText(paragraph.replace(/\s*\n\s*/g, " "));
+      return (preserveParagraphStyle ? "" : "\\noindent ") + escapePlainText(paragraph.replace(/\s*\n\s*/g, " "));
     }).join("\n\\par\n");
   }
   function latexFontPreamble() {
@@ -323,6 +346,10 @@ function ExportAsLaTeX() {
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var paged = "";
     var pageSize = PAGE_SIZES[pageSizeKey];
+    var exportProfile = margins.preset || (pageMargins && pageMargins.preset) || "apa";
+    var ieeeTwoColumn = exportProfile === "ieee2";
+    var customTwoColumn = exportProfile === "custom2";
+    var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
     function marginFor(p) {
       return typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages && margins.pages.length ? margins.pages[Math.max(0, Math.min(margins.pages.length - 1, p))] : margins);
     }
@@ -398,7 +425,7 @@ function ExportAsLaTeX() {
     }
     if (pageMode === "flow") {
       var pwPx = paperPx(96).w, phPx = paperPx(96).h;
-      var beforeBody = flowTextLatex(precedingText), textBody = flowTextLatex(followingText);
+      var beforeBody = flowTextLatex(precedingText, ieeeTwoColumn), textBody = flowTextLatex(followingText, ieeeTwoColumn);
       var gapDefault = typeof exportDiagramGapInches === "function" ? exportDiagramGapInches() : 0.25;
       var gapIn = (flowOptions && typeof flowOptions.gap === "number" ? flowOptions.gap / 96 : gapDefault).toFixed(4);
       var pageBounds = flowOptions && Array.isArray(flowOptions.pageBounds) ? flowOptions.pageBounds : [];
@@ -415,51 +442,105 @@ function ExportAsLaTeX() {
       // Use a real zero-width box for vertical gaps before a fitted diagram so TeX
       // immediately accounts for the gap in \pagetotal before \dimen0 is computed.
       var flowGapBox = "\\par\\nointerlineskip\\vbox to " + gapIn + "in{}\\nointerlineskip\n";
+      function flowTextBlock(body) {
+        if (!body) return "";
+        return twoColumnProfile ? body + "\\par\n" : "{\\fontsize{12}{18}\\selectfont\n" + body + "\\par}\n";
+      }
+      function flowColumnPicture(page, column) {
+        var rects = typeof pageColumnRectsForExport === "function"
+          ? pageColumnRectsForExport(page, margins)
+          : [];
+        var rect = rects[column];
+        if (!rect) return "";
+        var pageData = shiftPageData(this._texData, page);
+        var rectTop = rect.y - page * pageHeightPx();
+        pageData = pageData.replace(/\((-?[0-9.]+),(-?[0-9.]+)\)/g, function (match, x, y) {
+          return "(" + fixed(Number(x) - rect.x * 0.1, 4) + "," + fixed(Number(y) + rectTop * 0.1, 4) + ")";
+        });
+        return flowPagePicture(pageData, { left: 0, right: 0, top: 0, bottom: 0 },
+          Math.max(1, rect.width), Math.max(1, rect.height), constrainMargins, false, null);
+      }
+      function twoColumnFigure(page, hostScope) {
+        var width = "\\dimexpr(\\textwidth-\\columnsep)/2\\relax";
+        var figure = hostScope ? "\\clearpage\n" : "";
+        figure += "\\begin{figure*}[p]\n\\centering\n";
+        for (var column = 0; column < 2; column++) {
+          if (column) figure += "\\hfill\n";
+          figure += "\\begin{minipage}[t][\\textheight][t]{" + width + "}\n\\centering\n";
+          figure += wrapFittedBox(flowColumnPicture.call(this, page, column), false);
+          figure += "\\end{minipage}\n";
+        }
+        figure += "\\end{figure*}\n";
+        if (hostScope) figure += "\\clearpage\n";
+        return figure;
+      }
       if (!standalone) {
         var embeddedBody = "";
-        for (var fp = 0; fp < pages; fp++) {
-          if (fp) embeddedBody += "\\FSMPageBreak\n";
-          if (fp === 0 && beforeBody) embeddedBody += "\\par\n" + beforeBody + flowGapBox;
-          var embPic = flowPagePicture(shiftPageData(this._texData, fp), marginFor(fp), pwPx, phPx, constrainMargins, fp === 0 && !!beforeBody, pageBounds[fp]);
-          embeddedBody += wrapFittedBox(embPic, fp === pages - 1 && !!textBody);
-          if (fp === pages - 1 && textBody) embeddedBody += "\\vspace*{" + gapIn + "in}\n" + textBody + "\\par\n";
+        if (beforeBody) embeddedBody += "\\par\n" + flowTextBlock(beforeBody) + flowGapBox;
+        if (twoColumnProfile) {
+          for (var fp = 0; fp < pages; fp++) embeddedBody += twoColumnFigure.call(this, fp, true);
+        } else {
+          for (var fp = 0; fp < pages; fp++) {
+            if (fp) embeddedBody += "\\FSMPageBreak\n";
+            var embPic = flowPagePicture(shiftPageData(this._texData, fp), marginFor(fp), pwPx, phPx, constrainMargins, fp === 0 && !!beforeBody, pageBounds[fp]);
+            embeddedBody += wrapFittedBox(embPic, fp === pages - 1 && !!textBody);
+          }
         }
+        if (textBody) embeddedBody += "\\vspace*{" + gapIn + "in}\n" + flowTextBlock(textBody);
         var pmFirst = marginFor(0);
+        var hostProfileNote = ieeeTwoColumn
+          ? "% Insert in an IEEEtran conference two-column document; each editor page is a physical page with left and right diagram columns.\n"
+          : customTwoColumn
+            ? "% Insert in a two-column host document; set \\columnsep to " + pageColumnGapInches() + "in. Each editor page is a physical page with left and right diagram columns.\n"
+            : "";
         return data +
           "% Requires \\usepackage{fontspec,unicode-math,tikz,graphicx,amsmath,amssymb} in the host document.\n" +
           "% Compile with XeLaTeX or LuaLaTeX. unicode-math requires an OpenType math font containing the requested glyph.\n" +
+          hostProfileNote +
           "% Selected paper size: " + pageSize.w.toFixed(4) + "in x " + pageSize.h.toFixed(4) + "in; page 1 margins top=" + pmFirst.top + "in, bottom=" + pmFirst.bottom + "in, left=" + pmFirst.left + "in, right=" + pmFirst.right + "in.\n" +
           "\\providecommand{\\FSMPageBreak}{\\newpage}\n" +
           embeddedBody;
       }
       var pm0 = marginFor(0), prevPm = pm0;
       var flowBody = "";
-      for (var p = 0; p < pages; p++) {
-        var pm = marginFor(p);
-        if (p) {
-          if (pm.top !== prevPm.top || pm.bottom !== prevPm.bottom || pm.left !== prevPm.left || pm.right !== prevPm.right) {
-            flowBody += "\\newgeometry{top=" + pm.top + "in,bottom=" + pm.bottom + "in,left=" + pm.left + "in,right=" + pm.right + "in}\n";
-          } else {
-            flowBody += "\\newpage\n";
+      if (beforeBody) flowBody += flowTextBlock(beforeBody) + flowGapBox;
+      if (twoColumnProfile) {
+        for (var twoColPage = 0; twoColPage < pages; twoColPage++) {
+          flowBody += twoColumnFigure.call(this, twoColPage, true);
+        }
+      } else {
+        for (var p = 0; p < pages; p++) {
+          var pm = marginFor(p);
+          if (p) {
+            if (pm.top !== prevPm.top || pm.bottom !== prevPm.bottom || pm.left !== prevPm.left || pm.right !== prevPm.right) {
+              flowBody += "\\newgeometry{top=" + pm.top + "in,bottom=" + pm.bottom + "in,left=" + pm.left + "in,right=" + pm.right + "in}\n";
+            } else {
+              flowBody += "\\newpage\n";
+            }
+            prevPm = pm;
           }
-          prevPm = pm;
-        }
-        if (p === 0 && beforeBody) {
-          flowBody += "{\\fontsize{12}{18}\\selectfont\n" + beforeBody + "\\par}" + flowGapBox;
-        }
-        var flowPic = flowPagePicture(shiftPageData(this._texData, p), pm, pwPx, phPx, constrainMargins, p === 0 && !!beforeBody, pageBounds[p]);
-        if ((p === 0 && beforeBody) || !constrainMargins) flowBody += wrapFittedBox(flowPic, false);
-        else flowBody += "\\noindent " + flowPic + "\\par\n";
-        if (p === pages - 1 && textBody) {
-          flowBody += "\\vspace*{" + gapIn + "in}\n{\\fontsize{12}{18}\\selectfont\n" + textBody + "\\par}\n";
+          var flowPic = flowPagePicture(shiftPageData(this._texData, p), pm, pwPx, phPx, constrainMargins, p === 0 && !!beforeBody, pageBounds[p]);
+          if ((p === 0 && beforeBody) || !constrainMargins) flowBody += wrapFittedBox(flowPic, false);
+          else flowBody += "\\noindent " + flowPic + "\\par\n";
         }
       }
-      return data +
-        "\\documentclass{article}\n" +
-        "\\usepackage[paperwidth=" + pageSize.w.toFixed(4) + "in,paperheight=" + pageSize.h.toFixed(4) + "in,top=" + pm0.top + "in,bottom=" + pm0.bottom + "in,left=" + pm0.left + "in,right=" + pm0.right + "in]{geometry}\n" +
-        "\\usepackage{amsmath,amssymb}\n\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n\\usepackage{graphicx}\n" +
-        latexFontPreamble() +
-        "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
+      if (textBody) flowBody += "\\vspace*{" + gapIn + "in}\n" + flowTextBlock(textBody);
+      var documentClass = ieeeTwoColumn
+        ? "\\documentclass[conference" + (pageSizeKey === "a4" ? ",a4paper" : "") + "]{IEEEtran}\n"
+        : customTwoColumn ? "\\documentclass[twocolumn]{article}\n" : "\\documentclass{article}\n";
+      var pageSetupMargins = customTwoColumn && margins.base ? margins.base : pm0;
+      var pageSetup = ieeeTwoColumn
+        ? ""
+        : "\\usepackage[paperwidth=" + pageSize.w.toFixed(4) + "in,paperheight=" + pageSize.h.toFixed(4) + "in,top=" + pageSetupMargins.top + "in,bottom=" + pageSetupMargins.bottom + "in,left=" + pageSetupMargins.left + "in,right=" + pageSetupMargins.right + "in]{geometry}\n";
+      var columnSetup = customTwoColumn
+        ? "\\setlength{\\columnsep}{" + pageColumnGapInches(exportProfile) + "in}\n"
+        : "";
+      var nativePackages = "\\usepackage{amsmath,amssymb,tikz,graphicx}\n";
+      var fontPackages = ieeeTwoColumn ? "" : "\\usepackage{fontspec}\n\\usepackage{unicode-math}\n" + latexFontPreamble();
+      var paragraphSetup = ieeeTwoColumn ? "" : "\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n";
+      return data + documentClass + pageSetup + columnSetup +
+        nativePackages + fontPackages +
+        "\\pagestyle{empty}\n" + paragraphSetup +
         "\\begin{document}\n" + flowBody + "\\end{document}\n";
     }
     var width = pageSize.w * 9.6, height = pageSize.h * 9.6;
@@ -664,6 +745,34 @@ function ExportAsLaTeX() {
     }
   };
 
+  this.advancedFillMultilineText = function (originalText, x, y, angleOrNull, labelMode, fontSize) {
+    var lines = String(originalText || "").split(/\r?\n/);
+    if (lines.length < 2) {
+      this.advancedFillText(lines[0] || "", lines[0] || "", x, y, angleOrNull, labelMode);
+      return;
+    }
+    var width = Math.max.apply(null, lines.map(function (line) { return this.measureText(line).width; }, this));
+    var nodeParams = "align=center";
+    if (angleOrNull != null) {
+      var dx = Math.cos(angleOrNull), dy = Math.sin(angleOrNull);
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 0) { nodeParams += ", right"; x -= width / 2; }
+        else { nodeParams += ", left"; x += width / 2; }
+      } else if (dy > 0) {
+        nodeParams += ", below";
+        y -= fontSize / 2;
+      } else {
+        nodeParams += ", above";
+        y += fontSize / 2;
+      }
+    }
+    var body = lines.map(function (line) { return labelToLatexMath(line, labelMode); }).join(" \\\\" + "\n");
+    this._texData +=
+      "\\draw (" + fixed(x * this._scale, 2) + "," + fixed(-y * this._scale, 2) + ") node " +
+      latexNodeParams(nodeParams, angleOrNull) +
+      "{$\\begin{gathered}\n" + body + "\n\\end{gathered}$};\n";
+  };
+
   this.fillCaptionText = function (text, x, y, fontSize) {
     if (!String(text || "").trim()) return;
     var pt = fixed(fontSize * 0.75, 2);
@@ -689,6 +798,8 @@ function ExportAsLean4() {
       var ch = s.charAt(i);
       var code = s.charCodeAt(i);
       if (ch === '"' || ch === "\\") out += "\\" + ch;
+      else if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
       else if (code >= 0x20 && code !== 0x7f) out += ch;
       else {
         var hex = code.toString(16);
@@ -787,7 +898,7 @@ function ExportAsLean4() {
       "-- Generated by FSM Designer (standalone Lean 4; requires no external packages).",
       "-- Machine type: " + type.toUpperCase(),
       "-- Alphabet mapping: " + (symbols.length ? symbols.map(function (sym, idx) { return idx + " => " + leanString(sym); }).join(", ") : "(empty)"),
-      "-- Label syntax modes (LaTeX/Typst), machine type, alphabet, and caption settings are preserved in fsm-data.",
+      "-- Label syntax modes, machine type, alphabet, and caption settings are preserved in fsm-data.",
       "-- Re-import into FSM Designer via \"Import diagram (.typ / .tex / .py / .lean / .dot)\".",
     ];
     if (json) lines.push("-- fsm-data: " + String(json).replace(/[\r\n]+/g, " "));
@@ -959,7 +1070,7 @@ function ExportAsPyFoma() {
 
     var lines = [
       "# Generated by FSM Designer. Install PyFoma with: python -m pip install pyfoma",
-      "# Label syntax modes (LaTeX/Typst), machine type, alphabet, and caption settings are preserved in fsm-data.",
+      "# Label syntax modes, machine type, alphabet, and caption settings are preserved in fsm-data.",
       "# Re-import into FSM Designer via \"Import diagram (.typ / .tex / .py / .lean / .dot)\" (reads fsm-data only; Python is not executed).",
       "# The initial state is states[0]; arcs use PyFoma's one- or two-tape label tuples.",
     ];
@@ -994,7 +1105,7 @@ function ExportAsPyformlang() {
     return JSON.stringify(String(value == null ? "" : value));
   }
 
-  this.toPyformlang = function (model, type, json) {
+  this.toPyformlang = function (model, type, json, regexSource) {
     if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
       throw new Error("Pyformlang export supports NFA, DFA, Moore, and Mealy machines.");
     }
@@ -1007,10 +1118,18 @@ function ExportAsPyformlang() {
 
     var lines = [
       "# Generated by FSM Designer. Install Pyformlang with: python -m pip install pyformlang",
-      "# Label syntax modes (LaTeX/Typst), machine type, alphabet, and caption settings are preserved in fsm-data.",
+      "# Label syntax modes, machine type, alphabet, captions, and regex provenance are preserved in fsm-data.",
       "# Re-import into FSM Designer via \"Import diagram (.typ / .tex / .py / .lean / .dot)\" (reads fsm-data only; Python is not executed).",
     ];
     if (json) lines.push("# fsm-data: " + String(json).replace(/[\r\n]+/g, " "));
+    if (regexSource && (regexSource.syntax === "python" || regexSource.syntax === "pyformlang")) {
+      var regexClass = regexSource.syntax === "pyformlang" ? "Regex" : "PythonRegex";
+      lines.push("# Original regex input; editing the diagram may change its language.");
+      lines.push("from pyformlang.regular_expression import " + regexClass);
+      lines.push("source_regex = " + regexClass + "(" + pythonString(regexSource.expression) + ")");
+      lines.push("source_regex_automaton = source_regex.to_epsilon_nfa()");
+      lines.push("");
+    }
     if (type === "nfa" || type === "dfa") {
       lines.push(type === "nfa"
         ? "from pyformlang.finite_automaton import Epsilon, EpsilonNFA, State, Symbol"
@@ -1289,16 +1408,35 @@ function ExportAsSVG() {
   this._svgData = "";
   this._transX = 0;
   this._transY = 0;
+  this._columnClipId = 0;
   this.beginNodeClip = function (page, margins, ppi, pageW, pageH) {
     var clipId = "fsm-node-page-" + page;
-    this._svgData += '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse"><rect x="' + margins.left * ppi + '" y="' + (page * pageH + margins.top * ppi) + '" width="' + (pageW - (margins.left + margins.right) * ppi) + '" height="' + (pageH - (margins.top + margins.bottom) * ppi) + '"/></clipPath></defs>\n<g clip-path="url(#' + clipId + ')">\n';
+    var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
+    if (!rects.length) rects = [{ x: margins.left * ppi, y: page * pageH + margins.top * ppi,
+      width: pageW - (margins.left + margins.right) * ppi, height: pageH - (margins.top + margins.bottom) * ppi }];
+    this._svgData += '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse">' +
+      rects.map(function (rect) { return '<rect x="' + rect.x + '" y="' + rect.y + '" width="' + rect.width + '" height="' + rect.height + '"/>'; }).join("") +
+      '</clipPath></defs>\n<g clip-path="url(#' + clipId + ')">\n';
   };
   this.endNodeClip = function () { this._svgData += "</g>\n"; };
+  this.beginColumnNodeClip = function (page, column, margins) {
+    var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
+    var rect = rects[column];
+    if (!rect) return;
+    var clipId = "fsm-node-column-" + this._columnClipId++;
+    this._svgData += '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse"><rect x="' + rect.x + '" y="' + rect.y + '" width="' + rect.width + '" height="' + rect.height + '"/></clipPath></defs>\n<g clip-path="url(#' + clipId + ')">\n';
+  };
+  this.endColumnNodeClip = function () { this._svgData += "</g>\n"; };
   this.beginArrowClip = function (pages, margins, ppi, pageW, pageH) {
     var rects = [];
     for (var p = 0; p < pages; p++) {
-      var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
-      rects.push('<rect x="' + pm.left * ppi + '" y="' + (p * pageH + pm.top * ppi) + '" width="' + (pageW - (pm.left + pm.right) * ppi) + '" height="' + (pageH - (pm.top + pm.bottom) * ppi) + '"/>');
+      var pageRects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(p, margins) : [];
+      if (!pageRects.length) {
+        var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
+        pageRects = [{ x: pm.left * ppi, y: p * pageH + pm.top * ppi,
+          width: pageW - (pm.left + pm.right) * ppi, height: pageH - (pm.top + pm.bottom) * ppi }];
+      }
+      pageRects.forEach(function (rect) { rects.push('<rect x="' + rect.x + '" y="' + rect.y + '" width="' + rect.width + '" height="' + rect.height + '"/>'); });
     }
     this._svgData += '<defs><clipPath id="fsm-arrow-pages" clipPathUnits="userSpaceOnUse">' + rects.join("") + '</clipPath></defs>\n<g clip-path="url(#fsm-arrow-pages)">\n';
   };
@@ -1308,7 +1446,7 @@ function ExportAsSVG() {
     this._svgData += '<circle cx="' + fixed(x, 3) + '" cy="' + fixed(y, 3) + '" r="' + fixed(r, 2) + '" fill="white" stroke="black" stroke-width="2"/>\n';
   };
 
-  this.toSVG = function (pages, margins, constrainMargins, pageMode, pageIndex, contentOptions) {
+  this.toSVG = function (pages, margins, constrainMargins, pageMode, pageIndex, contentOptions, columnIndex) {
     pages = pages || 1;
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var fallbackW = (typeof canvas !== "undefined" && canvas.width) || 800;
@@ -1344,13 +1482,26 @@ function ExportAsSVG() {
         '<svg width="' + fixed(cw, 3) + '" height="' + fixed(ch, 3) + '" viewBox="0 0 ' + fixed(cw, 3) + ' ' + fixed(ch, 3) + '" version="1.1" xmlns="http://www.w3.org/2000/svg">\n' + bodyFit + '</svg>\n';
     }
     var top = paged ? (pageIndex || 0) * pageH : 0;
-    var outW = paged ? pageW : pageW;
-    var outH = paged ? pageH : pageH * pages;
-    var body = paged ? '<g transform="translate(0 ' + (-top) + ')">\n' + this._svgData + "</g>\n" : this._svgData;
+    var cropRect = paged && columnIndex != null && typeof pageColumnRectsForExport === "function"
+      ? pageColumnRectsForExport(pageIndex || 0, margins)[columnIndex]
+      : null;
+    var outW = cropRect ? cropRect.width : pageW;
+    var outH = cropRect ? cropRect.height : (paged ? pageH : pageH * pages);
+    var body = paged
+      ? '<g transform="translate(' + (cropRect ? -cropRect.x : 0) + ' ' + (cropRect ? -cropRect.y : -top) + ')">\n' + this._svgData + "</g>\n"
+      : this._svgData;
     if (paged && constrainMargins) {
-      var pm = typeof marginsAt === "function" ? marginsAt(margins, pageIndex || 0) : (margins && margins.pages ? margins.pages[pageIndex || 0] : margins);
       var clipId = "fsm-printable-page";
-      var clip = '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse"><rect x="' + pm.left * PX_PER_INCH + '" y="' + pm.top * PX_PER_INCH + '" width="' + (pageW - (pm.left + pm.right) * PX_PER_INCH) + '" height="' + (pageH - (pm.top + pm.bottom) * PX_PER_INCH) + '"/></clipPath></defs>\n';
+      var pageRects = cropRect ? [{ x: 0, y: 0, width: outW, height: outH }]
+        : (typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(pageIndex || 0, margins) : []);
+      if (!pageRects.length) {
+        var pm = typeof marginsAt === "function" ? marginsAt(margins, pageIndex || 0) : (margins && margins.pages ? margins.pages[pageIndex || 0] : margins);
+        pageRects = [{ x: pm.left * PX_PER_INCH, y: pm.top * PX_PER_INCH,
+          width: pageW - (pm.left + pm.right) * PX_PER_INCH, height: pageH - (pm.top + pm.bottom) * PX_PER_INCH }];
+      }
+      var clip = '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse">' +
+        pageRects.map(function (rect) { return '<rect x="' + rect.x + '" y="' + (cropRect ? rect.y : rect.y - top) + '" width="' + rect.width + '" height="' + rect.height + '"/>'; }).join("") +
+        '</clipPath></defs>\n';
       body = clip + '<g clip-path="url(#' + clipId + ')">\n' + body + '</g>\n';
     }
     return (
@@ -1511,8 +1662,8 @@ function typstMathRun(text) {
 }
 
 // Subscripts become _(...) and superscripts become ^(...) attached to what came before.
-function labelToTypstMath(text) {
-  var segs = labelSegments(text);
+function labelToTypstMath(text, mode) {
+  var segs = labelSegments(text, mode || "typst");
   var out = "";
   for (var i = 0; i < segs.length; i++) {
     var body = typstMathRun(segs[i].t);
@@ -1545,8 +1696,9 @@ function stripTypstMathDelimiters(text) {
   return match ? match[1].trim() : value;
 }
 
-function labelToMiTeX(text) {
-  return labelUnwrapMath(text)
+function labelToMiTeX(text, labelMode) {
+  if (labelMode === "lean4") return labelToLatexMath(text, "lean4").replace(/\\mbox\{ \}/g, " ");
+  return labelUnwrapMath(text, labelMode)
     .replace(/Σ/g, "\\Sigma ")
     .replace(/∖/g, "\\setminus ")
     .replace(/<->/g, "\\leftrightarrow ")
@@ -1602,15 +1754,79 @@ function ExportAsTypst() {
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var pageSize = PAGE_SIZES[pageSizeKey], pw = pageSize.w, ph = pageSize.h;
     var pwCm = pw * 2.54, phCm = ph * 2.54;
+    var exportProfile = margins.preset || (pageMargins && pageMargins.preset) || "apa";
+    var ieeeTwoColumn = exportProfile === "ieee2";
+    var customTwoColumn = exportProfile === "custom2";
+    var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
     var out = header + '#import "@preview/cetz:0.4.2"\n';
     if (this._usesMiTeX) out += '#import "@preview/mitex:0.2.8": mi\n';
     // With no prose to flow around the FSM, "Fit to content" should still
     // preserve the editor's paper pages. The auto-height flow page below turns
     // a multi-page diagram into one unusually tall PDF page.
-    if (pageMode === "flow" && !String(precedingText || "").trim() && !String(followingText || "").trim()) {
+    if (pageMode === "flow" && !twoColumnProfile && !String(precedingText || "").trim() && !String(followingText || "").trim()) {
       pageMode = true;
     }
     if (pageMode === "flow") {
+      if (twoColumnProfile && flowOptions) {
+        var gutter = pageColumnGapInches(exportProfile).toFixed(4);
+        var flowGap = (flowOptions.gap / 96).toFixed(4);
+        var paperName = pageSizeKey === "a4" ? "a4" : "us-letter";
+        var fontName = typeof styleFontName === "string" ? styleFontName : "Times New Roman";
+        var beforeBody = flowTextTypst(precedingText), afterBody = flowTextTypst(followingText);
+        if (ieeeTwoColumn) {
+          if (standalone) {
+            out += '#import "@preview/charged-ieee:0.1.4": ieee\n';
+            out += '#show: ieee.with(title: [], authors: (), paper-size: "' + paperName + '")\n';
+          } else {
+            out += "// Insert in a Charged IEEE (`@preview/charged-ieee:0.1.4`) paper body. Each editor page contributes its left and right diagram columns.\n";
+          }
+        } else {
+          if (standalone) {
+            var pageSetupMargins = customTwoColumn && margins.base ? margins.base : margins;
+            out += '#set page(paper: "' + paperName + '", margin: (top: ' + pageSetupMargins.top + 'in, bottom: ' + pageSetupMargins.bottom + 'in, left: ' + pageSetupMargins.left + 'in, right: ' + pageSetupMargins.right + 'in))\n';
+          } else {
+            out += "// Column region using the selected page size, margins, and " + gutter + "in gutter.\n";
+          }
+          out += '#set text(font: ' + JSON.stringify(fontName) + ', size: 12pt)\n';
+          out += '#columns(2, gutter: ' + gutter + 'in)[\n';
+        }
+        if (beforeBody) out += beforeBody + '\n#v(' + flowGap + 'in)\n';
+        function shiftPageData(data, page) {
+          var yOffset = page * phCm;
+          return String(data || "").replace(/\((-?[0-9.]+),\s*(-?[0-9.]+)\)/g, function (match, x, y) {
+            return "(" + x + ", " + fixed(Number(y) + yOffset, 3) + ")";
+          });
+        }
+        for (var cp = 0; cp < pages; cp++) {
+          var pageCanvasName = "fsmPaperPage" + cp;
+          var pageData = (this._nodePages[cp] || "") + this._data + this._arrowData;
+          out += "#let " + pageCanvasName + " = cetz.canvas({\n  import cetz.draw: *\n";
+          out += "  line((0, 0), (" + pwCm.toFixed(3) + ", -" + phCm.toFixed(3) + "), stroke: rgb(0%, 0%, 0%, 0%))\n";
+          out += shiftPageData(pageData, cp).replace(/\n/g, "\n  ");
+          out += "})\n";
+          var columnRects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(cp, margins) : [];
+          for (var column = 0; column < 2; column++) {
+            var rect = columnRects[column];
+            if (!rect) continue;
+            var pageBoxName = "fsmColumnBox" + cp + "x" + column;
+            var widthIn = Math.max(0.01, rect.width / 96);
+            var heightIn = Math.max(0.01, rect.height / 96);
+            var xIn = rect.x / 96;
+            var yIn = (rect.y - cp * ph * 96) / 96;
+            out += "#let " + pageBoxName + " = box(width: " + widthIn.toFixed(4) + "in, height: " + heightIn.toFixed(4) + "in, clip: true)[\n";
+            out += "  #place(top + left, dx: -" + xIn.toFixed(4) + "in, dy: -" + yIn.toFixed(4) + "in)[#" + pageCanvasName + "]\n]\n";
+            out += "#block(width: 100%)[\n#layout(size => {\n";
+            out += "  let diagramSize = measure(" + pageBoxName + ")\n";
+            out += "  let fit = calc.min(size.width / diagramSize.width, size.height / diagramSize.height)\n";
+            out += "  scale(x: fit * 100%, y: fit * 100%, reflow: false)[#" + pageBoxName + "]\n";
+            out += "})\n]\n";
+            if (cp < pages - 1 || column < 1) out += "#colbreak()\n";
+          }
+        }
+        if (afterBody) out += '#v(' + flowGap + 'in)\n' + afterBody + '\n';
+        if (customTwoColumn) out += "]\n";
+        return out;
+      }
       if (flowOptions) {
         var outerWidth = (flowOptions.width / 96).toFixed(4);
         var innerWidth = (flowOptions.contentWidth / 96).toFixed(4);
@@ -1938,7 +2154,7 @@ function ExportAsTypst() {
     if (labelMode !== "typst") {
       this._usesMiTeX = true;
       labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
-        "pt)[#mi(" + JSON.stringify(labelToMiTeX(originalText)) + ")]";
+        "pt)[#mi(" + JSON.stringify(labelToMiTeX(originalText, labelMode)) + ")]";
     } else {
       labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt, $" + stripTypstMathDelimiters(originalText) + "$)";
@@ -1951,6 +2167,48 @@ function ExportAsTypst() {
       ', anchor: "' +
       anchor +
       '")\n');
+  };
+
+  this.advancedFillMultilineText = function (originalText, x, y, angleOrNull, labelMode, fontSize) {
+    var lines = String(originalText || "").split(/\r?\n/);
+    if (lines.length < 2) {
+      this.advancedFillText(lines[0] || "", lines[0] || "", x, y, angleOrNull, labelMode);
+      return;
+    }
+    var anchor = "center";
+    var maxWidth = Math.max.apply(null, lines.map(function (line) { return this.measureText(line).width; }, this));
+    if (angleOrNull != null) {
+      var dx = Math.cos(angleOrNull), dy = Math.sin(angleOrNull);
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 0) { anchor = "west"; x -= maxWidth / 2; }
+        else { anchor = "east"; x += maxWidth / 2; }
+      } else if (dy > 0) {
+        anchor = "north";
+        y -= fontSize / 2;
+      } else {
+        anchor = "south";
+        y += fontSize / 2;
+      }
+    }
+    var textSize = fixed(fontSize * 0.75, 2);
+    var labelContent;
+    if (labelMode === "typst") {
+      var typstBody = lines.map(function (line) { return labelToTypstMath(line, "typst"); }).join(" \\" + "\n");
+      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+        "pt, $" + typstBody + "$)";
+    } else {
+      var latexRows = lines.map(function (line) {
+        return "#mi(" + JSON.stringify(labelToMiTeX(line, labelMode)) + ")";
+      }).join(" \\" + "\n");
+      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+        "pt)[#align(center)[\n" + latexRows + "\n]]";
+    }
+    this._append(
+      "  content(" +
+      this._pt(x * this._scale, y * this._scale, 3) +
+      ", " + labelContent +
+      ', anchor: "' + anchor + '")\n'
+    );
   };
 
   this.fillCaptionText = function (text, x, y, fontSize) {
@@ -1972,6 +2230,8 @@ function ExportAsTypst() {
 var automataPanelSignature = "";
 var automataPanelWorkspaceId = null;
 var automataStatusMessage = "";
+var sourceRegex = null;
+var sourceRegexSyntax = null;
 
 function automataEpsilon(symbol, labelMode) {
   var raw = String(symbol == null ? "" : symbol).trim();
@@ -1987,7 +2247,7 @@ function automataSplitLabel(label) {
   String(label || "").split("").forEach(function (ch) {
     if (ch === "{") braceDepth++;
     else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
-    if (ch === "," && braceDepth === 0) {
+    if ((ch === "," || ch === "\n" || ch === "\r") && braceDepth === 0) {
       if (current.trim()) parts.push(current.trim());
       current = "";
     } else current += ch;
@@ -2062,7 +2322,15 @@ function automataBuildModel() {
     else if (link instanceof Link) { from = nodeIds.get(link.nodeA); to = nodeIds.get(link.nodeB); }
     else return;
     var explicitAlphabet = automataAlphabetInputSymbols();
-    var symbols = automataSplitLabel(link.text).reduce(function (all, token) {
+    var transitionLabel = labelTextWithLineBreakEscapes(
+      link.text,
+      link.labelMode,
+      link.interpretLineBreaks !== false,
+    );
+    if (link.labelMode === "latex" || link.labelMode === "typst") {
+      transitionLabel = labelUnwrapMath(transitionLabel, link.labelMode);
+    }
+    var symbols = automataSplitLabel(transitionLabel).reduce(function (all, token) {
       var parts = automataTransitionParts(token, type);
       var expanded = automataExpandSymbolToken(parts.symbol, explicitAlphabet);
       return all.concat(expanded.map(function (symbol) {
@@ -2507,10 +2775,35 @@ function automataConvertMachine() {
   refreshAutomataPanel(true);
 }
 
-function automataCreateWorkspace(name, generated, alphabet) {
+function automataGeneratedStateName(name, index, labelMode) {
+  var value = String(name || ("q" + index));
+  var match = /^([qQ])(\d+)(.*)$/.exec(value);
+  if (!match) return labelMode === "latex" || labelMode === "typst" ? "$" + value + "$" : value;
+  var base = match[1], digits = match[2], suffix = match[3];
+  var stateName;
+  if (labelMode === "latex") stateName = base + "_{" + digits + "}";
+  else if (labelMode === "typst") stateName = base + "_" + (digits.length > 1 ? "(" + digits + ")" : digits);
+  else if (labelMode === "lean4") {
+    var subscriptDigits = "₀₁₂₃₄₅₆₇₈₉";
+    stateName = base + digits.replace(/[0-9]/g, function (digit) { return subscriptDigits[Number(digit)]; });
+  } else stateName = base + "_{" + digits + "}";
+  if (suffix) return stateName + suffix;
+  return labelMode === "latex" || labelMode === "typst" ? "$" + stateName + "$" : stateName;
+}
+
+function automataGeneratedTransitionLabel(text, labelMode, machineType) {
+  if ((labelMode === "latex" || labelMode === "typst") && machineType !== "mealy") {
+    return "$" + text + "$";
+  }
+  return text;
+}
+
+function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) {
   var width = pageWidthPx(), height = pageHeightPx();
   var count = generated.nodes.length;
   var generatedAlphabet = alphabet || [];
+  var generatedType = generated.type || "nfa";
+  if (["latex", "typst", "lean4"].indexOf(generatedLabelMode) < 0) generatedLabelMode = null;
   var columns = 4, rows = Math.max(5, Math.min(7, Math.ceil(count / (4 * MAX_PAGES))));
   var perPage = columns * rows;
   var generatedPages = Math.max(1, Math.ceil(count / perPage));
@@ -2531,6 +2824,7 @@ function automataCreateWorkspace(name, generated, alphabet) {
   var orderRank = new Array(count);
   stateOrder.forEach(function (state, rank) { orderRank[state] = rank; });
   function displayGeneratedStateName(name, index) {
+    if (generatedLabelMode) return automataGeneratedStateName(name, index, generatedLabelMode);
     var value = String(name || ("q" + index));
     var match = /^q(\d+)$/i.exec(value);
     return match ? value.charAt(0) + "_{" + match[1] + "}" : value;
@@ -2559,10 +2853,12 @@ function automataCreateWorkspace(name, generated, alphabet) {
     var y = page * height + (actualRows <= 1
       ? (minY + maxY) / 2
       : minY + (maxY - minY) * row / (actualRows - 1));
-    return {
+    var generatedNode = {
       text: displayGeneratedStateName(node.name, i), isAcceptState: !!node.accepting,
       x: x, y: y
     };
+    if (generatedLabelMode) generatedNode.labelMode = generatedLabelMode;
+    return generatedNode;
   });
   var generatedLinks = [];
   (generated.starts || []).forEach(function (i) { generatedLinks.push({ type: "StartLink", node: i, text: "", deltaX: 0, deltaY: -Math.max(50, nodeRadius * 2) }); });
@@ -2663,15 +2959,18 @@ function automataCreateWorkspace(name, generated, alphabet) {
   var curveIndex = 0;
   grouped.forEach(function (edge) {
     var label = automataFormatSymbolSet(edge.symbols, generatedAlphabet);
-    if (edge.from === edge.to) generatedLinks.push({ type: "SelfLink", node: edge.from, text: label, anchorAngle: -Math.PI / 2 });
-    else generatedLinks.push({
+    if (generatedLabelMode) label = automataGeneratedTransitionLabel(label, generatedLabelMode, generatedType);
+    var generatedLink;
+    if (edge.from === edge.to) generatedLink = { type: "SelfLink", node: edge.from, text: label, anchorAngle: -Math.PI / 2 };
+    else generatedLink = {
       type: "Link", nodeA: edge.from, nodeB: edge.to, text: label, parallelPart: 0.5,
       perpendicularPart: curveOffsetFor(edge.from, edge.to, curveIndex++), curvePoints: null
-    });
+    };
+    if (generatedLabelMode) generatedLink.labelMode = generatedLabelMode;
+    generatedLinks.push(generatedLink);
   });
   flushHistory(); saveBackup();
   var newId = Workspace.create(name);
-  var generatedType = generated.type || "nfa";
   try {
     localStorage.setItem("fsm-automata-type-" + newId, generatedType);
     localStorage.setItem("fsm-automata-alphabet-" + newId, generatedAlphabet.join(", "));
@@ -2685,8 +2984,13 @@ function automataCreateWorkspace(name, generated, alphabet) {
     pageSize: pageSizeKey,
     margins: typeof pageBaseMarginsForSave === "function" ? pageBaseMarginsForSave() : pageMarginsForExport(),
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
-    constrainToMargins: constrainToMargins
+    constrainToMargins: constrainToMargins,
+    labelModeDefault: generatedLabelMode || "latex",
   };
+  if (generated.sourceRegex) {
+    data.sourceRegex = generated.sourceRegex;
+    data.sourceRegexSyntax = generated.sourceRegexSyntax || "";
+  }
   Workspace.saveActive(data); deserializeState(data);
   if (generated && generated.sourceRegex) {
     captionLanguageText = generated.sourceRegex;
@@ -2711,8 +3015,8 @@ function ensureRegexSyntaxSelect() {
   if (!modeSelect) return null;
   var select = document.createElement("select");
   select.id = "automata-regex-syntax";
-  select.title = "Choose Pyformlang-style (Glushkov + PythonRegex fallback, non-textbook), PyFoma-style, or formal-theory regex syntax. Each syntax supports ε-NFA, DFA, Moore, and Mealy output.";
-  [["python", "Pyformlang-style (PythonRegex, non-textbook)"], ["pyfoma", "PyFoma-style regex"], ["theory", "Formal (theory) regex (experimental)"]].forEach(function (pair) {
+  select.title = "Choose Pyformlang PythonRegex (Python syntax), Pyformlang Regex (textbook syntax), PyFoma-style, or formal-theory regex. Each supports ε-NFA, DFA, Moore, and Mealy output.";
+  [["python", "Pyformlang PythonRegex (Python syntax)"], ["pyformlang", "Pyformlang Regex (textbook)"], ["pyfoma", "PyFoma-style regex"], ["theory", "Formal (theory) regex (experimental)"]].forEach(function (pair) {
     var opt = document.createElement("option");
     opt.value = pair[0]; opt.textContent = pair[1];
     select.appendChild(opt);
@@ -2791,14 +3095,23 @@ function automataGenerateRegex() {
   var expression = input.value.trim();
   if (!expression) { automataStatusMessage = "Enter a regular expression first."; refreshAutomataPanel(true); return; }
   button.disabled = true;
-  var engineLabel = syntax === "theory" ? "the experimental formal-theory engine" : syntax === "pyfoma" ? "the PyFoma-style regex engine" : "the Pyformlang-style engine";
+  var engineLabel = syntax === "theory" ? "the experimental formal-theory engine"
+    : syntax === "pyfoma" ? "the PyFoma-style regex engine"
+      : syntax === "pyformlang" ? "Pyformlang's textbook Regex"
+        : "Pyformlang's PythonRegex";
   automataStatusMessage = "Generating an automaton with " + engineLabel + "…"; refreshAutomataPanel(true);
   fetch("/api/automata/regex", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ regex: expression, mode: mode, syntax: syntax }) })
     .then(function (response) { return response.json().then(function (body) { if (!response.ok) throw new Error(body.error || "Regex conversion failed"); return body.automaton; }); })
     .then(function (generated) {
       generated.sourceRegex = expression;
-      var tag = generated.experimental ? " [experimental formal-theory]" : syntax === "pyfoma" ? " [PyFoma]" : " [Pyformlang-style]";
-      automataCreateWorkspace("From regex: " + expression + tag, generated, generated.alphabet);
+      generated.sourceRegexSyntax = syntax;
+      var tag = generated.experimental ? " [experimental formal-theory]"
+        : syntax === "pyfoma" ? " [PyFoma]"
+          : syntax === "pyformlang" ? " [Pyformlang Regex]"
+            : " [Pyformlang PythonRegex]";
+      var labelModeSelect = document.getElementById("automata-regex-label-mode");
+      var generatedLabelMode = labelModeSelect ? labelModeSelect.value : "latex";
+      automataCreateWorkspace("From regex: " + expression + tag, generated, generated.alphabet, generatedLabelMode);
       if (generated.type === "mealy" && generated.emptyWordAccepted) {
         automataStatusMessage = "Created the Mealy machine, but it cannot represent acceptance of the empty word because it emits no output before input.";
         refreshAutomataPanel(true);
@@ -3107,7 +3420,7 @@ function automataShowRegex(syntax) {
     theory: "Formal theory regex: ",
     pyfoma: "PyFoma-style regex: ",
     lean4: "Lean 4 Regex (RegexNFA.Regex): ",
-    python: "Pyformlang-style regex: ",
+    python: "Pyformlang PythonRegex-style regex: ",
   };
   output.textContent = (labelMap[syntax] || labelMap.python) + expression;
   output.hidden = false;
@@ -3222,31 +3535,110 @@ var EXPORT_FLOW_BEFORE_TEXT_KEY = "fsm-export-before-text";
 var EXPORT_DIAGRAM_GAP_KEY = "fsm-export-diagram-gap-inches";
 var exportLayoutMode = "paged";
 var exportPpi = 300;
+var exportPpiCustom = 300;
+var exportImageMode = "pages";
+var exportImagePage = 0;
+var exportImageColumn = 0;
 var exportFlowText = "";
 var exportFlowBeforeText = "";
 var exportDiagramGap = 0.25;
 var captionShowAlphabet = false;
 var captionShowLanguage = false;
+var captionAlphabetText = "";
 var captionLanguageText = "";
 var captionX = null;
 var captionY = null;
-function selectedExportPpi() { return exportPpi; }
+var captionAlphabetX = null;
+var captionAlphabetY = null;
+var captionLanguageX = null;
+var captionLanguageY = null;
+function selectedExportPpi() {
+  var selector = document.getElementById("export-ppi");
+  var customInput = document.getElementById("export-ppi-custom");
+  if (selector && selector.value === "custom" && customInput) {
+    var customValue = Number(customInput.value);
+    if (!customInput.value || !isFinite(customValue) || customValue < 1 || customValue > 2400) {
+      showToast("Enter a custom raster resolution between 1 and 2400 PPI", "error");
+      customInput.focus();
+      return null;
+    }
+    return customValue;
+  }
+  return exportPpi;
+}
 
-function diagramCaptionLines(forCanvasPreview) {
-  var lines = [];
+function selectedImageExportMode() {
+  var input = document.getElementById("export-image-mode");
+  return input ? input.value : exportImageMode;
+}
+
+function selectedImageExportPage() {
+  var input = document.getElementById("export-image-page");
+  return input ? Math.max(0, Math.min(pageCount - 1, Number(input.value) || 0)) : exportImagePage;
+}
+
+function selectedImageExportColumn() {
+  var input = document.getElementById("export-image-column");
+  return input ? Math.max(0, Math.min(pageColumnCount() - 1, Number(input.value) || 0)) : exportImageColumn;
+}
+
+function syncImageExportUI() {
+  var mode = document.getElementById("export-image-mode");
+  var page = document.getElementById("export-image-page");
+  var column = document.getElementById("export-image-column");
+  if (!mode || !page || !column) return;
+  exportImageMode = mode.value;
+  var pageValue = Number(page.value);
+  var currentPage = Math.max(0, Math.min(pageCount - 1, isFinite(pageValue) ? pageValue : exportImagePage));
+  page.textContent = "";
+  for (var p = 0; p < pageCount; p++) {
+    var pageOption = document.createElement("option");
+    pageOption.value = String(p);
+    pageOption.textContent = "Page " + (p + 1);
+    page.appendChild(pageOption);
+  }
+  page.value = String(currentPage);
+  exportImagePage = currentPage;
+  column.textContent = "";
+  var columnCount = pageColumnCount();
+  for (var c = 0; c < columnCount; c++) {
+    var columnOption = document.createElement("option");
+    columnOption.value = String(c);
+    columnOption.textContent = columnCount === 2 ? "Column " + (c + 1) : "Printable area";
+    column.appendChild(columnOption);
+  }
+  exportImageColumn = Math.min(exportImageColumn, columnCount - 1);
+  column.value = String(exportImageColumn);
+  var region = mode.value === "region";
+  page.parentNode.hidden = !region;
+  column.parentNode.hidden = !region;
+  page.parentNode.style.display = region ? "inline-flex" : "none";
+  column.parentNode.style.display = region ? "inline-flex" : "none";
+}
+
+function diagramCaptionItems(forCanvasPreview) {
+  var items = [];
   if (captionShowAlphabet && typeof automataBuildModel === "function" && typeof automataAlphabet === "function") {
     var alpha = automataAlphabet(automataBuildModel());
-    lines.push("Alphabet: Σ = " + (alpha.length ? "{" + alpha.join(", ") + "}" : "∅"));
+    var alphabetText = String(captionAlphabetText || "").trim() || "Σ: " + (alpha.length ? "{" + alpha.join(", ") + "}" : "∅");
+    var alphabetPos = getCaptionPosition("alphabet");
+    items.push({ type: "alphabet", text: alphabetText, x: alphabetPos.x, y: alphabetPos.y });
   }
   if (captionShowLanguage) {
     var lang = String(captionLanguageText || "").trim();
-    if (lang) lines.push("Language: " + lang);
-    else if (forCanvasPreview) lines.push("Language: (type in the caption box below)");
+    if (lang || forCanvasPreview) {
+      var languagePos = getCaptionPosition("language");
+      items.push({ type: "language", text: lang || "…", x: languagePos.x, y: languagePos.y });
+    }
   }
-  return lines;
+  return items;
 }
 
-function defaultCaptionPosition() {
+function diagramCaptionLines(forCanvasPreview) {
+  return diagramCaptionItems(forCanvasPreview).map(function (item) { return item.text; });
+}
+
+function defaultCaptionPosition(type) {
   var pw = typeof pageWidthPx === "function" ? pageWidthPx() : 816;
   var ph = typeof pageHeightPx === "function" ? pageHeightPx() : 1056;
   var totalPages = typeof pageCount === "number" ? pageCount : 1;
@@ -3257,22 +3649,44 @@ function defaultCaptionPosition() {
   var lastMargins = typeof marginsForPage === "function" ? marginsForPage(totalPages - 1) : { bottom: 1 };
   var printableBottom = ph * totalPages - (lastMargins.bottom * (typeof PX_PER_INCH === "number" ? PX_PER_INCH : 96)) - 22;
   var y = lowest > 0 ? Math.min(printableBottom, lowest + 42) : Math.round(ph * 0.5);
+  if (type === "language" && captionShowAlphabet) y += Math.max(24, Math.round(styleStateFontSize * 1.5));
   return { x: pw / 2, y: Math.max(24, y) };
 }
 
-function getCaptionPosition() {
-  if (typeof captionX === "number" && isFinite(captionX) && typeof captionY === "number" && isFinite(captionY)) {
-    return { x: captionX, y: captionY };
+function getCaptionPosition(type) {
+  var x = type === "alphabet" ? captionAlphabetX : captionLanguageX;
+  var y = type === "alphabet" ? captionAlphabetY : captionLanguageY;
+  if (typeof x === "number" && isFinite(x) && typeof y === "number" && isFinite(y)) {
+    return { x: x, y: y };
   }
-  return defaultCaptionPosition();
+  if (typeof captionX === "number" && isFinite(captionX) && typeof captionY === "number" && isFinite(captionY)) {
+    var legacyY = captionY;
+    if (type === "language" && captionShowAlphabet) legacyY += Math.max(24, Math.round(styleStateFontSize * 1.5));
+    return { x: captionX, y: legacyY };
+  }
+  return defaultCaptionPosition(type);
+}
+
+function setCaptionPosition(type, x, y) {
+  captionX = null;
+  captionY = null;
+  if (type === "alphabet") {
+    captionAlphabetX = x;
+    captionAlphabetY = y;
+  } else {
+    captionLanguageX = x;
+    captionLanguageY = y;
+  }
 }
 
 function syncCaptionUI() {
   var alphaBox = document.getElementById("caption-show-alphabet");
   var langBox = document.getElementById("caption-show-language");
+  var alphaInput = document.getElementById("caption-alphabet-text");
   var langInput = document.getElementById("caption-language-text");
   if (alphaBox) alphaBox.checked = !!captionShowAlphabet;
   if (langBox) langBox.checked = !!captionShowLanguage;
+  if (alphaInput && document.activeElement !== alphaInput) alphaInput.value = captionAlphabetText || "";
   if (langInput && document.activeElement !== langInput) langInput.value = captionLanguageText || "";
 }
 
@@ -3302,6 +3716,24 @@ function wireExportOptionsUI() {
   checksRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;";
   var settingsRow = document.createElement("div");
   settingsRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;";
+  var documentSettingsRow = document.createElement("div");
+  documentSettingsRow.style.cssText = settingsRow.style.cssText;
+  function settingsGroup(id, title, description, controls) {
+    var group = document.createElement("details");
+    group.id = id;
+    group.open = true;
+    group.style.cssText = "border:1px solid rgba(127,127,127,0.25);border-radius:4px;padding:6px 8px;";
+    var summary = document.createElement("summary");
+    summary.textContent = title;
+    summary.style.cssText = "font-weight:600;cursor:pointer;";
+    group.appendChild(summary);
+    var help = document.createElement("div");
+    help.textContent = description;
+    help.style.cssText = "font-size:0.85rem;opacity:0.8;margin:4px 0 8px;";
+    group.appendChild(help);
+    group.appendChild(controls);
+    return group;
+  }
   var marginLabel = document.createElement("label");
   marginLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-right:14px;";
   marginLabel.title = "Keep states inside the left and right margins. States and arrows may cross margins or page seams, but each page preview/export clips their visible parts to its printable area.";
@@ -3348,8 +3780,8 @@ function wireExportOptionsUI() {
   exportCurveLabel.appendChild(document.createTextNode("Include curve handles in exports"));
   checksRow.appendChild(exportCurveLabel);
 
-  [["export-copy", EXPORT_COPY_KEY, "Copy export", "Copy source text for SVG, LaTeX, and Typst; copy PNG as an image. For paged PNG/SVG, copy the first page."],
-    ["export-download", EXPORT_DOWNLOAD_KEY, "Download export", "Download the selected format. Paged PNG and SVG create one file per page."]].forEach(function (item) {
+  [["export-copy", EXPORT_COPY_KEY, "Copy export", "Copy source text for SVG, LaTeX, and Typst; copy PNG/WebP as an image. Paper-page image exports copy the first page."],
+    ["export-download", EXPORT_DOWNLOAD_KEY, "Download export", "Download the selected format. Paper-page PNG, SVG, and WebP exports create one file per page; choose One printable page / column for a single area."]].forEach(function (item) {
     var actionLabel = document.createElement("label");
     actionLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
     var actionBox = document.createElement("input");
@@ -3386,14 +3818,15 @@ function wireExportOptionsUI() {
   label.appendChild(box);
   var standaloneCaption = document.createTextNode(exportFlow() ? "Full document (LaTeX / Typst)" : "Standalone LaTeX document");
   label.appendChild(standaloneCaption);
-  checksRow.appendChild(label);
+  label.title = "Applies only to LaTeX and Typst exports.";
+  documentSettingsRow.appendChild(label);
 
   var layoutLabel = document.createElement("label");
   layoutLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
-  layoutLabel.appendChild(document.createTextNode("Export layout"));
+  layoutLabel.appendChild(document.createTextNode("Document layout"));
   var layout = document.createElement("select");
   layout.id = "export-layout";
-  [["paged", "Paper pages (page size and selected margins)"], ["full", "Full diagram (one uncropped tall export)"], ["flow", "Fit to content (FSM + text)"]].forEach(function (item) {
+  [["paged", "Paper pages (page size and selected margins)"], ["full", "Full diagram (all pages, including margins)"], ["flow", "Fit to content (FSM + text)"]].forEach(function (item) {
     var option = document.createElement("option"); option.value = item[0]; option.textContent = item[1]; layout.appendChild(option);
   });
   try { exportLayoutMode = localStorage.getItem(EXPORT_LAYOUT_KEY) || "paged"; } catch (e) { exportLayoutMode = "paged"; }
@@ -3411,11 +3844,66 @@ function wireExportOptionsUI() {
   layout.addEventListener("change", function () {
     exportLayoutMode = layout.value;
     try { localStorage.setItem(EXPORT_LAYOUT_KEY, exportLayoutMode); } catch (e) {}
-    flowTextLabel.hidden = false;
     syncFlowOptionState();
   });
   layoutLabel.appendChild(layout);
-  settingsRow.appendChild(layoutLabel);
+  documentSettingsRow.appendChild(layoutLabel);
+
+  var imageModeLabel = document.createElement("label");
+  imageModeLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
+  imageModeLabel.appendChild(document.createTextNode("Image layout"));
+  var imageMode = document.createElement("select");
+  imageMode.id = "export-image-mode";
+  imageMode.title = "Controls PNG, SVG, and WebP only. Document layout is set separately below.";
+  [["pages", "Paper pages (one image per page)"], ["region", "One printable page / column"], ["full", "Full canvas (all margins and gutters)"], ["flow", "Fit to content (FSM + text)"]].forEach(function (item) {
+    var option = document.createElement("option");
+    option.value = item[0];
+    option.textContent = item[1];
+    imageMode.appendChild(option);
+  });
+  try {
+    exportImageMode = localStorage.getItem("fsm-export-image-mode") || "pages";
+    if (exportImageMode === "layout") exportImageMode = "pages";
+  } catch (e) { exportImageMode = "pages"; }
+  if (["pages", "region", "full", "flow"].indexOf(exportImageMode) < 0) exportImageMode = "pages";
+  imageMode.value = exportImageMode;
+  imageMode.addEventListener("change", function () {
+    exportImageMode = imageMode.value;
+    try { localStorage.setItem("fsm-export-image-mode", exportImageMode); } catch (e) {}
+    syncImageExportUI();
+  });
+  imageModeLabel.appendChild(imageMode);
+  settingsRow.appendChild(imageModeLabel);
+  function imageTargetSelect(id, optionsKey) {
+    var targetLabel = document.createElement("label");
+    targetLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
+    targetLabel.appendChild(document.createTextNode(optionsKey));
+    var target = document.createElement("select");
+    target.id = id;
+    target.title = id === "export-image-page" ? "Choose the physical paper page to export." : "Choose a paper column, or the printable area for a one-column page.";
+    targetLabel.appendChild(target);
+    settingsRow.appendChild(targetLabel);
+    return target;
+  }
+  var imagePage = imageTargetSelect("export-image-page", "Paper page");
+  try { exportImagePage = Math.max(0, Number(localStorage.getItem("fsm-export-image-page")) || 0); } catch (e) { exportImagePage = 0; }
+  imagePage.addEventListener("change", function () {
+    exportImagePage = Number(imagePage.value) || 0;
+    try { localStorage.setItem("fsm-export-image-page", String(exportImagePage)); } catch (e) {}
+  });
+  var imageColumn = imageTargetSelect("export-image-column", "Column");
+  try { exportImageColumn = Math.max(0, Number(localStorage.getItem("fsm-export-image-column")) || 0); } catch (e) { exportImageColumn = 0; }
+  imageColumn.addEventListener("change", function () {
+    exportImageColumn = Number(imageColumn.value) || 0;
+    try { localStorage.setItem("fsm-export-image-column", String(exportImageColumn)); } catch (e) {}
+  });
+  syncImageExportUI();
+  var imageHelp = document.createElement("div");
+  imageHelp.textContent = "Paper pages follow the canvas page size and printable-area clipping. One printable area crops to the selected page or column. Full canvas keeps all pages, margins, and gutters. PPI applies only to PNG and WebP.";
+  imageHelp.style.cssText = "font-size:0.85rem;opacity:0.8;margin-top:4px;";
+  var imageGroup = settingsGroup("image-export-settings", "Image exports · PNG / SVG / WebP",
+    "Choose image output extent and resolution. These settings do not change LaTeX or Typst.", settingsRow);
+  imageGroup.insertBefore(imageHelp, settingsRow);
 
   var beforeTextLabel = document.createElement("label");
   beforeTextLabel.style.cssText = "display:flex;flex-direction:column;gap:4px;width:100%;max-width:760px;";
@@ -3428,7 +3916,7 @@ function wireExportOptionsUI() {
   try { exportFlowBeforeText = localStorage.getItem(EXPORT_FLOW_BEFORE_TEXT_KEY) || ""; } catch (e) { exportFlowBeforeText = ""; }
   beforeText.value = exportFlowBeforeText;
   beforeTextLabel.appendChild(beforeText);
-  row.appendChild(beforeTextLabel);
+  documentSettingsRow.appendChild(beforeTextLabel);
 
   var flowTextLabel = document.createElement("label");
   flowTextLabel.id = "export-flow-text-label";
@@ -3454,7 +3942,7 @@ function wireExportOptionsUI() {
   });
   flowTextLabel.appendChild(flowText);
   flowTextLabel.hidden = false;
-  row.appendChild(flowTextLabel);
+  documentSettingsRow.appendChild(flowTextLabel);
 
   var gapLabel = document.createElement("label");
   gapLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
@@ -3478,28 +3966,75 @@ function wireExportOptionsUI() {
     try { localStorage.setItem(EXPORT_DIAGRAM_GAP_KEY, String(exportDiagramGap)); } catch (e) {}
   });
   gapLabel.appendChild(gapInput);
-  row.appendChild(gapLabel);
+  documentSettingsRow.appendChild(gapLabel);
 
   var ppiLabel = document.createElement("label");
   ppiLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
-  ppiLabel.appendChild(document.createTextNode("PNG resolution"));
+  ppiLabel.appendChild(document.createTextNode("PNG / WebP resolution"));
   var ppi = document.createElement("select");
   ppi.id = "export-ppi";
-  [[96, "96 PPI (screen)"], [144, "144 PPI"], [300, "300 PPI (print)"], [600, "600 PPI"]].forEach(function (item) {
+  ppi.title = "Raster export resolution for PNG and WebP.";
+  [[96, "96 PPI (screen)"], [144, "144 PPI"], [300, "300 PPI (print)"], [600, "600 PPI"], ["custom", "Custom…"]].forEach(function (item) {
     var option = document.createElement("option"); option.value = item[0]; option.textContent = item[1]; ppi.appendChild(option);
   });
-  try { exportPpi = Number(localStorage.getItem("fsm-export-ppi")) || 300; } catch (e) { exportPpi = 300; }
-  if ([96, 144, 300, 600].indexOf(exportPpi) < 0) exportPpi = 300;
-  ppi.value = String(exportPpi);
+  var customPpi = document.createElement("input");
+  customPpi.id = "export-ppi-custom";
+  customPpi.type = "number";
+  customPpi.min = "1";
+  customPpi.max = "2400";
+  customPpi.step = "1";
+  customPpi.required = true;
+  customPpi.title = "Custom raster export resolution, from 1 to 2400 pixels per inch";
+  customPpi.style.width = "5em";
+  customPpi.setAttribute("aria-label", "Custom PPI");
+  var savedPpi = null, useCustomPpi = false;
+  try {
+    savedPpi = localStorage.getItem("fsm-export-ppi");
+    exportPpiCustom = Math.max(1, Math.min(2400, Number(localStorage.getItem("fsm-export-ppi-custom")) || 300));
+    if (savedPpi === "custom") { exportPpi = 300; useCustomPpi = true; }
+    else {
+      var parsedPpi = Number(savedPpi);
+      if ([96, 144, 300, 600].indexOf(parsedPpi) >= 0) exportPpi = parsedPpi;
+      else if (isFinite(parsedPpi) && parsedPpi > 0) { exportPpi = 300; exportPpiCustom = Math.max(1, Math.min(2400, parsedPpi)); useCustomPpi = true; }
+      else exportPpi = 300;
+    }
+  } catch (e) { exportPpi = 300; exportPpiCustom = 300; }
+  customPpi.value = String(exportPpiCustom);
+  ppi.value = useCustomPpi ? "custom" : String(exportPpi);
+  customPpi.hidden = ppi.value !== "custom";
+  var ppiUnit = document.createElement("span");
+  ppiUnit.textContent = "PPI";
+  ppiUnit.hidden = ppi.value !== "custom";
   ppi.addEventListener("change", function () {
-    exportPpi = Number(ppi.value);
-    try { localStorage.setItem("fsm-export-ppi", String(exportPpi)); } catch (e) {}
+    customPpi.hidden = ppi.value !== "custom";
+    ppiUnit.hidden = ppi.value !== "custom";
+    if (ppi.value !== "custom") exportPpi = Number(ppi.value);
+    try { localStorage.setItem("fsm-export-ppi", ppi.value); } catch (e) {}
+  });
+  customPpi.addEventListener("input", function () {
+    var value = Number(customPpi.value);
+    if (!isFinite(value) || value <= 0) return;
+    exportPpiCustom = Math.max(1, Math.min(2400, value));
+    try {
+      localStorage.setItem("fsm-export-ppi-custom", String(exportPpiCustom));
+      localStorage.setItem("fsm-export-ppi", "custom");
+    } catch (e) {}
   });
   ppiLabel.appendChild(ppi);
+  ppiLabel.appendChild(customPpi);
+  ppiLabel.appendChild(ppiUnit);
   settingsRow.appendChild(ppiLabel);
 
+  var documentHelp = document.createElement("div");
+  documentHelp.textContent = "These layout and margin options apply to LaTeX and Typst output. Validated machine/source exports do not use paper pages, margins, or columns. Text before/after and the gap are also used by Fit to content image exports.";
+  documentHelp.style.cssText = "font-size:0.85rem;opacity:0.8;margin-top:4px;";
+  var documentGroup = settingsGroup("document-export-settings", "Document exports · LaTeX / Typst",
+    "Set the paper layout, standalone/snippet output, and optional surrounding text.", documentSettingsRow);
+  documentGroup.insertBefore(documentHelp, documentSettingsRow);
+
   row.appendChild(checksRow);
-  row.appendChild(settingsRow);
+  row.appendChild(imageGroup);
+  row.appendChild(documentGroup);
 
   var captionRow = document.createElement("div");
   captionRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding-top:4px;border-top:1px solid rgba(127,127,127,0.2);";
@@ -3518,6 +4053,20 @@ function wireExportOptionsUI() {
   alphaCapLabel.appendChild(alphaCapBox);
   alphaCapLabel.appendChild(document.createTextNode("Show alphabet caption (draggable)"));
   captionRow.appendChild(alphaCapLabel);
+
+  var alphaCapInput = document.createElement("input");
+  alphaCapInput.type = "text";
+  alphaCapInput.id = "caption-alphabet-text";
+  alphaCapInput.title = "Edit the alphabet caption; leave blank to generate Σ: {...} from the machine alphabet.";
+  alphaCapInput.placeholder = "Auto: Σ: {a, b}";
+  alphaCapInput.value = captionAlphabetText || "";
+  alphaCapInput.style.cssText = "min-width:150px;max-width:260px;flex:1;";
+  alphaCapInput.addEventListener("input", function () {
+    captionAlphabetText = alphaCapInput.value;
+    if (typeof draw === "function") draw();
+    if (typeof commitHistoryDebounced === "function") commitHistoryDebounced();
+  });
+  captionRow.appendChild(alphaCapInput);
 
   var langCapLabel = document.createElement("label");
   langCapLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
@@ -3540,6 +4089,7 @@ function wireExportOptionsUI() {
   langCapInput.type = "text";
   langCapInput.id = "caption-language-text";
   langCapInput.placeholder = "e.g. (cl|n|s)?e(ve|a)r";
+  langCapInput.title = "Edit the language or regex caption. It uses the state text font and size.";
   langCapInput.value = captionLanguageText || "";
   langCapInput.style.cssText = "min-width:180px;max-width:320px;flex:1;";
   langCapInput.addEventListener("input", function () {
@@ -3549,12 +4099,18 @@ function wireExportOptionsUI() {
   });
   captionRow.appendChild(langCapInput);
 
+  var captionStyleHint = document.createElement("span");
+  captionStyleHint.textContent = "Caption font and size follow State text";
+  captionStyleHint.style.opacity = "0.7";
+  captionRow.appendChild(captionStyleHint);
+
   var resetCapBtn = document.createElement("button");
   resetCapBtn.type = "button";
   resetCapBtn.textContent = "Reset caption position";
   resetCapBtn.onclick = function () {
     captionX = null;
     captionY = null;
+    captionAlphabetX = captionAlphabetY = captionLanguageX = captionLanguageY = null;
     if (typeof draw === "function") draw();
     if (typeof commitHistory === "function") commitHistory();
   };
@@ -3651,10 +4207,20 @@ function canvasHasFocus() {
   return (document.activeElement || document.body) == document.body;
 }
 
-function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode) {
-  // State and arrow labels can contain explicit line breaks via Shift+Enter.
+function releaseCanvasControlFocus() {
+  if (canvasHasFocus()) return;
+  var focusedElement = document.activeElement;
+  if (focusedElement && focusedElement !== document.body && typeof focusedElement.blur === "function") {
+    focusedElement.blur();
+  }
+  resetCaret();
+}
+
+function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode, interpretLineBreaks) {
+  // State and arrow labels can contain actual newlines or mode-specific escape sequences.
   var fontSize = angleOrNull == null ? styleStateFontSize : styleLinkFontSize;
-  var lines = String(originalText).split(/\r?\n/);
+  var displayText = labelTextWithLineBreakEscapes(originalText, labelMode, interpretLineBreaks);
+  var lines = displayText.split(/\r?\n/);
   var lineSegments = [], widths = [], width = 0;
   for (var li = 0; li < lines.length; li++) {
     var segs = labelSegments(lines[li], labelMode);
@@ -3713,6 +4279,11 @@ function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode) {
       }
     }
     if (bestLabel) { centerX = bestLabel.x; y = bestLabel.y; }
+  }
+
+  if (lines.length > 1 && typeof c.advancedFillMultilineText === "function") {
+    c.advancedFillMultilineText(displayText, centerX, y, angleOrNull, labelMode, fontSize);
+    return;
   }
 
   // Draw each line centered around the same anchor.
@@ -3792,24 +4363,42 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
   c.save();
   if (editorContext) c.scale(ratio, ratio);
   c.translate(0.5, 0.5);
-  if (!ignoreMarginClip && constrainToMargins && typeof c.rect === "function" && typeof c.clip === "function") {
-    c.beginPath();
-    for (var p = 0; p < pageCount; p++) {
-      var pgClip = marginsForPage(p);
-      c.rect(pgClip.left * PX_PER_INCH, p * pageHeightPx() + pgClip.top * PX_PER_INCH,
-        pageWidthPx() - (pgClip.left + pgClip.right) * PX_PER_INCH,
-        pageHeightPx() - (pgClip.top + pgClip.bottom) * PX_PER_INCH);
-    }
-    c.clip();
-  }
 
-  function drawNode(node, yOffset) {
+  function drawNode(node, yOffset, xPosition) {
     c.lineWidth = styleStateLineWidth;
     c.fillStyle = c.strokeStyle = isNodeSelected(node) ? colors.selected : colors.fg;
+    var originalX = node.x;
     var originalY = node.y;
+    node.x = xPosition == null ? originalX : xPosition;
     node.y += yOffset;
-    node.draw(c);
-    node.y = originalY;
+    try {
+      node.draw(c);
+    } finally {
+      node.x = originalX;
+      node.y = originalY;
+    }
+  }
+  function drawNodeOnPage(node, page, yOffset, pgMargins) {
+    var copies = constrainToMargins && typeof nodeColumnCopies === "function"
+      ? nodeColumnCopies(node, page, pgMargins)
+      : [{ x: node.x, columnIndex: null }];
+    var columns = copies.some(function (copy) { return copy.columnIndex != null; })
+      ? printableColumnRects(page, pgMargins)
+      : [];
+    copies.forEach(function (copy) {
+      var column = copy.columnIndex == null ? null : columns[copy.columnIndex];
+      var canvasClip = column && typeof c.save === "function" && typeof c.rect === "function" && typeof c.clip === "function";
+      var backendClip = column && !canvasClip && typeof c.beginColumnNodeClip === "function";
+      if (canvasClip) {
+        c.save();
+        c.beginPath();
+        c.rect(column.x, column.y, column.width, column.height);
+        c.clip();
+      } else if (backendClip) c.beginColumnNodeClip(page, copy.columnIndex, pgMargins, PX_PER_INCH, pageWidthPx(), pageHeightPx());
+      drawNode(node, yOffset, copy.x);
+      if (canvasClip) c.restore();
+      else if (backendClip && typeof c.endColumnNodeClip === "function") c.endColumnNodeClip();
+    });
   }
   if (constrainToMargins) {
     var ph = pageHeightPx();
@@ -3822,24 +4411,27 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
       } else if (typeof c.rect === "function" && typeof c.clip === "function") {
         c.save();
         c.beginPath();
-        c.rect(pgMargins.left * PX_PER_INCH, page * ph + topInset,
-          pageWidthPx() - (pgMargins.left + pgMargins.right) * PX_PER_INCH,
-          ph - topInset - bottomInset);
+        var nodeClipRects = typeof printableColumnRects === "function"
+          ? printableColumnRects(page, pgMargins)
+          : [{ x: pgMargins.left * PX_PER_INCH, y: page * ph + topInset,
+               width: pageWidthPx() - (pgMargins.left + pgMargins.right) * PX_PER_INCH,
+               height: ph - topInset - bottomInset }];
+        nodeClipRects.forEach(function (rect) { c.rect(rect.x, rect.y, rect.width, rect.height); });
         c.clip();
       }
       for (var i = 0; i < nodes.length; i++) {
         var node = nodes[i];
         var reach = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
-        drawNode(node, 0); // the state’s ordinary position on this page
+        drawNodeOnPage(node, page, 0, pgMargins); // the state’s ordinary position on this page
         if (page > 0) {
           var prevMargins = marginsForPage(page - 1);
           var priorBottom = page * ph - prevMargins.bottom * PX_PER_INCH;
-          if (Math.abs(node.y - priorBottom) <= reach) drawNode(node, (prevMargins.bottom + pgMargins.top) * PX_PER_INCH);
+          if (Math.abs(node.y - priorBottom) <= reach) drawNodeOnPage(node, page, (prevMargins.bottom + pgMargins.top) * PX_PER_INCH, pgMargins);
         }
         if (page + 1 < pageCount) {
           var nextMargins = marginsForPage(page + 1);
           var nextTop = (page + 1) * ph + nextMargins.top * PX_PER_INCH;
-          if (Math.abs(node.y - nextTop) <= reach) drawNode(node, -(pgMargins.bottom + nextMargins.top) * PX_PER_INCH);
+          if (Math.abs(node.y - nextTop) <= reach) drawNodeOnPage(node, page, -(pgMargins.bottom + nextMargins.top) * PX_PER_INCH, pgMargins);
         }
       }
       if (typeof c.endNodeClip === "function") c.endNodeClip();
@@ -3848,10 +4440,27 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
   } else {
     for (var j = 0; j < nodes.length; j++) drawNode(nodes[j], 0);
   }
-  var arrowClip = false;
-  if (constrainToMargins && !ignoreMarginClip && typeof c.beginArrowClip === "function") {
-    c.beginArrowClip(pageCount, pageMarginsForExport(), PX_PER_INCH, pageWidthPx(), pageHeightPx());
-    arrowClip = true;
+  var arrowClip = false, arrowClipSaved = false;
+  if (constrainToMargins && !ignoreMarginClip) {
+    if (typeof c.beginArrowClip === "function") {
+      c.beginArrowClip(pageCount, pageMarginsForExport(), PX_PER_INCH, pageWidthPx(), pageHeightPx());
+      arrowClip = true;
+    } else if (typeof c.rect === "function" && typeof c.clip === "function") {
+      c.save();
+      c.beginPath();
+      for (var clipPage = 0; clipPage < pageCount; clipPage++) {
+        var pgClip = marginsForPage(clipPage);
+        var clipRects = typeof printableColumnRects === "function"
+          ? printableColumnRects(clipPage, pgClip)
+          : [{ x: pgClip.left * PX_PER_INCH, y: clipPage * pageHeightPx() + pgClip.top * PX_PER_INCH,
+               width: pageWidthPx() - (pgClip.left + pgClip.right) * PX_PER_INCH,
+               height: pageHeightPx() - (pgClip.top + pgClip.bottom) * PX_PER_INCH }];
+        clipRects.forEach(function (rect) { c.rect(rect.x, rect.y, rect.width, rect.height); });
+      }
+      c.clip();
+      arrowClip = true;
+      arrowClipSaved = true;
+    }
   }
   for (var i = 0; i < links.length; i++) {
     c.lineWidth = styleLineWidth;
@@ -3859,23 +4468,17 @@ function drawUsing(c, colors, ignoreMarginClip, preserveCanvas) {
       links[i] == selectedObject ? colors.selected : colors.fg;
     links[i].draw(c);
   }
-  if (arrowClip) c.endArrowClip();
   if (currentLink != null) {
     c.lineWidth = styleLineWidth;
     c.fillStyle = c.strokeStyle = colors.fg;
     currentLink.draw(c);
   }
+  drawDiagramCaption(c, colors, editorContext);
+  if (arrowClipSaved) c.restore();
+  else if (arrowClip) c.endArrowClip();
 
   c.restore();
-  // Draw optional alphabet/language caption outside the margin clip so it
-  // stays visible even if dragged into a margin or when nodes sit near the bottom.
-  c.save();
-  if (editorContext) c.scale(ratio, ratio);
-  c.translate(0.5, 0.5);
-  drawDiagramCaption(c, colors, editorContext);
-  c.restore();
-  // Editor handles stay visible and draggable in the margin gaps; the
-  // diagram strokes themselves remain clipped to each printable page.
+  // Handles stay visible in gaps; state positions remain free while node and transition strokes clip to columns.
   if (editorContext && (showCurveHandles || (marqueeStart && marqueeEnd))) {
     var editorCtx = canvas.getContext("2d");
     editorCtx.save();
@@ -4039,18 +4642,30 @@ function draw() {
 
 function selectObject(x, y, extraTolerance, preferLinks) {
   extraTolerance = extraTolerance || 0;
+  function nodeHit(node) {
+    var page = typeof pageIndexForY === "function" ? pageIndexForY(node.y) : 0;
+    var margins = typeof marginsForPage === "function" ? marginsForPage(page) : null;
+    var centers = typeof nodeColumnCenters === "function" && margins
+      ? nodeColumnCenters(node, page, margins)
+      : [node.x];
+    var radius = nodeRadius + extraTolerance;
+    return centers.some(function (centerX) {
+      var dx = centerX - x, dy = node.y - y;
+      return dx * dx + dy * dy < radius * radius;
+    });
+  }
   if (preferLinks) {
     // A click inside a state's circle always means that state. Lines only win
     // when the click lands outside every state.
     for (var ni = 0; ni < nodes.length; ni++) {
-      if (nodes[ni].containsPoint(x, y, 0)) return nodes[ni];
+      if (nodeHit(nodes[ni])) return nodes[ni];
     }
     for (var li = links.length - 1; li >= 0; li--) {
       if (links[li].containsPoint(x, y, extraTolerance)) return links[li];
     }
   }
   for (var i = 0; i < nodes.length; i++) {
-    if (nodes[i].containsPoint(x, y, extraTolerance)) {
+    if (nodeHit(nodes[i])) {
       return nodes[i];
     }
   }
@@ -4130,15 +4745,20 @@ window.onload = function () {
     var previousSelection = selectedObject;
     var preciseEditClick = !!(e.ctrlKey || e.metaKey);
     selectedObject = selectObject(mouse.x, mouse.y, preciseEditClick ? 18 : 0, preciseEditClick);
-    if (selectedObject == null && !shiftDown && !e.altKey && captionContainsPoint(mouse.x, mouse.y)) {
-      var capPos = getCaptionPosition();
-      captionDrag = { offsetX: capPos.x - mouse.x, offsetY: capPos.y - mouse.y, moved: false };
+    var captionHit = selectedObject == null && !shiftDown && !e.altKey ? captionHitAtPoint(mouse.x, mouse.y) : null;
+    if (captionHit) {
+      selectedCaption = captionHit.type;
+      selectedNodes = [];
+      var capPos = getCaptionPosition(selectedCaption);
+      captionDrag = { type: selectedCaption, offsetX: capPos.x - mouse.x, offsetY: capPos.y - mouse.y, moved: false };
       textEntryActive = false;
       movingObject = false;
       labelDrag = null;
+      releaseCanvasControlFocus();
       draw();
       return false;
     }
+    selectedCaption = null;
     textEntryActive = selectedObject != null && !shiftDown;
     movingObject = false;
     objectDragStarted = false;
@@ -4204,19 +4824,24 @@ window.onload = function () {
     // Always claim the click. Letting the browser run its default action
     // whenever a panel control still had focus made the first click or drag on
     // a state unreliable, so move focus off the control ourselves instead.
-    if (!canvasHasFocus()) {
-      var focusedElement = document.activeElement;
-      if (focusedElement && focusedElement !== document.body && typeof focusedElement.blur === "function") {
-        focusedElement.blur();
-      }
-      resetCaret();
-    }
+    releaseCanvasControlFocus();
     return false;
   };
 
   canvas.ondblclick = function (e) {
     var mouse = crossBrowserRelativeMousePos(e);
     flushHistory();
+    var captionHit = captionHitAtPoint(mouse.x, mouse.y);
+    if (captionHit) {
+      selectedCaption = captionHit.type;
+      selectedObject = null;
+      selectedNodes = [];
+      textEntryActive = true;
+      resetCaret();
+      draw();
+      return;
+    }
+    selectedCaption = null;
     if (e.altKey) {
       // Alt+double-click on a link resets its label to the default spot
       var hit = selectObject(mouse.x, mouse.y);
@@ -4276,8 +4901,7 @@ window.onload = function () {
         nextCapX = Math.max(20, Math.min(pageWidthPx() - 20, nextCapX));
         nextCapY = Math.max(16, Math.min(pageHeightPx() * pageCount - 16, nextCapY));
       }
-      captionX = nextCapX;
-      captionY = nextCapY;
+      setCaptionPosition(captionDrag.type, nextCapX, nextCapY);
       captionDrag.moved = true;
       draw();
       return;
@@ -4438,6 +5062,7 @@ window.onload = function () {
 var shift = false;
 var labelDrag = null; // active Alt+drag of a link label
 var captionDrag = null; // active drag of the optional alphabet/language caption
+var selectedCaption = null;
 var curveHandleDrag = null;
 var linkGestureSource = null;
 var linkGestureMoved = false;
@@ -4508,6 +5133,32 @@ function isEditableTarget(target) {
   return false;
 }
 
+function selectedTextContent() {
+  if (selectedCaption === "alphabet") {
+    if (captionAlphabetText) return captionAlphabetText;
+    var items = typeof diagramCaptionItems === "function" ? diagramCaptionItems(true) : [];
+    var item = items.filter(function (caption) { return caption.type === "alphabet"; })[0];
+    return item ? item.text : "";
+  }
+  if (selectedCaption === "language") return captionLanguageText || "";
+  return selectedObject && "text" in selectedObject ? selectedObject.text : "";
+}
+
+function setSelectedTextContent(text) {
+  if (selectedCaption === "alphabet") {
+    captionAlphabetText = text;
+    if (typeof syncCaptionUI === "function") syncCaptionUI();
+  } else if (selectedCaption === "language") {
+    captionLanguageText = text;
+    if (typeof syncCaptionUI === "function") syncCaptionUI();
+  } else if (selectedObject && "text" in selectedObject) {
+    selectedObject.text = text;
+  } else return;
+  resetCaret();
+  draw();
+  commitHistoryDebounced();
+}
+
 document.onkeydown = function (e) {
   var key = crossBrowserKey(e);
   var meta = e.metaKey || e.ctrlKey;
@@ -4516,6 +5167,7 @@ document.onkeydown = function (e) {
   if (key === 27 && !isEditableTarget(target)) {
     selectedObject = null;
     selectedNodes = [];
+    selectedCaption = null;
     marqueeStart = null;
     marqueeEnd = null;
     multiDragOffsets = null;
@@ -4535,13 +5187,11 @@ document.onkeydown = function (e) {
     return false;
   }
 
-  if (key === 13 && !isEditableTarget(target) && canvasHasFocus() && selectedObject != null && "text" in selectedObject) {
+  if (key === 13 && !isEditableTarget(target) && canvasHasFocus() &&
+    (selectedCaption != null || (selectedObject != null && "text" in selectedObject))) {
     if (e.shiftKey) {
-      selectedObject.text += "\n";
       textEntryActive = true;
-      resetCaret();
-      draw();
-      commitHistoryDebounced();
+      setSelectedTextContent(selectedTextContent() + "\n");
       e.preventDefault();
       return false;
     }
@@ -4590,14 +5240,8 @@ document.onkeydown = function (e) {
     if (meta) {
       // Cmd/Ctrl+Backspace = delete selected (treat like Delete key)
       deleteSelected();
-    } else if (selectedObject != null && "text" in selectedObject) {
-      selectedObject.text = selectedObject.text.substr(
-        0,
-        selectedObject.text.length - 1,
-      );
-      resetCaret();
-      draw();
-      commitHistoryDebounced();
+    } else if (selectedCaption != null || (selectedObject != null && "text" in selectedObject)) {
+      setSelectedTextContent(Array.from(selectedTextContent()).slice(0, -1).join(""));
     }
 
     // backspace is a shortcut for the back button, but do NOT want to change pages
@@ -4619,23 +5263,21 @@ document.onkeyup = function (e) {
 document.onkeypress = function (e) {
   // don't read keystrokes when other things have focus
   var key = crossBrowserKey(e);
+  var typedKey = typeof e.key === "string" && Array.from(e.key).length === 1
+    ? e.key
+    : key >= 0x20 && key <= 0x7e ? String.fromCharCode(key) : "";
   if (!canvasHasFocus()) {
     // don't read keystrokes when other things have focus
     return true;
   } else if (
-    key >= 0x20 &&
-    key <= 0x7e &&
+    typedKey &&
     !e.metaKey &&
     !e.altKey &&
     !e.ctrlKey &&
     textEntryActive &&
-    selectedObject != null &&
-    "text" in selectedObject
+    (selectedCaption != null || (selectedObject != null && "text" in selectedObject))
   ) {
-    selectedObject.text += String.fromCharCode(key);
-    resetCaret();
-    draw();
-    commitHistoryDebounced();
+    setSelectedTextContent(selectedTextContent() + typedKey);
 
     // don't let keys do their actions (like space scrolls down the page)
     return false;
@@ -4693,14 +5335,59 @@ function crossBrowserRelativeMousePos(e) {
   return { x: x, y: y };
 }
 
+function renderSelectedImageRegion(exportScale) {
+  var page = selectedImageExportPage();
+  var column = selectedImageExportColumn();
+  var rect = printableColumnRects(page, pageMarginsForExport())[column];
+  var pageCanvas = document.createElement("canvas");
+  pageCanvas.width = Math.max(1, Math.round(pageWidthPx() * exportScale));
+  pageCanvas.height = Math.max(1, Math.round(pageHeightPx() * exportScale));
+  var pageContext = pageCanvas.getContext("2d");
+  pageContext.scale(exportScale, exportScale);
+  pageContext.translate(0, -page * pageHeightPx());
+  drawUsing(pageContext, EXPORT_COLORS, false);
+
+  var segmentCanvas = document.createElement("canvas");
+  segmentCanvas.width = Math.max(1, Math.round(rect.width * exportScale));
+  segmentCanvas.height = Math.max(1, Math.round(rect.height * exportScale));
+  segmentCanvas.getContext("2d").drawImage(pageCanvas,
+    Math.round(rect.x * exportScale), Math.round((rect.y - page * pageHeightPx()) * exportScale),
+    segmentCanvas.width, segmentCanvas.height, 0, 0, segmentCanvas.width, segmentCanvas.height);
+  return { canvas: segmentCanvas, page: page, column: column };
+}
+
+function selectedImageRegionFileName(extension, region) {
+  var suffix = pageColumnCount() === 2
+    ? "-page" + (region.page + 1) + "-column" + (region.column + 1)
+    : "-page" + (region.page + 1);
+  return activeFSMFileName(extension).replace(new RegExp("\\." + extension + "$", "i"), suffix + "." + extension);
+}
+
 function saveAsPNG() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
   if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var exportScale = (typeof selectedExportPpi === "function" ? selectedExportPpi() : 96) / 96;
+  var ppi = typeof selectedExportPpi === "function" ? selectedExportPpi() : 96;
+  if (ppi == null) { selectedObject = oldSelectedObject; return; }
+  var exportScale = ppi / 96;
   var ok = true;
-  if (exportFlow()) {
+  var imageMode = selectedImageExportMode();
+  if (imageMode === "region") {
+    var region = renderSelectedImageRegion(exportScale);
+    selectedObject = oldSelectedObject;
+    draw();
+    var regionOk = !shouldDownload || downloadDataURL(selectedImageRegionFileName("png", region), region.canvas.toDataURL("image/png"));
+    if (shouldCopy) copyPNGCanvasToClipboard(region.canvas).then(function (copied) {
+      if (shouldDownload && regionOk && copied) showToast("Selected PNG area downloaded and copied");
+      else if (shouldDownload && regionOk) showToast("Selected PNG area downloaded; clipboard copy unavailable");
+      else if (copied) showToast("Selected PNG area copied");
+      else showToast("Could not copy PNG image", "error");
+    });
+    else if (regionOk) showToast("Selected PNG area downloaded"); else showToast("Could not download PNG", "error");
+    return;
+  }
+  if (imageMode === "flow") {
     var flowCanvas = renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96));
     selectedObject = oldSelectedObject;
     draw();
@@ -4714,7 +5401,7 @@ function saveAsPNG() {
     else if (flowOk) showToast("Fit-content PNG downloaded"); else showToast("Could not download PNG", "error");
     return;
   }
-  if (!exportPaged()) {
+  if (imageMode === "full") {
     var fullCanvas = document.createElement("canvas");
     fullCanvas.width = Math.round(pageWidthPx() * exportScale); fullCanvas.height = Math.round(pageHeightPx() * pageCount * exportScale);
     var wasLocked = constrainToMargins; constrainToMargins = false;
@@ -4741,7 +5428,7 @@ function saveAsPNG() {
     var ctx = pageCanvas.getContext("2d");
     ctx.scale(exportScale, exportScale);
     ctx.translate(0, -p * pageHeightPx());
-    // The paper edge clips exports; margin guides do not clip connector paths.
+    // The page export uses the same per-column clips as the editor preview.
     drawUsing(ctx, EXPORT_COLORS, false);
     var suffix = pageCount > 1 ? "-" + (p + 1) : "";
     if (p === 0) firstPageCanvas = pageCanvas;
@@ -4764,9 +5451,26 @@ function saveAsWebP() {
   if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var exportScale = (typeof selectedExportPpi === "function" ? selectedExportPpi() : 96) / 96;
+  var ppi = typeof selectedExportPpi === "function" ? selectedExportPpi() : 96;
+  if (ppi == null) { selectedObject = oldSelectedObject; return; }
+  var exportScale = ppi / 96;
   var ok = true;
-  if (exportFlow()) {
+  var imageMode = selectedImageExportMode();
+  if (imageMode === "region") {
+    var region = renderSelectedImageRegion(exportScale);
+    selectedObject = oldSelectedObject;
+    draw();
+    var regionOk = !shouldDownload || downloadDataURL(selectedImageRegionFileName("webp", region), region.canvas.toDataURL("image/webp", 0.95));
+    if (shouldCopy) copyPNGCanvasToClipboard(region.canvas).then(function (copied) {
+      if (shouldDownload && regionOk && copied) showToast("Selected WebP area downloaded and copied");
+      else if (shouldDownload && regionOk) showToast("Selected WebP area downloaded; clipboard copy unavailable");
+      else if (copied) showToast("Selected WebP area copied");
+      else showToast("Could not copy image", "error");
+    });
+    else if (regionOk) showToast("Selected WebP area downloaded"); else showToast("Could not download WebP", "error");
+    return;
+  }
+  if (imageMode === "flow") {
     var flowCanvas = renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96));
     selectedObject = oldSelectedObject;
     draw();
@@ -4780,7 +5484,7 @@ function saveAsWebP() {
     else if (flowOk) showToast("Fit-content WebP downloaded"); else showToast("Could not download WebP", "error");
     return;
   }
-  if (!exportPaged()) {
+  if (imageMode === "full") {
     var fullCanvas = document.createElement("canvas");
     fullCanvas.width = Math.round(pageWidthPx() * exportScale); fullCanvas.height = Math.round(pageHeightPx() * pageCount * exportScale);
     var wasLocked = constrainToMargins; constrainToMargins = false;
@@ -4807,7 +5511,7 @@ function saveAsWebP() {
     var ctx = pageCanvas.getContext("2d");
     ctx.scale(exportScale, exportScale);
     ctx.translate(0, -p * pageHeightPx());
-    // The paper edge clips exports; margin guides do not clip connector paths.
+    // The page export uses the same per-column clips as the editor preview.
     drawUsing(ctx, EXPORT_COLORS, false);
     var suffix = pageCount > 1 ? "-" + (p + 1) : "";
     if (p === 0) firstPageCanvas = pageCanvas;
@@ -4831,12 +5535,29 @@ function saveAsSVG() {
   var exporter = new ExportAsSVG();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var wasLocked = constrainToMargins; constrainToMargins = exportPaged() && wasLocked;
+  var imageMode = selectedImageExportMode();
+  var wasLocked = constrainToMargins;
+  constrainToMargins = ["pages", "region"].indexOf(imageMode) >= 0 && wasLocked;
   drawUsing(exporter, EXPORT_COLORS);
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
-  var svgPaged = exportPaged();
-  if (exportFlow()) {
+  var svgPaged = imageMode === "pages";
+  if (imageMode === "region") {
+    var regionPage = selectedImageExportPage();
+    var regionColumn = selectedImageExportColumn();
+    var regionSvg = exporter.toSVG(pageCount, pageMarginsForExport(), wasLocked, true, regionPage, null, regionColumn);
+    var regionSvgOk = !shouldDownload || downloadBlob(selectedImageRegionFileName("svg", { page: regionPage, column: regionColumn }), regionSvg, "image/svg+xml;charset=utf-8");
+    Promise.resolve(shouldCopy ? copyToClipboard(regionSvg) : false).then(function (copied) {
+      if (shouldDownload && regionSvgOk && copied) showToast("Selected SVG area downloaded and copied");
+      else if (shouldDownload && regionSvgOk) showToast("Selected SVG area downloaded");
+      else if (shouldDownload) showToast("Could not download SVG", "error");
+      else if (copied) showToast("Selected SVG area copied");
+      else showToast("Could not copy SVG source", "error");
+    });
+    draw();
+    return;
+  }
+  if (imageMode === "flow") {
     var fitOptions = flowExportOptions(exportBeforeText(), exportFollowingText(), 96);
     firstSvg = exporter.toSVG(pageCount, pageMarginsForExport(), false, false, null, fitOptions);
     var fitOk = !shouldDownload || downloadBlob(activeFSMFileName("svg"), firstSvg, "image/svg+xml;charset=utf-8");
@@ -4887,12 +5608,14 @@ async function saveAsLaTeX() {
   var exporter = new ExportAsLaTeX();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
-  var wasLocked = constrainToMargins; constrainToMargins = (exportPaged() || exportFlow()) && wasLocked;
+  var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
+  var latexFlow = exportFlow() || twoColumnExport;
+  var wasLocked = constrainToMargins; constrainToMargins = (exportPaged() || latexFlow) && wasLocked;
   drawUsing(exporter, EXPORT_COLORS);
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
-  var texFlowOptions = exportFlow() ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
-  var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, exportFlow() ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText());
+  var texFlowOptions = latexFlow ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
+  var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, latexFlow ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText());
   var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("tex"), texData, "text/plain;charset=utf-8");
   Promise.resolve(shouldCopy ? copyToClipboard(texData) : false).then(function (copied) {
     if (shouldDownload && downloaded && shouldCopy && copied) showToast("LaTeX downloaded and copied");
@@ -4953,7 +5676,8 @@ function saveAsPyformlang() {
   }
   var source;
   try {
-    source = new ExportAsPyformlang().toPyformlang(model, type, snapshotJSON());
+    source = new ExportAsPyformlang().toPyformlang(model, type, snapshotJSON(),
+      sourceRegex && sourceRegexSyntax ? { expression: sourceRegex, syntax: sourceRegexSyntax } : null);
   } catch (error) {
     showToast("Could not export Pyformlang automaton: " + error.message, "error");
     return false;
@@ -5085,14 +5809,15 @@ function saveAsJff() {
 }
 
 function captionFontSize() {
-  return Math.max(10, Math.round(styleLinkFontSize * 0.85));
+  return styleStateFontSize;
 }
 
-function measureCaptionBox(forCanvasPreview) {
-  if (typeof diagramCaptionLines !== "function") return null;
-  var lines = diagramCaptionLines(forCanvasPreview);
-  if (!lines.length) return null;
-  var pos = getCaptionPosition();
+function measureCaptionItem(type, forCanvasPreview) {
+  if (typeof diagramCaptionItems !== "function") return null;
+  var item = diagramCaptionItems(forCanvasPreview).filter(function (caption) { return caption.type === type; })[0];
+  if (!item) return null;
+  var lines = String(item.text).split(/\r?\n/);
+  var pos = { x: item.x, y: item.y };
   var fontSize = captionFontSize();
   var lineHeight = fontSize * 1.3;
   var maxW = 0;
@@ -5106,48 +5831,57 @@ function measureCaptionBox(forCanvasPreview) {
     lines.forEach(function (line) { maxW = Math.max(maxW, line.length * fontSize * 0.6); });
   }
   var totalH = lines.length * lineHeight;
-  return { lines: lines, x: pos.x, y: pos.y, width: maxW, height: totalH, fontSize: fontSize, lineHeight: lineHeight };
+  return { type: type, text: item.text, lines: lines, x: pos.x, y: pos.y, width: maxW, height: totalH, fontSize: fontSize, lineHeight: lineHeight };
 }
 
-function captionContainsPoint(x, y) {
-  var box = measureCaptionBox(true);
-  if (!box) return false;
+function captionHitAtPoint(x, y) {
+  var items = typeof diagramCaptionItems === "function" ? diagramCaptionItems(true) : [];
   var padX = 10, padY = 6;
-  return x >= box.x - box.width / 2 - padX && x <= box.x + box.width / 2 + padX &&
-    y >= box.y - box.height / 2 - padY && y <= box.y + box.height / 2 + padY;
+  for (var i = items.length - 1; i >= 0; i--) {
+    var box = measureCaptionItem(items[i].type, true);
+    if (box && x >= box.x - box.width / 2 - padX && x <= box.x + box.width / 2 + padX &&
+      y >= box.y - box.height / 2 - padY && y <= box.y + box.height / 2 + padY) return box;
+  }
+  return null;
 }
 
 function drawDiagramCaption(c, colors, editorContext) {
-  var box = measureCaptionBox(editorContext);
-  if (!box) return;
-  c.save();
-  c.fillStyle = colors.fg;
-  c.strokeStyle = colors.fg;
-  if (editorContext && captionDrag != null) {
+  var items = typeof diagramCaptionItems === "function" ? diagramCaptionItems(editorContext) : [];
+  items.forEach(function (item) {
+    var box = measureCaptionItem(item.type, editorContext);
+    if (!box) return;
     c.save();
-    c.strokeStyle = colors.selected;
-    c.lineWidth = 1;
-    if (typeof c.setLineDash === "function") c.setLineDash([4, 3]);
-    c.strokeRect(box.x - box.width / 2 - 8, box.y - box.height / 2 - 5, box.width + 16, box.height + 10);
+    c.fillStyle = colors.fg;
+    c.strokeStyle = colors.fg;
+    var selected = editorContext && selectedCaption === item.type;
+    if (selected) {
+      c.strokeStyle = colors.selected;
+      c.lineWidth = 1;
+      if (typeof c.setLineDash === "function") c.setLineDash([4, 3]);
+      c.strokeRect(box.x - box.width / 2 - 8, box.y - box.height / 2 - 5, box.width + 16, box.height + 10);
+    }
+    box.lines.forEach(function (line, i) {
+      var ly = box.y + (i - (box.lines.length - 1) / 2) * box.lineHeight;
+      if (typeof c.fillCaptionText === "function") c.fillCaptionText(line, box.x, ly, box.fontSize);
+      else if (typeof c.fillText === "function") {
+        c.font = styleFontCSS(box.fontSize);
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText(line, box.x, ly);
+      }
+    });
+    if (selected && textEntryActive && caretVisible && canvasHasFocus() && document.hasFocus() && typeof c.fillText === "function") {
+      var lastLine = box.lines[box.lines.length - 1] || "";
+      c.font = styleFontCSS(box.fontSize);
+      var caretX = box.x + c.measureText(lastLine).width / 2 + 1;
+      var caretY = box.y + (box.lines.length - 1) * box.lineHeight / 2;
+      c.beginPath();
+      c.moveTo(caretX, caretY - box.fontSize / 2);
+      c.lineTo(caretX, caretY + box.fontSize / 2);
+      c.stroke();
+    }
     c.restore();
-  }
-  if (typeof c.fillCaptionText === "function") {
-    box.lines.forEach(function (line, i) {
-      var ly = box.y + (i - (box.lines.length - 1) / 2) * box.lineHeight;
-      c.fillCaptionText(line, box.x, ly, box.fontSize);
-    });
-  } else if (typeof c.fillText === "function") {
-    c.font = styleFontCSS(box.fontSize);
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    box.lines.forEach(function (line, i) {
-      var ly = box.y + (i - (box.lines.length - 1) / 2) * box.lineHeight;
-      c.fillText(line, box.x, ly);
-    });
-    c.textAlign = "left";
-    c.textBaseline = "alphabetic";
-  }
-  c.restore();
+  });
 }
 
 function saveAsDOT(style) {
@@ -5195,14 +5929,16 @@ function saveAsTypst() {
   selectedObject = null;
   var wasLocked = constrainToMargins;
   var flowHasText = !!String(exportBeforeText() || "").trim() || !!String(exportFollowingText() || "").trim();
-  constrainToMargins = (exportPaged() || (exportFlow() && !flowHasText)) && wasLocked;
+  var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
+  var typstFlow = exportFlow() || twoColumnExport;
+  constrainToMargins = (exportPaged() || (typstFlow && (!flowHasText || twoColumnExport))) && wasLocked;
   drawUsing(exporter, EXPORT_COLORS);
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
   var json = snapshotJSON();
   if (typeof json !== "string") json = JSON.stringify(json);
-  var typFlowOptions = exportFlow() ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
-  var typData = exporter.toTypst(json, exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, exportFlow() ? "flow" : exportPaged(), exportFollowingText(), typFlowOptions, exportBeforeText());
+  var typFlowOptions = typstFlow ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
+  var typData = exporter.toTypst(json, exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, typstFlow ? "flow" : exportPaged(), exportFollowingText(), typFlowOptions, exportBeforeText());
   var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("typ"), typData, "text/plain;charset=utf-8");
   Promise.resolve(shouldCopy ? copyToClipboard(typData) : false).then(function (copied) {
     if (shouldDownload && downloaded && shouldCopy && copied) showToast("Typst downloaded and copied");
@@ -5560,6 +6296,7 @@ var LABEL_LATEX_COMMANDS = [
   ["\\subset", "⊂", "\\subset "],
   ["\\supset", "⊃", "\\supset "],
   ["\\mapsto", "↦", "\\mapsto "],
+  ["\\nabla", "∇", "\\nabla "],
   ["\\otimes", "⊗", "\\otimes "],
   ["\\approx", "≈", "\\approx "],
   ["\\models", "⊨", "\\models "],
@@ -5612,6 +6349,7 @@ var LABEL_ASCII_SHORTCUTS = [
 ];
 
 var UNICODE_TO_LATEX = {
+  "∇": "\\nabla ",
   "∖": "\\setminus ",
   "ε": "\\varepsilon ",
   "ϵ": "\\epsilon ",
@@ -5758,6 +6496,43 @@ function labelAsciiShortcutAt(text, pos) {
   return null;
 }
 
+// Interpret each label mode's newline escape without changing its stored text.
+function labelTextWithLineBreakEscapes(text, mode, enabled) {
+  var value = String(text == null ? "" : text);
+  if (enabled === false) return value;
+  mode = mode || "latex";
+  var out = "";
+  for (var i = 0; i < value.length;) {
+    if (value.charAt(i) !== "\\") {
+      out += value.charAt(i++);
+      continue;
+    }
+    var command = labelCommandAt(value, i) || greekAt(value, i);
+    if (command) {
+      out += command.raw;
+      i += command.len;
+      continue;
+    }
+    if (value.charAt(i + 1) === "n") {
+      out += "\n";
+      i += 2;
+      continue;
+    }
+    if ((mode === "latex" || mode === "typst") && value.charAt(i + 1) === "\\") {
+      out += "\n";
+      i += 2;
+      continue;
+    }
+    if (mode === "typst") {
+      out += "\n";
+      i++;
+      continue;
+    }
+    out += value.charAt(i++);
+  }
+  return out;
+}
+
 function labelAtomAt(text, pos) {
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "_") return { raw: "_", t: "_", latex: "\\_", len: 2, greek: false };
   if (text.charAt(pos) === "\\" && text.charAt(pos + 1) === "^") return { raw: "^", t: "^", latex: "\\^{}", len: 2, greek: false };
@@ -5783,10 +6558,30 @@ function labelSegments(text, mode) {
   var a;
   while (i < text.length) {
     var ch = text.charAt(i);
+    if (/[₀-₉]/.test(ch)) {
+      var subscriptText = "";
+      while (i < text.length && /[₀-₉]/.test(text.charAt(i))) {
+        var digit = String.fromCharCode(text.charCodeAt(i) - 0x2080 + 0x30);
+        subscriptText += digit;
+        i++;
+      }
+      atoms.push({ raw: subscriptText, t: subscriptText, latex: subscriptText, sub: true, sup: false, greek: false });
+      continue;
+    }
+    if (mode === "lean4" && ch === "_" && /[0-9]/.test(text.charAt(i + 1))) {
+      var leanDigits = "";
+      while (i + 1 < text.length && /[0-9]/.test(text.charAt(i + 1))) {
+        leanDigits += text.charAt(i + 1);
+        i++;
+      }
+      atoms.push({ raw: leanDigits, t: leanDigits, latex: leanDigits, sub: true, sup: false, greek: false });
+      i++;
+      continue;
+    }
     if ((ch === "_" || ch === "^") && i + 1 < text.length) {
       var isSub = ch === "_";
       var open = text.charAt(i + 1);
-      if (open === "{" || open === "(") {
+      if ((open === "{" || open === "(") && mode !== "lean4") {
         var close = open === "{" ? "}" : ")";
         i += 2;
         while (i < text.length && text.charAt(i) !== close) {
@@ -5799,15 +6594,18 @@ function labelSegments(text, mode) {
         i += 1; // skip the closing bracket
         continue;
       }
-      a = labelAtomAt(text, i + 1);
-      a.sub = isSub;
-      a.sup = !isSub;
-      atoms.push(a);
-      i += 1 + a.len;
-      continue;
+      if (!(mode === "lean4" && (open === "{" || open === "("))) {
+        a = labelAtomAt(text, i + 1);
+        a.sub = isSub;
+        a.sup = !isSub;
+        atoms.push(a);
+        i += 1 + a.len;
+        continue;
+      }
     }
     // (a trailing lone "_" or "^" falls through and shows literally while typing)
     a = labelAtomAt(text, i);
+    if (mode === "lean4" && a.raw === "_") a.latex = "\\_";
     a.sub = false;
     a.sup = false;
     atoms.push(a);
@@ -5953,7 +6751,7 @@ var __namesRows = [];
 var labelModeDefault = "latex";
 
 function normalizeLabelMode(mode) {
-  return mode === "typst" ? "typst" : "latex";
+  return mode === "typst" || mode === "lean4" ? mode : "latex";
 }
 
 function labelModeOf(obj) {
@@ -5963,6 +6761,17 @@ function labelModeOf(obj) {
 function setObjectLabelMode(obj, mode) {
   if (!obj) return;
   obj.labelMode = normalizeLabelMode(mode);
+  draw();
+  commitHistory();
+}
+
+function lineBreakInterpretationOf(obj) {
+  return !obj || obj.interpretLineBreaks !== false;
+}
+
+function toggleObjectLineBreakInterpretation(obj) {
+  if (!obj) return;
+  obj.interpretLineBreaks = !lineBreakInterpretationOf(obj);
   draw();
   commitHistory();
 }
@@ -6031,7 +6840,14 @@ function buildNamesRow(obj) {
   modeButton.type = "button";
   modeButton.style.cssText = "font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
   modeButton.addEventListener("click", function () {
-    setObjectLabelMode(obj, labelModeOf(obj) === "latex" ? "typst" : "latex");
+    var modes = ["latex", "typst", "lean4"];
+    setObjectLabelMode(obj, modes[(modes.indexOf(labelModeOf(obj)) + 1) % modes.length]);
+  });
+  var lineBreakButton = document.createElement("button");
+  lineBreakButton.type = "button";
+  lineBreakButton.style.cssText = "font-size:0.85rem;padding:4px 6px;white-space:nowrap;";
+  lineBreakButton.addEventListener("click", function () {
+    toggleObjectLineBreakInterpretation(obj);
   });
   var del = document.createElement("button");
   del.type = "button";
@@ -6044,8 +6860,9 @@ function buildNamesRow(obj) {
   row.appendChild(desc);
   row.appendChild(input);
   row.appendChild(modeButton);
+  row.appendChild(lineBreakButton);
   row.appendChild(del);
-  return { obj: obj, row: row, desc: desc, input: input, modeButton: modeButton };
+  return { obj: obj, row: row, desc: desc, input: input, modeButton: modeButton, lineBreakButton: lineBreakButton };
 }
 
 // Called from draw(). Rebuilds the rows only when the set of objects changes,
@@ -6082,8 +6899,16 @@ function refreshNamesPanel() {
     if (r.input.rows !== Math.max(1, Math.min(5, lineCount))) r.input.rows = Math.max(1, Math.min(5, lineCount));
     var isSel = r.obj === selectedObject || (typeof selectedNodes !== "undefined" && selectedNodes.indexOf(r.obj) >= 0);
     r.row.style.background = isSel ? "rgba(99,102,241,0.18)" : "transparent";
-    r.modeButton.textContent = labelModeOf(r.obj) === "typst" ? "Typst" : "LaTeX";
-    r.modeButton.title = "This label uses " + (labelModeOf(r.obj) === "typst" ? "Typst" : "LaTeX") + " syntax in Typst export. Click to switch.";
+    var mode = labelModeOf(r.obj);
+    var modeName = mode === "typst" ? "Typst" : mode === "lean4" ? "Unicode" : "LaTeX";
+    r.modeButton.textContent = modeName;
+    r.modeButton.title = "This label uses " + modeName + " input. Click to cycle LaTeX, Typst, and Lean 4 / direct Unicode.";
+    var interpretsBreaks = lineBreakInterpretationOf(r.obj);
+    var breakSyntax = mode === "typst" ? "\\" : mode === "lean4" ? "\\n" : "\\\\";
+    r.lineBreakButton.textContent = interpretsBreaks ? "↵" : "↵×";
+    r.lineBreakButton.title = (interpretsBreaks ? "Interpret " : "Keep literal ") +
+      breakSyntax + " as a line break for this label. Click to toggle.";
+    r.lineBreakButton.setAttribute("aria-label", "Line-break escapes " + (interpretsBreaks ? "on" : "off"));
   }
   updateLabelModeButton();
 }
@@ -6101,9 +6926,9 @@ function wireNamesUI() {
   heading.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;";
   var allModes = document.createElement("select");
   allModes.id = "select-all-label-mode";
-  allModes.title = "Set every state and transition label's Typst export syntax";
+  allModes.title = "Set every state and transition label's input syntax";
   allModes.setAttribute("aria-label", "Set syntax for all state and transition labels");
-  [["", "Set all labels…"], ["latex", "All labels: LaTeX"], ["typst", "All labels: Typst"]].forEach(function (option) {
+  [["", "Set all labels…"], ["latex", "All labels: LaTeX"], ["typst", "All labels: Typst"], ["lean4", "All labels: Lean 4 / Unicode"]].forEach(function (option) {
     var item = document.createElement("option");
     item.value = option[0];
     item.textContent = option[1];
@@ -6123,25 +6948,41 @@ function wireNamesUI() {
 }
 
 // Page-sized canvas at 96 px per inch, growing downward one page at a time.
-// State x positions stay within the side margins. Y remains continuous across
-// pages; rendering clips each state to every page's printable rectangle.
+// State x positions stay within the outer page margins. Y remains continuous
+// across pages; rendering clips states and transitions to printable columns.
 
 var PX_PER_INCH = 96;
 var PAGE_MARGIN_PRESETS = {
-  ieee: { label: "IEEE conference", top: 0.75, bottom: 1, left: 0.625, right: 0.625 },
+  ieee: { label: "IEEE conference (1 column)", top: 0.75, bottom: 1, left: 0.625, right: 0.625 },
+  ieee2: { label: "IEEE conference (2 columns)", top: 0.75, bottom: 1, left: 0.625, right: 0.625 },
   chicago: { label: "Chicago", top: 1, bottom: 1, left: 1, right: 1 },
   mla: { label: "MLA", top: 1, bottom: 1, left: 1, right: 1 },
   apa: { label: "APA", top: 1, bottom: 1, left: 1, right: 1 },
   custom: { label: "Custom", top: 1, bottom: 1, left: 1, right: 1 },
+  custom2: { label: "Custom (2 columns)", top: 1, bottom: 1, left: 1, right: 1 },
 };
 function marginPresetValues(key, sizeKey) {
-  if (key === "ieee" && (sizeKey || pageSizeKey) === "a4") return { top: 0.75, bottom: 1.69, left: 0.51, right: 0.51 };
+  if ((key === "ieee" || key === "ieee2") && (sizeKey || pageSizeKey) === "a4") return { top: 0.75, bottom: 1.69, left: 0.51, right: 0.51 };
   var p = PAGE_MARGIN_PRESETS[key] || PAGE_MARGIN_PRESETS.apa;
   return { top: p.top, bottom: p.bottom, left: p.left, right: p.right };
 }
+function pageColumnCount(profile) {
+  profile = profile || pageMargins.preset;
+  return profile === "ieee2" || profile === "custom2" ? 2 : 1;
+}
+function suggestedPageMarginMode() {
+  return pageColumnCount() === 2 ? "perPage" : "edges";
+}
+function marginControlCount() {
+  return pageCount * pageColumnCount();
+}
+function pageColumnGapInches(profile) {
+  profile = profile || pageMargins.preset;
+  return profile === "ieee2" ? 0.25 : (profile === "custom2" ? pageColumnGap : 0);
+}
 function inferMarginPreset(margins, sizeKey) {
   if (margins && PAGE_MARGIN_PRESETS[margins.preset]) return margins.preset;
-  var keys = ["ieee", "chicago", "mla", "apa", "custom"];
+  var keys = ["ieee", "ieee2", "chicago", "mla", "apa", "custom", "custom2"];
   var matches = [];
   keys.forEach(function (key) {
     var expected = marginPresetValues(key, sizeKey);
@@ -6155,6 +6996,7 @@ function inferMarginPreset(margins, sizeKey) {
   return matches.length === 1 ? matches[0] : "apa";
 }
 var pageMargins = { preset: "apa", top: 1, bottom: 1, left: 1, right: 1 };
+var pageColumnGap = 0.25;
 var constrainToMargins = true; // serialized as before; now locks state and label editing to the printable area
 var showCurveHandles = true;
 var includeCurveHandlesInExports = false;
@@ -6179,7 +7021,7 @@ function pageHeightPx() {
 //            to leave room for text before and after the diagram. With one page both apply to it.
 // "perPage": every page has its own four margins; pages without an entry use pageMargins.
 var MARGIN_MODES = ["all", "edges", "perPage"];
-var pageMarginMode = "all";
+var pageMarginMode = "edges";
 var pageMarginEdges = { firstTop: null, lastBottom: null };   // inches, or null = use pageMargins
 var pageMarginPages = [];                                      // pageMarginPages[p] = {top,bottom,left,right} or null
 
@@ -6188,16 +7030,82 @@ function clampMarginInches(value, fallback) {
   return value != null && value !== "" && isFinite(v) ? Math.max(0, Math.min(4, v)) : fallback;
 }
 
+function pageDimensionInches(side) {
+  return side === "left" || side === "right" ? PAGE_SIZES[pageSizeKey].w : PAGE_SIZES[pageSizeKey].h;
+}
+
+function perColumnBoxDimensions() {
+  var paper = PAGE_SIZES[pageSizeKey];
+  var width = paper.w;
+  if (pageColumnCount() === 2) {
+    width = Math.max(0, (paper.w - pageMargins.left - pageMargins.right - pageColumnGapInches()) / 2);
+  }
+  return { width: width, height: paper.h };
+}
+
+function perPageMarginPairCapacity(side) {
+  var paperWidth = PAGE_SIZES[pageSizeKey].w;
+  if (side !== "left" && side !== "right") return PAGE_SIZES[pageSizeKey].h;
+  if (pageColumnCount() !== 2) return paperWidth;
+  var box = perColumnBoxDimensions();
+  return Math.min(paperWidth, box.width + pageMargins.left + pageMargins.right);
+}
+
+function clampPerPageMargins(margins, fallback) {
+  fallback = fallback || pageMargins;
+  var result = {
+    top: clampPageMargin(margins.top, "top", fallback.top),
+    bottom: clampPageMargin(margins.bottom, "bottom", fallback.bottom),
+    left: clampPageMargin(margins.left, "left", fallback.left),
+    right: clampPageMargin(margins.right, "right", fallback.right),
+  };
+  result.top = Math.min(result.top, Math.max(0, PAGE_SIZES[pageSizeKey].h - result.bottom));
+  result.bottom = Math.min(result.bottom, Math.max(0, PAGE_SIZES[pageSizeKey].h - result.top));
+  var width = perPageMarginPairCapacity("left");
+  result.left = Math.min(result.left, width);
+  result.right = Math.min(result.right, Math.max(0, width - result.left));
+  return result;
+}
+
+function perPageMarginLimits(margins) {
+  var width = perPageMarginPairCapacity("left");
+  var height = PAGE_SIZES[pageSizeKey].h;
+  return {
+    top: Math.max(0, height - margins.bottom),
+    bottom: Math.max(0, height - margins.top),
+    left: Math.max(0, width - margins.right),
+    right: Math.max(0, width - margins.left),
+  };
+}
+
+function clampPageMargin(value, side, fallback) {
+  var v = Number(value);
+  return value != null && value !== "" && isFinite(v)
+    ? Math.max(0, Math.min(pageDimensionInches(side), v))
+    : fallback;
+}
+
 function marginsForPage(p, totalPages) {
   var count = typeof totalPages === "number" && totalPages > 0 ? totalPages : pageCount;
-  var last = Math.max(1, count) - 1;
-  p = Math.max(0, Math.min(last, Math.round(Number(p)) || 0));
+  p = Math.max(0, Math.min(count - 1, Math.round(Number(p)) || 0));
+  if (pageColumnCount() === 2) {
+    return { top: pageMargins.top, bottom: pageMargins.bottom, left: pageMargins.left, right: pageMargins.right };
+  }
+  return marginsForColumn(p, 0, count);
+}
+
+function marginsForColumn(p, column, totalPages) {
+  var count = typeof totalPages === "number" && totalPages > 0 ? totalPages : pageCount;
+  p = Math.max(0, Math.min(count - 1, Math.round(Number(p)) || 0));
+  column = pageColumnCount() === 2 && column === 1 ? 1 : 0;
+  var index = p * pageColumnCount() + column;
+  var last = count * pageColumnCount() - 1;
   var m = { top: pageMargins.top, bottom: pageMargins.bottom, left: pageMargins.left, right: pageMargins.right };
   if (pageMarginMode === "edges") {
-    if (p === 0 && pageMarginEdges.firstTop != null) m.top = pageMarginEdges.firstTop;
-    if (p === last && pageMarginEdges.lastBottom != null) m.bottom = pageMarginEdges.lastBottom;
+    if (index === 0 && pageMarginEdges.firstTop != null) m.top = pageMarginEdges.firstTop;
+    if (index === last && pageMarginEdges.lastBottom != null) m.bottom = pageMarginEdges.lastBottom;
   } else if (pageMarginMode === "perPage") {
-    var own = pageMarginPages[p];
+    var own = pageMarginPages[index];
     if (own) { m.top = own.top; m.bottom = own.bottom; m.left = own.left; m.right = own.right; }
   }
   return m;
@@ -6207,6 +7115,15 @@ function allPageMargins(totalPages) {
   var count = typeof totalPages === "number" && totalPages > 0 ? totalPages : pageCount;
   var out = [];
   for (var p = 0; p < count; p++) out.push(marginsForPage(p, count));
+  return out;
+}
+
+function allColumnMargins(totalPages) {
+  var count = typeof totalPages === "number" && totalPages > 0 ? totalPages : pageCount;
+  var out = [];
+  for (var p = 0; p < count; p++) {
+    out.push([marginsForColumn(p, 0, count), marginsForColumn(p, 1, count)]);
+  }
   return out;
 }
 
@@ -6237,24 +7154,19 @@ function setPageMarginMode(mode, redraw) {
 function setPageMarginEdges(edges, redraw) {
   edges = edges || {};
   pageMarginEdges = {
-    firstTop: edges.firstTop == null || edges.firstTop === "" ? null : clampMarginInches(edges.firstTop, null),
-    lastBottom: edges.lastBottom == null || edges.lastBottom === "" ? null : clampMarginInches(edges.lastBottom, null),
+    firstTop: edges.firstTop == null || edges.firstTop === "" ? null : clampPageMargin(edges.firstTop, "top", null),
+    lastBottom: edges.lastBottom == null || edges.lastBottom === "" ? null : clampPageMargin(edges.lastBottom, "bottom", null),
   };
   afterMarginChange(redraw);
 }
 
 // margins == null puts that page back on the base margins.
 function setPageMarginPage(p, margins, redraw) {
-  p = Math.max(0, Math.min(MAX_PAGES - 1, Math.round(Number(p)) || 0));
+  p = Math.max(0, Math.min(MAX_PAGES * 2 - 1, Math.round(Number(p)) || 0));
   if (margins == null) {
     pageMarginPages[p] = null;
   } else {
-    pageMarginPages[p] = {
-      top: clampMarginInches(margins.top, pageMargins.top),
-      bottom: clampMarginInches(margins.bottom, pageMargins.bottom),
-      left: clampMarginInches(margins.left, pageMargins.left),
-      right: clampMarginInches(margins.right, pageMargins.right),
-    };
+    pageMarginPages[p] = clampPerPageMargins(margins, pageMargins);
   }
   afterMarginChange(redraw);
 }
@@ -6268,6 +7180,7 @@ function clearPageMarginOverrides() {
 function pageMarginSettingsForSave() {
   return {
     mode: pageMarginMode,
+    columnGap: pageColumnGap,
     edges: { firstTop: pageMarginEdges.firstTop, lastBottom: pageMarginEdges.lastBottom },
     pages: pageMarginPages.map(function (m) { return m ? { top: m.top, bottom: m.bottom, left: m.left, right: m.right } : null; }),
   };
@@ -6276,20 +7189,16 @@ function pageMarginSettingsForSave() {
 // Tolerant on purpose: files saved before this feature simply have none of these fields.
 function restorePageMarginSettings(data) {
   data = data || {};
-  pageMarginMode = MARGIN_MODES.indexOf(data.mode) >= 0 ? data.mode : "all";
+  pageColumnGap = clampMarginInches(data.columnGap, 0.25);
+  pageMarginMode = MARGIN_MODES.indexOf(data.mode) >= 0 ? data.mode : suggestedPageMarginMode();
   var e = data.edges || {};
   pageMarginEdges = {
-    firstTop: e.firstTop == null ? null : clampMarginInches(e.firstTop, null),
-    lastBottom: e.lastBottom == null ? null : clampMarginInches(e.lastBottom, null),
+    firstTop: e.firstTop == null ? null : clampPageMargin(e.firstTop, "top", null),
+    lastBottom: e.lastBottom == null ? null : clampPageMargin(e.lastBottom, "bottom", null),
   };
   pageMarginPages = [];
-  (Array.isArray(data.pages) ? data.pages : []).slice(0, MAX_PAGES).forEach(function (m, i) {
-    pageMarginPages[i] = m && typeof m === "object" ? {
-      top: clampMarginInches(m.top, pageMargins.top),
-      bottom: clampMarginInches(m.bottom, pageMargins.bottom),
-      left: clampMarginInches(m.left, pageMargins.left),
-      right: clampMarginInches(m.right, pageMargins.right),
-    } : null;
+  (Array.isArray(data.pages) ? data.pages : []).slice(0, MAX_PAGES * 2).forEach(function (m, i) {
+    pageMarginPages[i] = m && typeof m === "object" ? clampPerPageMargins(m, pageMargins) : null;
   });
 }
 
@@ -6299,8 +7208,10 @@ function setPageMargins(margins, redraw) {
   var presetValues = marginPresetValues(preset, pageSizeKey);
   pageMargins = { preset: preset };
   ["top", "bottom", "left", "right"].forEach(function (side) {
-    var value = Number(next[side]);
-    pageMargins[side] = next[side] != null && isFinite(value) ? Math.max(0, Math.min(4, value)) : presetValues[side];
+    pageMargins[side] = clampPageMargin(next[side], side, presetValues[side]);
+  });
+  pageMarginPages.forEach(function (m, i) {
+    if (m) pageMarginPages[i] = clampPerPageMargins(m, pageMargins);
   });
   if (constrainToMargins && typeof nodes !== "undefined") nodes.forEach(function (node) { constrainNodeToMargins(node); });
   syncPagesUI();
@@ -6309,9 +7220,13 @@ function setPageMargins(margins, redraw) {
 
 function setPageSize(key, redraw) {
   pageSizeKey = PAGE_SIZES[key] ? key : "letter";
-  if (pageMargins.preset !== "custom") {
+  if (pageMargins.preset !== "custom" && pageMargins.preset !== "custom2") {
     var preset = marginPresetValues(pageMargins.preset, pageSizeKey);
     setPageMargins({ preset: pageMargins.preset, top: preset.top, bottom: preset.bottom, left: preset.left, right: preset.right }, false);
+  } else {
+    setPageMargins({ preset: pageMargins.preset, top: pageMargins.top, bottom: pageMargins.bottom, left: pageMargins.left, right: pageMargins.right }, false);
+    pageMarginEdges.firstTop = clampPageMargin(pageMarginEdges.firstTop, "top", null);
+    pageMarginEdges.lastBottom = clampPageMargin(pageMarginEdges.lastBottom, "bottom", null);
   }
   setPageCount(pageCount);
   if (constrainToMargins && typeof nodes !== "undefined") nodes.forEach(function (node) { constrainNodeToMargins(node); });
@@ -6320,14 +7235,81 @@ function setPageSize(key, redraw) {
   if (redraw && typeof draw === "function") draw();
 }
 
-// The plain fields are what single-flow exports use (top of the first page, bottom of the last page,
-// left/right of the first page); .pages carries one margins object per page for paged exports.
-// In "all" mode these equal the base margins, as before.
+// The plain fields are the effective outer margins. .base preserves the selected
+// profile margins so two-column exports can keep edge/per-column overrides local.
 function pageMarginsForExport() {
-  var first = marginsForPage(0), last = marginsForPage(pageCount - 1);
+  var first = pageColumnCount() === 2 ? pageMargins : marginsForColumn(0, 0);
+  var last = pageColumnCount() === 2 ? pageMargins : marginsForColumn(pageCount - 1, 0);
   return { preset: pageMargins.preset, mode: pageMarginMode,
-           top: first.top, bottom: last.bottom, left: first.left, right: first.right,
-           pages: allPageMargins() };
+           top: first.top, bottom: last.bottom, left: first.left, right: last.right,
+           base: { top: pageMargins.top, bottom: pageMargins.bottom, left: pageMargins.left, right: pageMargins.right },
+           columns: pageColumnCount(), columnGap: pageColumnGapInches(),
+           pages: allPageMargins(), columnPages: pageColumnCount() === 2 ? allColumnMargins() : null };
+}
+
+function printableColumnRects(page, margins) {
+  var base = margins && margins.base ? margins.base : pageMargins;
+  if (pageColumnCount() !== 2) {
+    var pageMargin = marginsForColumn(page, 0);
+    var left = pageMargin.left * PX_PER_INCH;
+    var right = pageWidthPx() - pageMargin.right * PX_PER_INCH;
+    var top = page * pageHeightPx() + pageMargin.top * PX_PER_INCH;
+    var height = Math.max(0, pageHeightPx() - (pageMargin.top + pageMargin.bottom) * PX_PER_INCH);
+    return [{ x: left, y: top, width: Math.max(0, right - left), height: height }];
+  }
+  var left = base.left * PX_PER_INCH;
+  var right = pageWidthPx() - base.right * PX_PER_INCH;
+  var gutter = Math.min(pageColumnGapInches() * PX_PER_INCH, Math.max(0, right - left));
+  var columnWidth = Math.max(0, (right - left - gutter) / 2);
+  var columnMargins = margins && margins.columnPages && margins.columnPages[page]
+    ? margins.columnPages[page]
+    : [marginsForColumn(page, 0), marginsForColumn(page, 1)];
+  function rect(column) {
+    var cm = columnMargins[column];
+    return {
+      x: left + column * (columnWidth + gutter) + (cm.left - base.left) * PX_PER_INCH,
+      y: page * pageHeightPx() + cm.top * PX_PER_INCH,
+      width: Math.max(0, columnWidth - ((cm.left - base.left) + (cm.right - base.right)) * PX_PER_INCH),
+      height: Math.max(0, pageHeightPx() - (cm.top + cm.bottom) * PX_PER_INCH),
+    };
+  }
+  return [
+    rect(0),
+    rect(1),
+  ];
+}
+
+function pageColumnRectsForExport(page, margins) {
+  return printableColumnRects(page, margins || pageMarginsForExport());
+}
+
+function nodeColumnCopies(node, page, margins) {
+  if (!constrainToMargins || pageColumnCount() !== 2) return [{ x: node.x, columnIndex: null }];
+  var columns = printableColumnRects(page, margins);
+  if (columns.length !== 2) return [{ x: node.x, columnIndex: null }];
+  var leftEdge = columns[0].x + columns[0].width;
+  var rightEdge = columns[1].x;
+  var gap = rightEdge - leftEdge;
+  if (gap <= 0) return [{ x: node.x, columnIndex: null }];
+  var textWidth = 0;
+  if (typeof canvas !== "undefined" && canvas && typeof labelSegments === "function") {
+    textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || "", node.labelMode), styleStateFontSize);
+  }
+  var reach = Math.max(nodeRadius, textWidth / 2) + 2;
+  if (node.x >= leftEdge && node.x <= rightEdge) {
+    return [{ x: leftEdge, columnIndex: 0 }, { x: rightEdge, columnIndex: 1 }];
+  }
+  if (node.x < leftEdge && leftEdge - node.x <= reach) {
+    return [{ x: node.x, columnIndex: 0 }, { x: node.x + gap, columnIndex: 1 }];
+  }
+  if (node.x > rightEdge && node.x - rightEdge <= reach) {
+    return [{ x: node.x - gap, columnIndex: 0 }, { x: node.x, columnIndex: 1 }];
+  }
+  return [{ x: node.x, columnIndex: node.x > rightEdge ? 1 : 0 }];
+}
+
+function nodeColumnCenters(node, page, margins) {
+  return nodeColumnCopies(node, page, margins).map(function (copy) { return copy.x; });
 }
 
 // The base margins only (what the preset / custom fields hold), for saving.
@@ -6359,10 +7341,20 @@ function setConstrainToMargins(value, redraw) {
   if (redraw && typeof draw === "function") draw();
 }
 
+function setPageColumnGapInches(value, redraw) {
+  pageColumnGap = clampMarginInches(value, pageColumnGap);
+  pageMarginPages.forEach(function (m, i) {
+    if (m) pageMarginPages[i] = clampPerPageMargins(m, pageMargins);
+  });
+  __pagesLast = "";
+  syncPagesUI();
+  if (redraw && typeof draw === "function") draw();
+}
+
 function clampToPrintable(x, y, insetX, insetY) {
   insetX = Math.max(0, Number(insetX) || 0);
   insetY = Math.max(0, Number(insetY == null ? insetX : insetY) || 0);
-  var w = pageWidthPx(), h = pageHeightPx();
+  var h = pageHeightPx();
   var p = 0, bestDistance = Infinity, bestY = y;
   for (var candidate = 0; candidate < pageCount; candidate++) {
     var cm = marginsForPage(candidate);
@@ -6375,7 +7367,7 @@ function clampToPrintable(x, y, insetX, insetY) {
   }
   var pm = marginsForPage(p);
   var minX = pm.left * PX_PER_INCH + insetX;
-  var maxX = w - pm.right * PX_PER_INCH - insetX;
+  var maxX = pageWidthPx() - pm.right * PX_PER_INCH - insetX;
   var minY = p * h + pm.top * PX_PER_INCH + insetY;
   var maxY = (p + 1) * h - pm.bottom * PX_PER_INCH - insetY;
   if (maxX < minX) minX = maxX = w / 2;
@@ -6385,7 +7377,6 @@ function clampToPrintable(x, y, insetX, insetY) {
 
 function constrainNodeToMargins(node) {
   if (!constrainToMargins || !node) return;
-  var w = pageWidthPx();
   var textWidth = 0;
   if (canvas && typeof labelSegments === "function") {
     textWidth = richTextWidth(canvas.getContext("2d"), labelSegments(node.text || "", node.labelMode), styleStateFontSize);
@@ -6394,7 +7385,7 @@ function constrainNodeToMargins(node) {
   var insetY = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
   var pm = marginsForPage(pageIndexForY(node.y));       // left/right come from the page the state sits on
   var minX = pm.left * PX_PER_INCH + insetX;
-  var maxX = w - pm.right * PX_PER_INCH - insetX;
+  var maxX = pageWidthPx() - pm.right * PX_PER_INCH - insetX;
   if (maxX < minX) minX = maxX = w / 2;
   node.x = Math.max(minX, Math.min(maxX, node.x));
   // Keep the first page's top boundary, but let states cross every lower
@@ -6447,13 +7438,14 @@ function drawPageGuides(c) {
   for (var p = 0; p < pageCount; p++) {
     var top = p * h;
     var pm = marginsForPage(p);
-    var mt = pm.top * PX_PER_INCH, mb = pm.bottom * PX_PER_INCH, ml = pm.left * PX_PER_INCH, mr = pm.right * PX_PER_INCH;
     c.globalAlpha = 0.35;
     c.setLineDash([]);
     c.strokeRect(0.5, top + 0.5, w - 1, h - 1);
     c.globalAlpha = 0.18;
     c.setLineDash([6, 6]);
-    c.strokeRect(ml + 0.5, top + mt + 0.5, w - ml - mr, h - mt - mb);
+    printableColumnRects(p, pm).forEach(function (rect) {
+      c.strokeRect(rect.x + 0.5, rect.y + 0.5, rect.width, rect.height);
+    });
     c.globalAlpha = 0.45;
     c.setLineDash([]);
     c.font = "12px sans-serif";
@@ -6479,6 +7471,7 @@ function removeLastPage() {
 }
 
 function syncPagesUI() {
+  if (typeof syncImageExportUI === "function") syncImageExportUI();
   var info = document.getElementById("pages-info");
   var add = document.getElementById("pages-add");
   var remove = document.getElementById("pages-remove");
@@ -6491,17 +7484,25 @@ function syncPagesUI() {
   info.textContent =
     pageCount + (pageCount === 1 ? " page" : " pages") + " \u00b7 " + size.label + " " +
     size.w.toFixed(2) + "\u00d7" + size.h.toFixed(2) + " in \u00b7 " + PAGE_MARGIN_PRESETS[pageMargins.preset].label +
-    " margins (T " + pageMargins.top + ' in, B ' + pageMargins.bottom + ' in, L ' + pageMargins.left + ' in, R ' + pageMargins.right + " in)" + marginModeSummary();
+    " margins (T " + pageMargins.top + ' in, B ' + pageMargins.bottom + ' in, L ' + pageMargins.left + ' in, R ' + pageMargins.right + " in)" +
+    (pageColumnCount() === 2 ? " \u00b7 each paper page has left and right columns" : "") + marginModeSummary();
   remove.disabled = !canRemove;
   remove.title = canRemove || pageCount === 1 ? "" : "Move everything off the last page first";
   add.disabled = pageCount >= MAX_PAGES;
   var presetInput = document.getElementById("page-margin-preset");
   if (presetInput) presetInput.value = pageMargins.preset;
+  var columnGapInput = document.getElementById("page-column-gap");
+  if (columnGapInput && document.activeElement !== columnGapInput) columnGapInput.value = String(pageColumnGap);
+  var columnGapLabel = document.getElementById("page-column-gap-label");
+  if (columnGapLabel) columnGapLabel.hidden = pageMargins.preset !== "custom2";
   var constrainInput = document.getElementById("page-constrain-margins");
   if (constrainInput) constrainInput.checked = constrainToMargins;
   ["top", "bottom", "left", "right"].forEach(function (side) {
     var input = document.getElementById("page-margin-" + side);
-    if (input && document.activeElement !== input) input.value = pageMargins[side];
+    if (input) {
+      input.max = String(pageDimensionInches(side));
+      if (document.activeElement !== input) input.value = pageMargins[side];
+    }
   });
   syncMarginModeUI();
 }
@@ -6511,40 +7512,57 @@ var __marginUi = null;
 
 function marginModeSummary() {
   if (pageMarginMode === "edges") {
-    return " \u00b7 first page top " + marginsForPage(0).top + " in, last page bottom " + marginsForPage(pageCount - 1).bottom + " in";
+    return pageColumnCount() === 2
+      ? " \u00b7 first column top " + marginsForColumn(0, 0).top + " in, last column bottom " + marginsForColumn(pageCount - 1, 1).bottom + " in"
+      : " \u00b7 first page top " + marginsForPage(0).top + " in, last page bottom " + marginsForPage(pageCount - 1).bottom + " in";
   }
-  if (pageMarginMode === "perPage") return " \u00b7 custom margins per page";
+  if (pageMarginMode === "perPage") return pageColumnCount() === 2 ? " \u00b7 custom margins per column" : " \u00b7 custom margins per page";
   return "";
 }
 
-function marginField(id, text, title) {
+function marginField(id, text, title, side) {
   var wrap = document.createElement("label");
   wrap.style.cssText = "display:inline-flex;align-items:center;gap:4px";
   wrap.title = title || "";
   var span = document.createElement("span");
   span.textContent = text;
   var input = document.createElement("input");
-  input.type = "number"; input.min = "0"; input.max = "4"; input.step = "0.05"; input.id = id;
+  input.type = "number"; input.min = "0"; input.max = String(pageDimensionInches(side)); input.step = "0.05"; input.id = id;
   input.style.width = "64px";
   wrap.appendChild(span);
   wrap.appendChild(input);
-  return { wrap: wrap, input: input };
+  return { wrap: wrap, input: input, label: span };
 }
 
 function buildPerPageRows(ui) {
   ui.perPage.textContent = "";
   ui.rows = [];
-  for (var p = 0; p < pageCount; p++) (function (p) {
+  ui.twoColumnRows = pageColumnCount() === 2;
+  for (var p = 0; p < marginControlCount(); p++) (function (p) {
     var line = document.createElement("div");
     line.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap";
     var name = document.createElement("strong");
-    name.textContent = "Page " + (p + 1);
-    name.style.minWidth = "52px";
+    name.textContent = ui.twoColumnRows
+      ? "Page " + (Math.floor(p / 2) + 1) + " · Column " + ((p % 2) + 1)
+      : "Page " + (p + 1);
+    name.style.minWidth = "112px";
     line.appendChild(name);
     var fields = {};
     [["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"]].forEach(function (s) {
-      var f = marginField("page-margin-" + p + "-" + s[0], s[1], "Margin on this page only, in inches");
-      fields[s[0]] = f.input;
+      var side = s[0].toLowerCase();
+      var f = marginField("page-margin-" + p + "-" + side, s[1],
+        ui.twoColumnRows
+          ? "Margin for this column, adjusted relative to the shared page margins above, in inches"
+          : "Margin on this page only, in inches",
+        side);
+      if (side === "left" || side === "right") {
+        f.wrap.style.color = "var(--text-muted)";
+        f.input.style.color = "var(--text-muted)";
+        f.wrap.title += ui.twoColumnRows
+          ? " Local left/right changes are usually not recommended; use shared margins or column separation instead."
+          : " Local left/right changes are usually not recommended; use shared margins instead.";
+      }
+      fields[side] = f.input;
       line.appendChild(f.wrap);
       f.input.addEventListener("change", function () {
         flushHistory();
@@ -6555,22 +7573,43 @@ function buildPerPageRows(ui) {
     var reset = document.createElement("button");
     reset.type = "button";
     reset.textContent = "Reset";
-    reset.title = "Put this page back on the margins above";
+    reset.title = ui.twoColumnRows ? "Put this column back on the margins above" : "Put this page back on the margins above";
     reset.addEventListener("click", function () { flushHistory(); setPageMarginPage(p, null, true); commitHistory(); });
     line.appendChild(reset);
+    var sizeNote = document.createElement("span");
+    sizeNote.style.opacity = "0.7";
+    sizeNote.title = "Current printable size after the margins shown on this row.";
+    line.appendChild(sizeNote);
     ui.perPage.appendChild(line);
-    ui.rows[p] = { fields: fields, reset: reset };
+    ui.rows[p] = { fields: fields, reset: reset, sizeNote: sizeNote };
   })(p);
 }
 
 function syncMarginModeUI() {
   var ui = __marginUi;
   if (!ui) return;
+  var twoColumns = pageColumnCount() === 2;
+  ui.first.label.textContent = twoColumns ? "First page, left column top (in)" : "First page top (in)";
+  ui.last.label.textContent = twoColumns ? "Last page, right column bottom (in)" : "Last page bottom (in)";
+  ui.first.wrap.title = twoColumns ? "Top margin override for the first paper page's left column only." : "Top margin of the first page only.";
+  ui.last.wrap.title = twoColumns ? "Bottom margin override for the last paper page's right column only." : "Bottom margin of the last page only.";
+  ui.select.options[0].textContent = twoColumns ? "Same margins for every column" : "Same on every page";
+  ui.select.options[1].textContent = twoColumns
+    ? "Shared margins + first-column top / last-column bottom" + (suggestedPageMarginMode() === "edges" ? " (suggested)" : "")
+    : "Same, with first-page top / last-page bottom" + (suggestedPageMarginMode() === "edges" ? " (suggested)" : "");
+  ui.select.options[2].textContent = (twoColumns ? "Custom per column" : "Custom per page") +
+    (suggestedPageMarginMode() === "perPage" ? " (suggested)" : "");
   ui.select.value = pageMarginMode;
   var hints = {
-    all: "The margins above apply to every page.",
-    edges: "The margins above apply to every page. The two boxes below override the first page's top and the last page's bottom, to leave room for text before and after the diagram. A one-page diagram uses both.",
-    perPage: "Edit each page's margins. Pages you do not edit follow the margins above.",
+    all: pageColumnCount() === 2
+      ? "The margins above apply to both columns on every paper page."
+      : "The margins above apply to every page.",
+    edges: pageColumnCount() === 2
+      ? "Only the first paper page's left-column top and the last paper page's right-column bottom change. Base margins remain in effect for paper text."
+      : "The margins above apply to every page. The two boxes below override the first page's top and the last page's bottom, to leave room for text before and after the diagram. A one-page diagram uses both.",
+    perPage: twoColumns
+      ? "Each paper page has separate left- and right-column margins. Use top/bottom for prose space; gray left/right controls are usually best left unchanged. Adjust shared margins or column separation for horizontal spacing. Rows show each column's printable size."
+      : "Edit each page's margins. Use top/bottom for prose space; gray left/right controls are usually best left unchanged. Adjust shared margins for horizontal spacing. Rows show each page's printable size.",
   };
   ui.hint.textContent = hints[pageMarginMode] || "";
   ui.edges.style.display = pageMarginMode === "edges" ? "flex" : "none";
@@ -6578,17 +7617,26 @@ function syncMarginModeUI() {
   var active = document.activeElement;
   if (pageMarginMode === "edges") {
     [[ui.first.input, pageMarginEdges.firstTop, pageMargins.top], [ui.last.input, pageMarginEdges.lastBottom, pageMargins.bottom]].forEach(function (f) {
+      f[0].max = String(pageDimensionInches(f[0] === ui.first.input ? "top" : "bottom"));
       f[0].placeholder = String(f[2]);
       if (active !== f[0]) f[0].value = f[1] == null ? "" : String(f[1]);
     });
   }
   if (pageMarginMode === "perPage") {
-    if (ui.rows.length !== pageCount) buildPerPageRows(ui);
-    for (var p = 0; p < pageCount; p++) {
-      var m = marginsForPage(p), row = ui.rows[p];
+    var rowCount = marginControlCount();
+    if (ui.rows.length !== rowCount || ui.twoColumnRows !== (pageColumnCount() === 2)) buildPerPageRows(ui);
+    for (var p = 0; p < rowCount; p++) {
+      var m = pageMarginPages[p] || pageMargins, row = ui.rows[p];
+      var limits = perPageMarginLimits(m);
       ["top", "bottom", "left", "right"].forEach(function (side) {
+        row.fields[side].max = String(limits[side]);
         if (active !== row.fields[side]) row.fields[side].value = String(m[side]);
       });
+      var columns = pageColumnCount();
+      var rects = printableColumnRects(Math.floor(p / columns), pageMarginsForExport());
+      var rect = rects[p % columns];
+      row.sizeNote.textContent = (columns === 2 ? "Printable column " : "Printable page ") +
+        (rect ? (rect.width / PX_PER_INCH).toFixed(2) + " × " + (rect.height / PX_PER_INCH).toFixed(2) + " in" : "0.00 × 0.00 in");
       row.reset.disabled = !pageMarginPages[p];
     }
   }
@@ -6621,8 +7669,8 @@ function wirePageMarginModes(anchor) {
 
   var edges = document.createElement("div");
   edges.style.cssText = "display:none;align-items:center;gap:12px;flex-wrap:wrap";
-  var first = marginField("page-margin-first-top", "First page top (in)", "Top margin of the first page only. Leave empty to use the top margin above.");
-  var last = marginField("page-margin-last-bottom", "Last page bottom (in)", "Bottom margin of the last page only. Leave empty to use the bottom margin above.");
+  var first = marginField("page-margin-first-top", "First page top (in)", "Top margin of the first page only. Leave empty to use the top margin above.", "top");
+  var last = marginField("page-margin-last-bottom", "Last page bottom (in)", "Bottom margin of the last page only. Leave empty to use the bottom margin above.", "bottom");
   edges.appendChild(first.wrap);
   edges.appendChild(last.wrap);
 
@@ -6685,6 +7733,7 @@ function wirePagesUI() {
     preset.appendChild(option);
   });
   preset.value = pageMargins.preset;
+  preset.title = "Choose the paper margin and LaTeX/Typst export profile. Each editor page is one paper page; two-column profiles provide left and right columns on every page.";
   var sizeSelect = document.createElement("select");
   sizeSelect.id = "page-size";
   Object.keys(PAGE_SIZES).forEach(function (key) {
@@ -6695,6 +7744,30 @@ function wirePagesUI() {
   sizeSelect.addEventListener("change", function () { setPageSize(sizeSelect.value, true); preset.value = pageMargins.preset; syncPagesUI(); commitHistory(); });
   settings.appendChild(sizeSelect);
   settings.appendChild(preset);
+  var columnGapLabel = document.createElement("label");
+  columnGapLabel.id = "page-column-gap-label";
+  columnGapLabel.style.cssText = "display:inline-flex;align-items:center;gap:4px;";
+  columnGapLabel.appendChild(document.createTextNode("Column separation (in)"));
+  var columnGapInput = document.createElement("input");
+  columnGapInput.id = "page-column-gap";
+  columnGapInput.type = "number";
+  columnGapInput.min = "0";
+  columnGapInput.max = "4";
+  columnGapInput.step = "0.01";
+  columnGapInput.value = String(pageColumnGap);
+  columnGapInput.style.width = "64px";
+  columnGapInput.addEventListener("change", function () {
+    flushHistory();
+    setPageColumnGapInches(columnGapInput.value, true);
+    commitHistory();
+  });
+  columnGapLabel.appendChild(columnGapInput);
+  settings.appendChild(columnGapLabel);
+  var columnHelp = document.createElement("span");
+  columnHelp.id = "page-column-help";
+  columnHelp.style.cssText = "font-size:12px;opacity:0.75;flex-basis:100%;";
+  columnHelp.textContent = "For two-column LaTeX/Typst, each editor page is one paper page with both left and right columns. Custom per column is suggested for top/bottom adjustments; the first/last-column edge mode is suggested for one-column profiles. Gray per-page/per-column left/right controls are usually best left unchanged; use shared margins or column separation for horizontal spacing. States crossing the gutter continue at both column edges, and transitions are clipped to printable columns. Page layout applies to the canvas, image, LaTeX, and Typst exports; validated machine exports ignore it.";
+  settings.appendChild(columnHelp);
   var customInputs = {};
   ["top", "bottom", "left", "right"].forEach(function (side) {
     var label = document.createElement("label");
@@ -6710,10 +7783,10 @@ function wirePagesUI() {
     input.style.width = "60px";
     input.setAttribute("aria-label", side + " margin in inches");
     input.addEventListener("change", function () {
-      var next = { preset: "custom" };
+      var next = { preset: pageColumnCount() === 2 ? "custom2" : "custom" };
       ["top", "bottom", "left", "right"].forEach(function (s) { next[s] = customInputs[s].value; });
       setPageMargins(next, true);
-      preset.value = "custom";
+      preset.value = next.preset;
       ["top", "bottom", "left", "right"].forEach(function (s) { customInputs[s].value = pageMargins[s]; });
       commitHistory();
     });
@@ -6725,6 +7798,8 @@ function wirePagesUI() {
     var p = marginPresetValues(preset.value);
     clearPageMarginOverrides();
     setPageMargins({ preset: preset.value, top: p.top, bottom: p.bottom, left: p.left, right: p.right }, true);
+    pageMarginMode = suggestedPageMarginMode();
+    syncPagesUI();
     ["top", "bottom", "left", "right"].forEach(function (s) { customInputs[s].value = pageMargins[s]; });
     commitHistory();
   });
@@ -6733,7 +7808,7 @@ function wirePagesUI() {
   canvas.parentNode.insertBefore(settings, row.nextSibling);
   setPageCount(pageCount); // size the canvas even when nothing was loaded
   wirePageMarginModes(settings);
-  wireTypstHelp(document.getElementById("page-margin-modes") || settings);
+  wireTypstHelp(document.getElementById("typst-compile-help-slot") || document.getElementById("page-margin-modes") || settings);
 }
 
 function wireTypstHelp(anchor) {
@@ -6751,6 +7826,9 @@ function wireTypstHelp(anchor) {
   var ppiNote = document.createElement("p");
   ppiNote.textContent = "Typst PDF output stays vector sharp at any zoom. PNG defaults to 144 PPI; use --ppi 300 or --ppi 600 for print quality. The export PNG resolution selector changes this only for PNG downloads from the editor.";
   details.appendChild(ppiNote);
+  var ieeeNote = document.createElement("p");
+  ieeeNote.textContent = "IEEE conference (2 columns) Typst exports use the Charged IEEE template from Typst's package registry; the first compile may download it.";
+  details.appendChild(ieeeNote);
   [["PowerShell", 'typst compile "FSM_1.typ" "FSM_1.pdf"', 'typst compile "FSM_1.typ" "page-{0p}.png"'],
    ["macOS Terminal", 'typst compile "FSM_1.typ" "FSM_1.pdf"', 'typst compile "FSM_1.typ" "page-{0p}.png"'],
    ["Linux Terminal", 'typst compile "FSM_1.typ" "FSM_1.pdf"', 'typst compile "FSM_1.typ" "page-{0p}.png"']].forEach(function (entry) {
@@ -6781,12 +7859,19 @@ function serializeState() {
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
     labelModeDefault: typeof labelModeDefault === "string" ? labelModeDefault : "latex",
+    sourceRegex: typeof sourceRegex === "string" ? sourceRegex : "",
+    sourceRegexSyntax: typeof sourceRegexSyntax === "string" ? sourceRegexSyntax : "",
     caption: {
       showAlphabet: typeof captionShowAlphabet !== "undefined" ? !!captionShowAlphabet : false,
       showLanguage: typeof captionShowLanguage !== "undefined" ? !!captionShowLanguage : false,
+      alphabetText: typeof captionAlphabetText === "string" ? captionAlphabetText : "",
       languageText: typeof captionLanguageText === "string" ? captionLanguageText : "",
       x: typeof captionX === "number" && isFinite(captionX) ? captionX : null,
       y: typeof captionY === "number" && isFinite(captionY) ? captionY : null,
+      alphabetX: typeof captionAlphabetX === "number" && isFinite(captionAlphabetX) ? captionAlphabetX : null,
+      alphabetY: typeof captionAlphabetY === "number" && isFinite(captionAlphabetY) ? captionAlphabetY : null,
+      languageX: typeof captionLanguageX === "number" && isFinite(captionLanguageX) ? captionLanguageX : null,
+      languageY: typeof captionLanguageY === "number" && isFinite(captionLanguageY) ? captionLanguageY : null,
     },
   };
   var typeEl = typeof document !== "undefined" ? document.getElementById("automata-type") : null;
@@ -6801,6 +7886,7 @@ function serializeState() {
       text: node.text,
       isAcceptState: node.isAcceptState,
       labelMode: node.labelMode || "latex",
+      interpretLineBreaks: node.interpretLineBreaks !== false,
     });
   }
   for (var i = 0; i < links.length; i++) {
@@ -6812,6 +7898,7 @@ function serializeState() {
         node: nodes.indexOf(link.node),
         text: link.text,
         labelMode: link.labelMode || "latex",
+        interpretLineBreaks: link.interpretLineBreaks !== false,
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         anchorAngle: link.anchorAngle,
@@ -6822,6 +7909,7 @@ function serializeState() {
         node: nodes.indexOf(link.node),
         text: link.text,
         labelMode: link.labelMode || "latex",
+        interpretLineBreaks: link.interpretLineBreaks !== false,
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         deltaX: link.deltaX,
@@ -6834,6 +7922,7 @@ function serializeState() {
         nodeB: nodes.indexOf(link.nodeB),
         text: link.text,
         labelMode: link.labelMode || "latex",
+        interpretLineBreaks: link.interpretLineBreaks !== false,
         labelDx: link.labelDx,
         labelDy: link.labelDy,
         lineAngleAdjust: link.lineAngleAdjust,
@@ -6851,8 +7940,11 @@ function deserializeState(data) {
   nodes.length = 0;
   links.length = 0;
   selectedObject = null;
+  if (typeof selectedCaption !== "undefined") selectedCaption = null;
   if (typeof selectedNodes !== "undefined") selectedNodes = [];
   labelModeDefault = normalizeLabelMode(data && data.labelModeDefault);
+  sourceRegex = data && typeof data.sourceRegex === "string" ? data.sourceRegex : null;
+  sourceRegexSyntax = data && typeof data.sourceRegexSyntax === "string" ? data.sourceRegexSyntax : null;
   if (!data || !data.nodes) return;
   applyStyle(data.style, false);
   setPageSize(data.pageSize || "letter", false);
@@ -6865,15 +7957,22 @@ function deserializeState(data) {
   if (data.caption && typeof data.caption === "object") {
     captionShowAlphabet = !!data.caption.showAlphabet;
     captionShowLanguage = !!data.caption.showLanguage;
+    captionAlphabetText = typeof data.caption.alphabetText === "string" ? data.caption.alphabetText : "";
     captionLanguageText = typeof data.caption.languageText === "string" ? data.caption.languageText : "";
     captionX = typeof data.caption.x === "number" && isFinite(data.caption.x) ? data.caption.x : null;
     captionY = typeof data.caption.y === "number" && isFinite(data.caption.y) ? data.caption.y : null;
+    captionAlphabetX = typeof data.caption.alphabetX === "number" && isFinite(data.caption.alphabetX) ? data.caption.alphabetX : null;
+    captionAlphabetY = typeof data.caption.alphabetY === "number" && isFinite(data.caption.alphabetY) ? data.caption.alphabetY : null;
+    captionLanguageX = typeof data.caption.languageX === "number" && isFinite(data.caption.languageX) ? data.caption.languageX : null;
+    captionLanguageY = typeof data.caption.languageY === "number" && isFinite(data.caption.languageY) ? data.caption.languageY : null;
   } else {
     captionShowAlphabet = false;
     captionShowLanguage = false;
+    captionAlphabetText = "";
     captionLanguageText = "";
     captionX = null;
     captionY = null;
+    captionAlphabetX = captionAlphabetY = captionLanguageX = captionLanguageY = null;
   }
   if (typeof syncCaptionUI === "function") syncCaptionUI();
   if (typeof syncPagesUI === "function") syncPagesUI();
@@ -6884,6 +7983,7 @@ function deserializeState(data) {
     node.isAcceptState = !!bn.isAcceptState;
     node.text = bn.text || "";
     node.labelMode = normalizeLabelMode(bn.labelMode || labelModeDefault);
+    node.interpretLineBreaks = bn.interpretLineBreaks !== false;
     nodes.push(node);
   }
   for (var i = 0; i < data.links.length; i++) {
@@ -6894,6 +7994,7 @@ function deserializeState(data) {
       link.anchorAngle = bl.anchorAngle;
       link.text = bl.text;
       link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
+      link.interpretLineBreaks = bl.interpretLineBreaks !== false;
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
     } else if (bl.type === "StartLink") {
@@ -6902,6 +8003,7 @@ function deserializeState(data) {
       link.deltaY = bl.deltaY;
       link.text = bl.text;
       link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
+      link.interpretLineBreaks = bl.interpretLineBreaks !== false;
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
     } else if (bl.type === "Link") {
@@ -6911,6 +8013,7 @@ function deserializeState(data) {
       link.curvePoints = Array.isArray(bl.curvePoints) ? bl.curvePoints : null;
       link.text = bl.text;
       link.labelMode = normalizeLabelMode(bl.labelMode || labelModeDefault);
+      link.interpretLineBreaks = bl.interpretLineBreaks !== false;
       link.labelDx = bl.labelDx || 0;
       link.labelDy = bl.labelDy || 0;
       // Older/imported/generated links may omit this optional angle offset.
@@ -7532,7 +8635,7 @@ function wireUI() {
 
   if (allLabelModes) {
     allLabelModes.onchange = function () {
-      if (this.value === "latex" || this.value === "typst") setAllLabelModes(this.value);
+      if (this.value === "latex" || this.value === "typst" || this.value === "lean4") setAllLabelModes(this.value);
     };
     updateLabelModeButton();
   }
@@ -7827,19 +8930,31 @@ Link.prototype._linkCenters = function () {
   var ph = pageHeightPx(), gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
   var reach = Math.max(nodeRadius, styleStateFontSize * 0.75) + 2;
   function candidates(node) {
-    var out = [{ x: node.x, y: node.y }];
+    var out = [];
+    function addAt(y) {
+      var page = Math.max(0, Math.min(pageCount - 1, Math.floor(y / ph)));
+      var margins = typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins;
+      var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(node, page, margins) : [node.x];
+      centers.forEach(function (x) { out.push({ x: x, y: y }); });
+    }
+    addAt(node.y);
     for (var p = 0; p + 1 < pageCount; p++) {
       var nextTop = (p + 1) * ph + pageMargins.top * PX_PER_INCH;
       var priorBottom = (p + 1) * ph - pageMargins.bottom * PX_PER_INCH;
-      if (Math.abs(node.y - nextTop) <= reach) out.push({ x: node.x, y: node.y - gap });
-      if (Math.abs(node.y - priorBottom) <= reach) out.push({ x: node.x, y: node.y + gap });
+      if (Math.abs(node.y - nextTop) <= reach) addAt(node.y - gap);
+      if (Math.abs(node.y - priorBottom) <= reach) addAt(node.y + gap);
     }
     return out;
   }
-  function choose(node, highY) {
+  function choose(node, highY, towardX) {
     var list = candidates(node), best = list[0];
     for (var i = 1; i < list.length; i++) {
       if (highY ? list[i].y > best.y : list[i].y < best.y) best = list[i];
+      else if (list[i].y === best.y) {
+        if (towardX > node.x && list[i].x > best.x) best = list[i];
+        else if (towardX < node.x && list[i].x < best.x) best = list[i];
+        else if (towardX === node.x && Math.abs(list[i].x - node.x) < Math.abs(best.x - node.x)) best = list[i];
+      }
     }
     return best;
   }
@@ -7847,7 +8962,7 @@ Link.prototype._linkCenters = function () {
   // source side toward the fragment on the destination side. This lets the
   // curve continue across the printable-area gap instead of ending in it.
   var down = this.nodeB.y >= this.nodeA.y;
-  var a = choose(this.nodeA, !down), b = choose(this.nodeB, down);
+  var a = choose(this.nodeA, !down, this.nodeB.x), b = choose(this.nodeB, down, this.nodeA.x);
   return { a: a, b: b };
 };
 
@@ -7864,12 +8979,19 @@ Link.prototype._visibleCirclePoint = function (node, center, toward, inset, pref
   var right = pageWidthPx() - pageMargins.right * PX_PER_INCH - pad;
   var reach = Math.max(radius, styleStateFontSize * 0.75) + 2;
   var gap = (pageMargins.top + pageMargins.bottom) * PX_PER_INCH;
-  var circleCenters = [{ x: node.x, y: node.y }];
+  var circleCenters = [];
+  function addCircleCenters(y) {
+    var page = Math.max(0, Math.min(pageCount - 1, Math.floor(y / ph)));
+    var margins = typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins;
+    var centers = typeof nodeColumnCenters === "function" ? nodeColumnCenters(node, page, margins) : [node.x];
+    centers.forEach(function (x) { circleCenters.push({ x: x, y: y }); });
+  }
+  addCircleCenters(node.y);
   for (var p = 0; p + 1 < pageCount; p++) {
     var nextTop = (p + 1) * ph + pageMargins.top * PX_PER_INCH;
     var priorBottom = (p + 1) * ph - pageMargins.bottom * PX_PER_INCH;
-    if (Math.abs(node.y - nextTop) <= reach) circleCenters.push({ x: node.x, y: node.y - gap });
-    if (Math.abs(node.y - priorBottom) <= reach) circleCenters.push({ x: node.x, y: node.y + gap });
+    if (Math.abs(node.y - nextTop) <= reach) addCircleCenters(node.y - gap);
+    if (Math.abs(node.y - priorBottom) <= reach) addCircleCenters(node.y + gap);
   }
   preferredPage = preferredPage == null
     ? Math.max(0, Math.min(pageCount - 1, Math.floor(node.y / ph)))
@@ -7882,13 +9004,24 @@ Link.prototype._visibleCirclePoint = function (node, center, toward, inset, pref
     var page = Math.max(0, Math.min(pageCount - 1, Math.floor(circleCenter.y / ph)));
     var top = page * ph + pageMargins.top * PX_PER_INCH + pad;
     var bottom = (page + 1) * ph - pageMargins.bottom * PX_PER_INCH - pad;
+    var columns = typeof printableColumnRects === "function"
+      ? printableColumnRects(page, typeof marginsForPage === "function" ? marginsForPage(page) : pageMargins)
+      : [];
+    var column = null;
+    if (columns.length === 2) {
+      column = columns[0];
+      if (Math.abs(columns[1].x + columns[1].width / 2 - circleCenter.x) <
+          Math.abs(columns[0].x + columns[0].width / 2 - circleCenter.x)) column = columns[1];
+    }
     var targetAngle = Math.atan2(toward.y - circleCenter.y, toward.x - circleCenter.x);
     for (var i = 0; i < 720; i++) {
       var angle = Math.PI * 2 * i / 720;
       var x = circleCenter.x + Math.cos(angle) * radius, y = circleCenter.y + Math.sin(angle) * radius;
       if (x < left || x > right || y < top || y > bottom) continue;
+      if (column && (x < column.x + pad || x > column.x + column.width - pad)) continue;
       var delta = Math.atan2(Math.sin(angle - targetAngle), Math.cos(angle - targetAngle));
-      var score = Math.abs(page - preferredPage) * 100 + delta * delta;
+      var centerDistance = Math.hypot(circleCenter.x - center.x, circleCenter.y - center.y);
+      var score = Math.abs(page - preferredPage) * 100 + centerDistance + delta * delta;
       if (score < bestScore) { bestScore = score; best = { x: x, y: y }; }
     }
   });
@@ -8023,10 +9156,11 @@ Link.prototype.setAnchorPoint = function (x, y) {
 
 Link.prototype.getEndPointsAndCircle = function () {
   if (this.perpendicularPart == 0 && !this.curvePoints) {
-    var midX = (this.nodeA.x + this.nodeB.x) / 2;
-    var midY = (this.nodeA.y + this.nodeB.y) / 2;
-    var start = this.nodeA.closestPointOnCircle(midX, midY);
-    var end = this.nodeB.closestPointOnCircle(midX, midY);
+    var centers = this._linkCenters();
+    var sourcePage = Math.max(0, Math.min(pageCount - 1, Math.floor(centers.a.y / pageHeightPx())));
+    var targetPage = Math.max(0, Math.min(pageCount - 1, Math.floor(centers.b.y / pageHeightPx())));
+    var start = this._visibleCirclePoint(this.nodeA, centers.a, centers.b, 0, sourcePage);
+    var end = this._visibleCirclePoint(this.nodeB, centers.b, centers.a, styleArrowSize || 0, targetPage);
     return {
       hasCircle: false,
       startX: start.x,
@@ -8139,7 +9273,7 @@ Link.prototype.draw = function (c) {
     var textX = (middle.startX + 3 * middle.control1X + 3 * middle.control2X + middle.endX) / 8;
     var textY = (middle.startY + 3 * middle.control1Y + 3 * middle.control2Y + middle.endY) / 8;
     var textAngle = Math.atan2(stuff.endY - stuff.startY, stuff.endX - stuff.startX);
-    drawText(c, this.text, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode);
+    drawText(c, this.text, textX + this.labelDx, textY + this.labelDy, textAngle, selectedObject == this, this.labelMode, this.interpretLineBreaks);
   } else if (stuff.hasCircle) {
     var startAngle = stuff.startAngle;
     var endAngle = stuff.endAngle;
@@ -8157,6 +9291,7 @@ Link.prototype.draw = function (c) {
       textAngle,
       selectedObject == this,
       this.labelMode,
+      this.interpretLineBreaks,
     );
   } else {
     var textX = (stuff.startX + stuff.endX) / 2;
@@ -8173,6 +9308,7 @@ Link.prototype.draw = function (c) {
       textAngle + this.lineAngleAdjust,
       selectedObject == this,
       this.labelMode,
+      this.interpretLineBreaks,
     );
   }
   if (stuff.hasCurve && (c.canvas !== canvas ? includeCurveHandlesInExports : false)) this.drawCurveHandles(c);
@@ -8280,7 +9416,7 @@ Node.prototype.draw = function (c) {
   c.stroke();
 
   // draw the text
-  drawText(c, this.text, this.x, this.y, null, selectedObject == this, this.labelMode);
+  drawText(c, this.text, this.x, this.y, null, selectedObject == this, this.labelMode, this.interpretLineBreaks);
 
   // draw a double circle for an accept state
   if (this.isAcceptState) {
@@ -8385,6 +9521,7 @@ SelfLink.prototype.draw = function (c) {
     this.anchorAngle,
     selectedObject == this,
     this.labelMode,
+    this.interpretLineBreaks,
   );
   // draw the head of the arrow
   drawArrow(c, stuff.endX, stuff.endY, stuff.endAngle + Math.PI * 0.4);
@@ -8468,6 +9605,7 @@ StartLink.prototype.draw = function (c) {
     textAngle,
     selectedObject == this,
     this.labelMode,
+    this.interpretLineBreaks,
   );
 
   // draw the head of the arrow

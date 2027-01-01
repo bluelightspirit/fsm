@@ -15,15 +15,38 @@ function ExportAsLaTeX() {
   // measured from the real paper edges (see patch_latex_a4_margins.py).
   function paperPx(ppi) { var s = PAGE_SIZES[pageSizeKey]; return { w: s.w * ppi, h: s.h * ppi }; }
   this.beginNodeClip = function (page, margins, ppi, pageW, pageH) {
-    this._texData += "\\begin{scope}\n\\clip (" + (margins.left * ppi * 0.1 + CLIP_INSET).toFixed(3) + "," + (-(page * pageH + margins.top * ppi) * 0.1 - CLIP_INSET).toFixed(3) + ") rectangle (" + ((paperPx(ppi).w - margins.right * ppi) * 0.1 - CLIP_INSET).toFixed(3) + "," + (-(page * pageH + paperPx(ppi).h - margins.bottom * ppi) * 0.1 + CLIP_INSET).toFixed(3) + ");\n";
+    var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
+    if (!rects.length) rects = [{ x: margins.left * ppi, y: page * pageH + margins.top * ppi,
+      width: paperPx(ppi).w - (margins.left + margins.right) * ppi, height: paperPx(ppi).h - (margins.top + margins.bottom) * ppi }];
+    this._texData += "\\begin{scope}\n\\clip ";
+    this._texData += rects.map(function (rect) {
+      return "(" + (rect.x * 0.1 + CLIP_INSET).toFixed(3) + "," + (-(rect.y + rect.height) * 0.1 + CLIP_INSET).toFixed(3) + ") rectangle (" + ((rect.x + rect.width) * 0.1 - CLIP_INSET).toFixed(3) + "," + (-rect.y * 0.1 - CLIP_INSET).toFixed(3) + ")";
+    }).join(" ");
+    this._texData += ";\n";
   };
   this.endNodeClip = function () { this._texData += "\\end{scope}\n"; };
+  this.beginColumnNodeClip = function (page, column, margins, ppi) {
+    var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(page, margins) : [];
+    var rect = rects[column];
+    if (!rect) return;
+    this._texData += "\\begin{scope}\n\\clip (" +
+      (rect.x * 0.1 + CLIP_INSET).toFixed(3) + "," + (-(rect.y + rect.height) * 0.1 + CLIP_INSET).toFixed(3) +
+      ") rectangle (" + ((rect.x + rect.width) * 0.1 - CLIP_INSET).toFixed(3) + "," + (-rect.y * 0.1 - CLIP_INSET).toFixed(3) + ");\n";
+  };
+  this.endColumnNodeClip = function () { this._texData += "\\end{scope}\n"; };
   this.beginArrowClip = function (pages, margins, ppi, pageW, pageH) {
     this._texData += "\\begin{scope}\n\\clip ";
     for (var p = 0; p < pages; p++) {
-      var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
+      var rects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(p, margins) : [];
+      if (!rects.length) {
+        var pm = typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages ? margins.pages[p] : margins);
+        rects = [{ x: pm.left * ppi, y: p * pageH + pm.top * ppi,
+          width: paperPx(ppi).w - (pm.left + pm.right) * ppi, height: paperPx(ppi).h - (pm.top + pm.bottom) * ppi }];
+      }
       if (p) this._texData += " ";
-      this._texData += "(" + (pm.left * ppi * 0.1 + CLIP_INSET).toFixed(3) + "," + (-(p * pageH + pm.top * ppi) * 0.1 - CLIP_INSET).toFixed(3) + ") rectangle (" + ((paperPx(ppi).w - pm.right * ppi) * 0.1 - CLIP_INSET).toFixed(3) + "," + (-(p * pageH + paperPx(ppi).h - pm.bottom * ppi) * 0.1 + CLIP_INSET).toFixed(3) + ")";
+      this._texData += rects.map(function (rect) {
+        return "(" + (rect.x * 0.1 + CLIP_INSET).toFixed(3) + "," + (-(rect.y + rect.height) * 0.1 + CLIP_INSET).toFixed(3) + ") rectangle (" + ((rect.x + rect.width) * 0.1 - CLIP_INSET).toFixed(3) + "," + (-rect.y * 0.1 - CLIP_INSET).toFixed(3) + ")";
+      }).join(" ");
     }
     this._texData += ";\n";
   };
@@ -57,9 +80,9 @@ function ExportAsLaTeX() {
     var replacements = { "\\": "\\textbackslash{}", "{": "\\{", "}": "\\}", "$": "\\$", "&": "\\&", "#": "\\#", "%": "\\%", "_": "\\_", "^": "\\textasciicircum{}", "~": "\\textasciitilde{}" };
     return String(text || "").replace(/[\\{}$&#%_^~]/g, function (ch) { return replacements[ch]; });
   }
-  function flowTextLatex(text) {
+  function flowTextLatex(text, preserveParagraphStyle) {
     return String(text || "").trim().split(/\n\s*\n/).filter(Boolean).map(function (paragraph) {
-      return "\\noindent " + escapePlainText(paragraph.replace(/\s*\n\s*/g, " "));
+      return (preserveParagraphStyle ? "" : "\\noindent ") + escapePlainText(paragraph.replace(/\s*\n\s*/g, " "));
     }).join("\n\\par\n");
   }
   function latexFontPreamble() {
@@ -91,6 +114,10 @@ function ExportAsLaTeX() {
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var paged = "";
     var pageSize = PAGE_SIZES[pageSizeKey];
+    var exportProfile = margins.preset || (pageMargins && pageMargins.preset) || "apa";
+    var ieeeTwoColumn = exportProfile === "ieee2";
+    var customTwoColumn = exportProfile === "custom2";
+    var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
     function marginFor(p) {
       return typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages && margins.pages.length ? margins.pages[Math.max(0, Math.min(margins.pages.length - 1, p))] : margins);
     }
@@ -166,7 +193,7 @@ function ExportAsLaTeX() {
     }
     if (pageMode === "flow") {
       var pwPx = paperPx(96).w, phPx = paperPx(96).h;
-      var beforeBody = flowTextLatex(precedingText), textBody = flowTextLatex(followingText);
+      var beforeBody = flowTextLatex(precedingText, ieeeTwoColumn), textBody = flowTextLatex(followingText, ieeeTwoColumn);
       var gapDefault = typeof exportDiagramGapInches === "function" ? exportDiagramGapInches() : 0.25;
       var gapIn = (flowOptions && typeof flowOptions.gap === "number" ? flowOptions.gap / 96 : gapDefault).toFixed(4);
       var pageBounds = flowOptions && Array.isArray(flowOptions.pageBounds) ? flowOptions.pageBounds : [];
@@ -183,51 +210,105 @@ function ExportAsLaTeX() {
       // Use a real zero-width box for vertical gaps before a fitted diagram so TeX
       // immediately accounts for the gap in \pagetotal before \dimen0 is computed.
       var flowGapBox = "\\par\\nointerlineskip\\vbox to " + gapIn + "in{}\\nointerlineskip\n";
+      function flowTextBlock(body) {
+        if (!body) return "";
+        return twoColumnProfile ? body + "\\par\n" : "{\\fontsize{12}{18}\\selectfont\n" + body + "\\par}\n";
+      }
+      function flowColumnPicture(page, column) {
+        var rects = typeof pageColumnRectsForExport === "function"
+          ? pageColumnRectsForExport(page, margins)
+          : [];
+        var rect = rects[column];
+        if (!rect) return "";
+        var pageData = shiftPageData(this._texData, page);
+        var rectTop = rect.y - page * pageHeightPx();
+        pageData = pageData.replace(/\((-?[0-9.]+),(-?[0-9.]+)\)/g, function (match, x, y) {
+          return "(" + fixed(Number(x) - rect.x * 0.1, 4) + "," + fixed(Number(y) + rectTop * 0.1, 4) + ")";
+        });
+        return flowPagePicture(pageData, { left: 0, right: 0, top: 0, bottom: 0 },
+          Math.max(1, rect.width), Math.max(1, rect.height), constrainMargins, false, null);
+      }
+      function twoColumnFigure(page, hostScope) {
+        var width = "\\dimexpr(\\textwidth-\\columnsep)/2\\relax";
+        var figure = hostScope ? "\\clearpage\n" : "";
+        figure += "\\begin{figure*}[p]\n\\centering\n";
+        for (var column = 0; column < 2; column++) {
+          if (column) figure += "\\hfill\n";
+          figure += "\\begin{minipage}[t][\\textheight][t]{" + width + "}\n\\centering\n";
+          figure += wrapFittedBox(flowColumnPicture.call(this, page, column), false);
+          figure += "\\end{minipage}\n";
+        }
+        figure += "\\end{figure*}\n";
+        if (hostScope) figure += "\\clearpage\n";
+        return figure;
+      }
       if (!standalone) {
         var embeddedBody = "";
-        for (var fp = 0; fp < pages; fp++) {
-          if (fp) embeddedBody += "\\FSMPageBreak\n";
-          if (fp === 0 && beforeBody) embeddedBody += "\\par\n" + beforeBody + flowGapBox;
-          var embPic = flowPagePicture(shiftPageData(this._texData, fp), marginFor(fp), pwPx, phPx, constrainMargins, fp === 0 && !!beforeBody, pageBounds[fp]);
-          embeddedBody += wrapFittedBox(embPic, fp === pages - 1 && !!textBody);
-          if (fp === pages - 1 && textBody) embeddedBody += "\\vspace*{" + gapIn + "in}\n" + textBody + "\\par\n";
+        if (beforeBody) embeddedBody += "\\par\n" + flowTextBlock(beforeBody) + flowGapBox;
+        if (twoColumnProfile) {
+          for (var fp = 0; fp < pages; fp++) embeddedBody += twoColumnFigure.call(this, fp, true);
+        } else {
+          for (var fp = 0; fp < pages; fp++) {
+            if (fp) embeddedBody += "\\FSMPageBreak\n";
+            var embPic = flowPagePicture(shiftPageData(this._texData, fp), marginFor(fp), pwPx, phPx, constrainMargins, fp === 0 && !!beforeBody, pageBounds[fp]);
+            embeddedBody += wrapFittedBox(embPic, fp === pages - 1 && !!textBody);
+          }
         }
+        if (textBody) embeddedBody += "\\vspace*{" + gapIn + "in}\n" + flowTextBlock(textBody);
         var pmFirst = marginFor(0);
+        var hostProfileNote = ieeeTwoColumn
+          ? "% Insert in an IEEEtran conference two-column document; each editor page is a physical page with left and right diagram columns.\n"
+          : customTwoColumn
+            ? "% Insert in a two-column host document; set \\columnsep to " + pageColumnGapInches() + "in. Each editor page is a physical page with left and right diagram columns.\n"
+            : "";
         return data +
           "% Requires \\usepackage{fontspec,unicode-math,tikz,graphicx,amsmath,amssymb} in the host document.\n" +
           "% Compile with XeLaTeX or LuaLaTeX. unicode-math requires an OpenType math font containing the requested glyph.\n" +
+          hostProfileNote +
           "% Selected paper size: " + pageSize.w.toFixed(4) + "in x " + pageSize.h.toFixed(4) + "in; page 1 margins top=" + pmFirst.top + "in, bottom=" + pmFirst.bottom + "in, left=" + pmFirst.left + "in, right=" + pmFirst.right + "in.\n" +
           "\\providecommand{\\FSMPageBreak}{\\newpage}\n" +
           embeddedBody;
       }
       var pm0 = marginFor(0), prevPm = pm0;
       var flowBody = "";
-      for (var p = 0; p < pages; p++) {
-        var pm = marginFor(p);
-        if (p) {
-          if (pm.top !== prevPm.top || pm.bottom !== prevPm.bottom || pm.left !== prevPm.left || pm.right !== prevPm.right) {
-            flowBody += "\\newgeometry{top=" + pm.top + "in,bottom=" + pm.bottom + "in,left=" + pm.left + "in,right=" + pm.right + "in}\n";
-          } else {
-            flowBody += "\\newpage\n";
+      if (beforeBody) flowBody += flowTextBlock(beforeBody) + flowGapBox;
+      if (twoColumnProfile) {
+        for (var twoColPage = 0; twoColPage < pages; twoColPage++) {
+          flowBody += twoColumnFigure.call(this, twoColPage, true);
+        }
+      } else {
+        for (var p = 0; p < pages; p++) {
+          var pm = marginFor(p);
+          if (p) {
+            if (pm.top !== prevPm.top || pm.bottom !== prevPm.bottom || pm.left !== prevPm.left || pm.right !== prevPm.right) {
+              flowBody += "\\newgeometry{top=" + pm.top + "in,bottom=" + pm.bottom + "in,left=" + pm.left + "in,right=" + pm.right + "in}\n";
+            } else {
+              flowBody += "\\newpage\n";
+            }
+            prevPm = pm;
           }
-          prevPm = pm;
-        }
-        if (p === 0 && beforeBody) {
-          flowBody += "{\\fontsize{12}{18}\\selectfont\n" + beforeBody + "\\par}" + flowGapBox;
-        }
-        var flowPic = flowPagePicture(shiftPageData(this._texData, p), pm, pwPx, phPx, constrainMargins, p === 0 && !!beforeBody, pageBounds[p]);
-        if ((p === 0 && beforeBody) || !constrainMargins) flowBody += wrapFittedBox(flowPic, false);
-        else flowBody += "\\noindent " + flowPic + "\\par\n";
-        if (p === pages - 1 && textBody) {
-          flowBody += "\\vspace*{" + gapIn + "in}\n{\\fontsize{12}{18}\\selectfont\n" + textBody + "\\par}\n";
+          var flowPic = flowPagePicture(shiftPageData(this._texData, p), pm, pwPx, phPx, constrainMargins, p === 0 && !!beforeBody, pageBounds[p]);
+          if ((p === 0 && beforeBody) || !constrainMargins) flowBody += wrapFittedBox(flowPic, false);
+          else flowBody += "\\noindent " + flowPic + "\\par\n";
         }
       }
-      return data +
-        "\\documentclass{article}\n" +
-        "\\usepackage[paperwidth=" + pageSize.w.toFixed(4) + "in,paperheight=" + pageSize.h.toFixed(4) + "in,top=" + pm0.top + "in,bottom=" + pm0.bottom + "in,left=" + pm0.left + "in,right=" + pm0.right + "in]{geometry}\n" +
-        "\\usepackage{amsmath,amssymb}\n\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n\\usepackage{graphicx}\n" +
-        latexFontPreamble() +
-        "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
+      if (textBody) flowBody += "\\vspace*{" + gapIn + "in}\n" + flowTextBlock(textBody);
+      var documentClass = ieeeTwoColumn
+        ? "\\documentclass[conference" + (pageSizeKey === "a4" ? ",a4paper" : "") + "]{IEEEtran}\n"
+        : customTwoColumn ? "\\documentclass[twocolumn]{article}\n" : "\\documentclass{article}\n";
+      var pageSetupMargins = customTwoColumn && margins.base ? margins.base : pm0;
+      var pageSetup = ieeeTwoColumn
+        ? ""
+        : "\\usepackage[paperwidth=" + pageSize.w.toFixed(4) + "in,paperheight=" + pageSize.h.toFixed(4) + "in,top=" + pageSetupMargins.top + "in,bottom=" + pageSetupMargins.bottom + "in,left=" + pageSetupMargins.left + "in,right=" + pageSetupMargins.right + "in]{geometry}\n";
+      var columnSetup = customTwoColumn
+        ? "\\setlength{\\columnsep}{" + pageColumnGapInches(exportProfile) + "in}\n"
+        : "";
+      var nativePackages = "\\usepackage{amsmath,amssymb,tikz,graphicx}\n";
+      var fontPackages = ieeeTwoColumn ? "" : "\\usepackage{fontspec}\n\\usepackage{unicode-math}\n" + latexFontPreamble();
+      var paragraphSetup = ieeeTwoColumn ? "" : "\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n";
+      return data + documentClass + pageSetup + columnSetup +
+        nativePackages + fontPackages +
+        "\\pagestyle{empty}\n" + paragraphSetup +
         "\\begin{document}\n" + flowBody + "\\end{document}\n";
     }
     var width = pageSize.w * 9.6, height = pageSize.h * 9.6;
@@ -430,6 +511,34 @@ function ExportAsLaTeX() {
         labelToLatexMath(originalText, labelMode) +
         "$};\n";
     }
+  };
+
+  this.advancedFillMultilineText = function (originalText, x, y, angleOrNull, labelMode, fontSize) {
+    var lines = String(originalText || "").split(/\r?\n/);
+    if (lines.length < 2) {
+      this.advancedFillText(lines[0] || "", lines[0] || "", x, y, angleOrNull, labelMode);
+      return;
+    }
+    var width = Math.max.apply(null, lines.map(function (line) { return this.measureText(line).width; }, this));
+    var nodeParams = "align=center";
+    if (angleOrNull != null) {
+      var dx = Math.cos(angleOrNull), dy = Math.sin(angleOrNull);
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 0) { nodeParams += ", right"; x -= width / 2; }
+        else { nodeParams += ", left"; x += width / 2; }
+      } else if (dy > 0) {
+        nodeParams += ", below";
+        y -= fontSize / 2;
+      } else {
+        nodeParams += ", above";
+        y += fontSize / 2;
+      }
+    }
+    var body = lines.map(function (line) { return labelToLatexMath(line, labelMode); }).join(" \\\\" + "\n");
+    this._texData +=
+      "\\draw (" + fixed(x * this._scale, 2) + "," + fixed(-y * this._scale, 2) + ") node " +
+      latexNodeParams(nodeParams, angleOrNull) +
+      "{$\\begin{gathered}\n" + body + "\n\\end{gathered}$};\n";
   };
 
   this.fillCaptionText = function (text, x, y, fontSize) {

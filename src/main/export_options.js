@@ -8,31 +8,110 @@ var EXPORT_FLOW_BEFORE_TEXT_KEY = "fsm-export-before-text";
 var EXPORT_DIAGRAM_GAP_KEY = "fsm-export-diagram-gap-inches";
 var exportLayoutMode = "paged";
 var exportPpi = 300;
+var exportPpiCustom = 300;
+var exportImageMode = "pages";
+var exportImagePage = 0;
+var exportImageColumn = 0;
 var exportFlowText = "";
 var exportFlowBeforeText = "";
 var exportDiagramGap = 0.25;
 var captionShowAlphabet = false;
 var captionShowLanguage = false;
+var captionAlphabetText = "";
 var captionLanguageText = "";
 var captionX = null;
 var captionY = null;
-function selectedExportPpi() { return exportPpi; }
+var captionAlphabetX = null;
+var captionAlphabetY = null;
+var captionLanguageX = null;
+var captionLanguageY = null;
+function selectedExportPpi() {
+  var selector = document.getElementById("export-ppi");
+  var customInput = document.getElementById("export-ppi-custom");
+  if (selector && selector.value === "custom" && customInput) {
+    var customValue = Number(customInput.value);
+    if (!customInput.value || !isFinite(customValue) || customValue < 1 || customValue > 2400) {
+      showToast("Enter a custom raster resolution between 1 and 2400 PPI", "error");
+      customInput.focus();
+      return null;
+    }
+    return customValue;
+  }
+  return exportPpi;
+}
 
-function diagramCaptionLines(forCanvasPreview) {
-  var lines = [];
+function selectedImageExportMode() {
+  var input = document.getElementById("export-image-mode");
+  return input ? input.value : exportImageMode;
+}
+
+function selectedImageExportPage() {
+  var input = document.getElementById("export-image-page");
+  return input ? Math.max(0, Math.min(pageCount - 1, Number(input.value) || 0)) : exportImagePage;
+}
+
+function selectedImageExportColumn() {
+  var input = document.getElementById("export-image-column");
+  return input ? Math.max(0, Math.min(pageColumnCount() - 1, Number(input.value) || 0)) : exportImageColumn;
+}
+
+function syncImageExportUI() {
+  var mode = document.getElementById("export-image-mode");
+  var page = document.getElementById("export-image-page");
+  var column = document.getElementById("export-image-column");
+  if (!mode || !page || !column) return;
+  exportImageMode = mode.value;
+  var pageValue = Number(page.value);
+  var currentPage = Math.max(0, Math.min(pageCount - 1, isFinite(pageValue) ? pageValue : exportImagePage));
+  page.textContent = "";
+  for (var p = 0; p < pageCount; p++) {
+    var pageOption = document.createElement("option");
+    pageOption.value = String(p);
+    pageOption.textContent = "Page " + (p + 1);
+    page.appendChild(pageOption);
+  }
+  page.value = String(currentPage);
+  exportImagePage = currentPage;
+  column.textContent = "";
+  var columnCount = pageColumnCount();
+  for (var c = 0; c < columnCount; c++) {
+    var columnOption = document.createElement("option");
+    columnOption.value = String(c);
+    columnOption.textContent = columnCount === 2 ? "Column " + (c + 1) : "Printable area";
+    column.appendChild(columnOption);
+  }
+  exportImageColumn = Math.min(exportImageColumn, columnCount - 1);
+  column.value = String(exportImageColumn);
+  var region = mode.value === "region";
+  page.parentNode.hidden = !region;
+  column.parentNode.hidden = !region;
+  page.parentNode.style.display = region ? "inline-flex" : "none";
+  column.parentNode.style.display = region ? "inline-flex" : "none";
+}
+
+function diagramCaptionItems(forCanvasPreview) {
+  var items = [];
   if (captionShowAlphabet && typeof automataBuildModel === "function" && typeof automataAlphabet === "function") {
     var alpha = automataAlphabet(automataBuildModel());
-    lines.push("Alphabet: Σ = " + (alpha.length ? "{" + alpha.join(", ") + "}" : "∅"));
+    var alphabetText = String(captionAlphabetText || "").trim() || "Σ: " + (alpha.length ? "{" + alpha.join(", ") + "}" : "∅");
+    var alphabetPos = getCaptionPosition("alphabet");
+    items.push({ type: "alphabet", text: alphabetText, x: alphabetPos.x, y: alphabetPos.y });
   }
   if (captionShowLanguage) {
     var lang = String(captionLanguageText || "").trim();
-    if (lang) lines.push("Language: " + lang);
-    else if (forCanvasPreview) lines.push("Language: (type in the caption box below)");
+    if (lang || forCanvasPreview) {
+      var languagePos = getCaptionPosition("language");
+      items.push({ type: "language", text: lang || "…", x: languagePos.x, y: languagePos.y });
+    }
   }
-  return lines;
+  return items;
 }
 
-function defaultCaptionPosition() {
+function diagramCaptionLines(forCanvasPreview) {
+  return diagramCaptionItems(forCanvasPreview).map(function (item) { return item.text; });
+}
+
+function defaultCaptionPosition(type) {
   var pw = typeof pageWidthPx === "function" ? pageWidthPx() : 816;
   var ph = typeof pageHeightPx === "function" ? pageHeightPx() : 1056;
   var totalPages = typeof pageCount === "number" ? pageCount : 1;
@@ -43,22 +122,44 @@ function defaultCaptionPosition() {
   var lastMargins = typeof marginsForPage === "function" ? marginsForPage(totalPages - 1) : { bottom: 1 };
   var printableBottom = ph * totalPages - (lastMargins.bottom * (typeof PX_PER_INCH === "number" ? PX_PER_INCH : 96)) - 22;
   var y = lowest > 0 ? Math.min(printableBottom, lowest + 42) : Math.round(ph * 0.5);
+  if (type === "language" && captionShowAlphabet) y += Math.max(24, Math.round(styleStateFontSize * 1.5));
   return { x: pw / 2, y: Math.max(24, y) };
 }
 
-function getCaptionPosition() {
-  if (typeof captionX === "number" && isFinite(captionX) && typeof captionY === "number" && isFinite(captionY)) {
-    return { x: captionX, y: captionY };
+function getCaptionPosition(type) {
+  var x = type === "alphabet" ? captionAlphabetX : captionLanguageX;
+  var y = type === "alphabet" ? captionAlphabetY : captionLanguageY;
+  if (typeof x === "number" && isFinite(x) && typeof y === "number" && isFinite(y)) {
+    return { x: x, y: y };
   }
-  return defaultCaptionPosition();
+  if (typeof captionX === "number" && isFinite(captionX) && typeof captionY === "number" && isFinite(captionY)) {
+    var legacyY = captionY;
+    if (type === "language" && captionShowAlphabet) legacyY += Math.max(24, Math.round(styleStateFontSize * 1.5));
+    return { x: captionX, y: legacyY };
+  }
+  return defaultCaptionPosition(type);
+}
+
+function setCaptionPosition(type, x, y) {
+  captionX = null;
+  captionY = null;
+  if (type === "alphabet") {
+    captionAlphabetX = x;
+    captionAlphabetY = y;
+  } else {
+    captionLanguageX = x;
+    captionLanguageY = y;
+  }
 }
 
 function syncCaptionUI() {
   var alphaBox = document.getElementById("caption-show-alphabet");
   var langBox = document.getElementById("caption-show-language");
+  var alphaInput = document.getElementById("caption-alphabet-text");
   var langInput = document.getElementById("caption-language-text");
   if (alphaBox) alphaBox.checked = !!captionShowAlphabet;
   if (langBox) langBox.checked = !!captionShowLanguage;
+  if (alphaInput && document.activeElement !== alphaInput) alphaInput.value = captionAlphabetText || "";
   if (langInput && document.activeElement !== langInput) langInput.value = captionLanguageText || "";
 }
 
@@ -88,6 +189,24 @@ function wireExportOptionsUI() {
   checksRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;";
   var settingsRow = document.createElement("div");
   settingsRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;";
+  var documentSettingsRow = document.createElement("div");
+  documentSettingsRow.style.cssText = settingsRow.style.cssText;
+  function settingsGroup(id, title, description, controls) {
+    var group = document.createElement("details");
+    group.id = id;
+    group.open = true;
+    group.style.cssText = "border:1px solid rgba(127,127,127,0.25);border-radius:4px;padding:6px 8px;";
+    var summary = document.createElement("summary");
+    summary.textContent = title;
+    summary.style.cssText = "font-weight:600;cursor:pointer;";
+    group.appendChild(summary);
+    var help = document.createElement("div");
+    help.textContent = description;
+    help.style.cssText = "font-size:0.85rem;opacity:0.8;margin:4px 0 8px;";
+    group.appendChild(help);
+    group.appendChild(controls);
+    return group;
+  }
   var marginLabel = document.createElement("label");
   marginLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-right:14px;";
   marginLabel.title = "Keep states inside the left and right margins. States and arrows may cross margins or page seams, but each page preview/export clips their visible parts to its printable area.";
@@ -134,8 +253,8 @@ function wireExportOptionsUI() {
   exportCurveLabel.appendChild(document.createTextNode("Include curve handles in exports"));
   checksRow.appendChild(exportCurveLabel);
 
-  [["export-copy", EXPORT_COPY_KEY, "Copy export", "Copy source text for SVG, LaTeX, and Typst; copy PNG as an image. For paged PNG/SVG, copy the first page."],
-    ["export-download", EXPORT_DOWNLOAD_KEY, "Download export", "Download the selected format. Paged PNG and SVG create one file per page."]].forEach(function (item) {
+  [["export-copy", EXPORT_COPY_KEY, "Copy export", "Copy source text for SVG, LaTeX, and Typst; copy PNG/WebP as an image. Paper-page image exports copy the first page."],
+    ["export-download", EXPORT_DOWNLOAD_KEY, "Download export", "Download the selected format. Paper-page PNG, SVG, and WebP exports create one file per page; choose One printable page / column for a single area."]].forEach(function (item) {
     var actionLabel = document.createElement("label");
     actionLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
     var actionBox = document.createElement("input");
@@ -172,14 +291,15 @@ function wireExportOptionsUI() {
   label.appendChild(box);
   var standaloneCaption = document.createTextNode(exportFlow() ? "Full document (LaTeX / Typst)" : "Standalone LaTeX document");
   label.appendChild(standaloneCaption);
-  checksRow.appendChild(label);
+  label.title = "Applies only to LaTeX and Typst exports.";
+  documentSettingsRow.appendChild(label);
 
   var layoutLabel = document.createElement("label");
   layoutLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
-  layoutLabel.appendChild(document.createTextNode("Export layout"));
+  layoutLabel.appendChild(document.createTextNode("Document layout"));
   var layout = document.createElement("select");
   layout.id = "export-layout";
-  [["paged", "Paper pages (page size and selected margins)"], ["full", "Full diagram (one uncropped tall export)"], ["flow", "Fit to content (FSM + text)"]].forEach(function (item) {
+  [["paged", "Paper pages (page size and selected margins)"], ["full", "Full diagram (all pages, including margins)"], ["flow", "Fit to content (FSM + text)"]].forEach(function (item) {
     var option = document.createElement("option"); option.value = item[0]; option.textContent = item[1]; layout.appendChild(option);
   });
   try { exportLayoutMode = localStorage.getItem(EXPORT_LAYOUT_KEY) || "paged"; } catch (e) { exportLayoutMode = "paged"; }
@@ -197,11 +317,66 @@ function wireExportOptionsUI() {
   layout.addEventListener("change", function () {
     exportLayoutMode = layout.value;
     try { localStorage.setItem(EXPORT_LAYOUT_KEY, exportLayoutMode); } catch (e) {}
-    flowTextLabel.hidden = false;
     syncFlowOptionState();
   });
   layoutLabel.appendChild(layout);
-  settingsRow.appendChild(layoutLabel);
+  documentSettingsRow.appendChild(layoutLabel);
+
+  var imageModeLabel = document.createElement("label");
+  imageModeLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
+  imageModeLabel.appendChild(document.createTextNode("Image layout"));
+  var imageMode = document.createElement("select");
+  imageMode.id = "export-image-mode";
+  imageMode.title = "Controls PNG, SVG, and WebP only. Document layout is set separately below.";
+  [["pages", "Paper pages (one image per page)"], ["region", "One printable page / column"], ["full", "Full canvas (all margins and gutters)"], ["flow", "Fit to content (FSM + text)"]].forEach(function (item) {
+    var option = document.createElement("option");
+    option.value = item[0];
+    option.textContent = item[1];
+    imageMode.appendChild(option);
+  });
+  try {
+    exportImageMode = localStorage.getItem("fsm-export-image-mode") || "pages";
+    if (exportImageMode === "layout") exportImageMode = "pages";
+  } catch (e) { exportImageMode = "pages"; }
+  if (["pages", "region", "full", "flow"].indexOf(exportImageMode) < 0) exportImageMode = "pages";
+  imageMode.value = exportImageMode;
+  imageMode.addEventListener("change", function () {
+    exportImageMode = imageMode.value;
+    try { localStorage.setItem("fsm-export-image-mode", exportImageMode); } catch (e) {}
+    syncImageExportUI();
+  });
+  imageModeLabel.appendChild(imageMode);
+  settingsRow.appendChild(imageModeLabel);
+  function imageTargetSelect(id, optionsKey) {
+    var targetLabel = document.createElement("label");
+    targetLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
+    targetLabel.appendChild(document.createTextNode(optionsKey));
+    var target = document.createElement("select");
+    target.id = id;
+    target.title = id === "export-image-page" ? "Choose the physical paper page to export." : "Choose a paper column, or the printable area for a one-column page.";
+    targetLabel.appendChild(target);
+    settingsRow.appendChild(targetLabel);
+    return target;
+  }
+  var imagePage = imageTargetSelect("export-image-page", "Paper page");
+  try { exportImagePage = Math.max(0, Number(localStorage.getItem("fsm-export-image-page")) || 0); } catch (e) { exportImagePage = 0; }
+  imagePage.addEventListener("change", function () {
+    exportImagePage = Number(imagePage.value) || 0;
+    try { localStorage.setItem("fsm-export-image-page", String(exportImagePage)); } catch (e) {}
+  });
+  var imageColumn = imageTargetSelect("export-image-column", "Column");
+  try { exportImageColumn = Math.max(0, Number(localStorage.getItem("fsm-export-image-column")) || 0); } catch (e) { exportImageColumn = 0; }
+  imageColumn.addEventListener("change", function () {
+    exportImageColumn = Number(imageColumn.value) || 0;
+    try { localStorage.setItem("fsm-export-image-column", String(exportImageColumn)); } catch (e) {}
+  });
+  syncImageExportUI();
+  var imageHelp = document.createElement("div");
+  imageHelp.textContent = "Paper pages follow the canvas page size and printable-area clipping. One printable area crops to the selected page or column. Full canvas keeps all pages, margins, and gutters. PPI applies only to PNG and WebP.";
+  imageHelp.style.cssText = "font-size:0.85rem;opacity:0.8;margin-top:4px;";
+  var imageGroup = settingsGroup("image-export-settings", "Image exports · PNG / SVG / WebP",
+    "Choose image output extent and resolution. These settings do not change LaTeX or Typst.", settingsRow);
+  imageGroup.insertBefore(imageHelp, settingsRow);
 
   var beforeTextLabel = document.createElement("label");
   beforeTextLabel.style.cssText = "display:flex;flex-direction:column;gap:4px;width:100%;max-width:760px;";
@@ -214,7 +389,7 @@ function wireExportOptionsUI() {
   try { exportFlowBeforeText = localStorage.getItem(EXPORT_FLOW_BEFORE_TEXT_KEY) || ""; } catch (e) { exportFlowBeforeText = ""; }
   beforeText.value = exportFlowBeforeText;
   beforeTextLabel.appendChild(beforeText);
-  row.appendChild(beforeTextLabel);
+  documentSettingsRow.appendChild(beforeTextLabel);
 
   var flowTextLabel = document.createElement("label");
   flowTextLabel.id = "export-flow-text-label";
@@ -240,7 +415,7 @@ function wireExportOptionsUI() {
   });
   flowTextLabel.appendChild(flowText);
   flowTextLabel.hidden = false;
-  row.appendChild(flowTextLabel);
+  documentSettingsRow.appendChild(flowTextLabel);
 
   var gapLabel = document.createElement("label");
   gapLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
@@ -264,28 +439,75 @@ function wireExportOptionsUI() {
     try { localStorage.setItem(EXPORT_DIAGRAM_GAP_KEY, String(exportDiagramGap)); } catch (e) {}
   });
   gapLabel.appendChild(gapInput);
-  row.appendChild(gapLabel);
+  documentSettingsRow.appendChild(gapLabel);
 
   var ppiLabel = document.createElement("label");
   ppiLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
-  ppiLabel.appendChild(document.createTextNode("PNG resolution"));
+  ppiLabel.appendChild(document.createTextNode("PNG / WebP resolution"));
   var ppi = document.createElement("select");
   ppi.id = "export-ppi";
-  [[96, "96 PPI (screen)"], [144, "144 PPI"], [300, "300 PPI (print)"], [600, "600 PPI"]].forEach(function (item) {
+  ppi.title = "Raster export resolution for PNG and WebP.";
+  [[96, "96 PPI (screen)"], [144, "144 PPI"], [300, "300 PPI (print)"], [600, "600 PPI"], ["custom", "Custom…"]].forEach(function (item) {
     var option = document.createElement("option"); option.value = item[0]; option.textContent = item[1]; ppi.appendChild(option);
   });
-  try { exportPpi = Number(localStorage.getItem("fsm-export-ppi")) || 300; } catch (e) { exportPpi = 300; }
-  if ([96, 144, 300, 600].indexOf(exportPpi) < 0) exportPpi = 300;
-  ppi.value = String(exportPpi);
+  var customPpi = document.createElement("input");
+  customPpi.id = "export-ppi-custom";
+  customPpi.type = "number";
+  customPpi.min = "1";
+  customPpi.max = "2400";
+  customPpi.step = "1";
+  customPpi.required = true;
+  customPpi.title = "Custom raster export resolution, from 1 to 2400 pixels per inch";
+  customPpi.style.width = "5em";
+  customPpi.setAttribute("aria-label", "Custom PPI");
+  var savedPpi = null, useCustomPpi = false;
+  try {
+    savedPpi = localStorage.getItem("fsm-export-ppi");
+    exportPpiCustom = Math.max(1, Math.min(2400, Number(localStorage.getItem("fsm-export-ppi-custom")) || 300));
+    if (savedPpi === "custom") { exportPpi = 300; useCustomPpi = true; }
+    else {
+      var parsedPpi = Number(savedPpi);
+      if ([96, 144, 300, 600].indexOf(parsedPpi) >= 0) exportPpi = parsedPpi;
+      else if (isFinite(parsedPpi) && parsedPpi > 0) { exportPpi = 300; exportPpiCustom = Math.max(1, Math.min(2400, parsedPpi)); useCustomPpi = true; }
+      else exportPpi = 300;
+    }
+  } catch (e) { exportPpi = 300; exportPpiCustom = 300; }
+  customPpi.value = String(exportPpiCustom);
+  ppi.value = useCustomPpi ? "custom" : String(exportPpi);
+  customPpi.hidden = ppi.value !== "custom";
+  var ppiUnit = document.createElement("span");
+  ppiUnit.textContent = "PPI";
+  ppiUnit.hidden = ppi.value !== "custom";
   ppi.addEventListener("change", function () {
-    exportPpi = Number(ppi.value);
-    try { localStorage.setItem("fsm-export-ppi", String(exportPpi)); } catch (e) {}
+    customPpi.hidden = ppi.value !== "custom";
+    ppiUnit.hidden = ppi.value !== "custom";
+    if (ppi.value !== "custom") exportPpi = Number(ppi.value);
+    try { localStorage.setItem("fsm-export-ppi", ppi.value); } catch (e) {}
+  });
+  customPpi.addEventListener("input", function () {
+    var value = Number(customPpi.value);
+    if (!isFinite(value) || value <= 0) return;
+    exportPpiCustom = Math.max(1, Math.min(2400, value));
+    try {
+      localStorage.setItem("fsm-export-ppi-custom", String(exportPpiCustom));
+      localStorage.setItem("fsm-export-ppi", "custom");
+    } catch (e) {}
   });
   ppiLabel.appendChild(ppi);
+  ppiLabel.appendChild(customPpi);
+  ppiLabel.appendChild(ppiUnit);
   settingsRow.appendChild(ppiLabel);
 
+  var documentHelp = document.createElement("div");
+  documentHelp.textContent = "These layout and margin options apply to LaTeX and Typst output. Validated machine/source exports do not use paper pages, margins, or columns. Text before/after and the gap are also used by Fit to content image exports.";
+  documentHelp.style.cssText = "font-size:0.85rem;opacity:0.8;margin-top:4px;";
+  var documentGroup = settingsGroup("document-export-settings", "Document exports · LaTeX / Typst",
+    "Set the paper layout, standalone/snippet output, and optional surrounding text.", documentSettingsRow);
+  documentGroup.insertBefore(documentHelp, documentSettingsRow);
+
   row.appendChild(checksRow);
-  row.appendChild(settingsRow);
+  row.appendChild(imageGroup);
+  row.appendChild(documentGroup);
 
   var captionRow = document.createElement("div");
   captionRow.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding-top:4px;border-top:1px solid rgba(127,127,127,0.2);";
@@ -304,6 +526,20 @@ function wireExportOptionsUI() {
   alphaCapLabel.appendChild(alphaCapBox);
   alphaCapLabel.appendChild(document.createTextNode("Show alphabet caption (draggable)"));
   captionRow.appendChild(alphaCapLabel);
+
+  var alphaCapInput = document.createElement("input");
+  alphaCapInput.type = "text";
+  alphaCapInput.id = "caption-alphabet-text";
+  alphaCapInput.title = "Edit the alphabet caption; leave blank to generate Σ: {...} from the machine alphabet.";
+  alphaCapInput.placeholder = "Auto: Σ: {a, b}";
+  alphaCapInput.value = captionAlphabetText || "";
+  alphaCapInput.style.cssText = "min-width:150px;max-width:260px;flex:1;";
+  alphaCapInput.addEventListener("input", function () {
+    captionAlphabetText = alphaCapInput.value;
+    if (typeof draw === "function") draw();
+    if (typeof commitHistoryDebounced === "function") commitHistoryDebounced();
+  });
+  captionRow.appendChild(alphaCapInput);
 
   var langCapLabel = document.createElement("label");
   langCapLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
@@ -326,6 +562,7 @@ function wireExportOptionsUI() {
   langCapInput.type = "text";
   langCapInput.id = "caption-language-text";
   langCapInput.placeholder = "e.g. (cl|n|s)?e(ve|a)r";
+  langCapInput.title = "Edit the language or regex caption. It uses the state text font and size.";
   langCapInput.value = captionLanguageText || "";
   langCapInput.style.cssText = "min-width:180px;max-width:320px;flex:1;";
   langCapInput.addEventListener("input", function () {
@@ -335,12 +572,18 @@ function wireExportOptionsUI() {
   });
   captionRow.appendChild(langCapInput);
 
+  var captionStyleHint = document.createElement("span");
+  captionStyleHint.textContent = "Caption font and size follow State text";
+  captionStyleHint.style.opacity = "0.7";
+  captionRow.appendChild(captionStyleHint);
+
   var resetCapBtn = document.createElement("button");
   resetCapBtn.type = "button";
   resetCapBtn.textContent = "Reset caption position";
   resetCapBtn.onclick = function () {
     captionX = null;
     captionY = null;
+    captionAlphabetX = captionAlphabetY = captionLanguageX = captionLanguageY = null;
     if (typeof draw === "function") draw();
     if (typeof commitHistory === "function") commitHistory();
   };

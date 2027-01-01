@@ -37,8 +37,8 @@ function typstMathRun(text) {
 }
 
 // Subscripts become _(...) and superscripts become ^(...) attached to what came before.
-function labelToTypstMath(text) {
-  var segs = labelSegments(text);
+function labelToTypstMath(text, mode) {
+  var segs = labelSegments(text, mode || "typst");
   var out = "";
   for (var i = 0; i < segs.length; i++) {
     var body = typstMathRun(segs[i].t);
@@ -71,8 +71,9 @@ function stripTypstMathDelimiters(text) {
   return match ? match[1].trim() : value;
 }
 
-function labelToMiTeX(text) {
-  return labelUnwrapMath(text)
+function labelToMiTeX(text, labelMode) {
+  if (labelMode === "lean4") return labelToLatexMath(text, "lean4").replace(/\\mbox\{ \}/g, " ");
+  return labelUnwrapMath(text, labelMode)
     .replace(/Σ/g, "\\Sigma ")
     .replace(/∖/g, "\\setminus ")
     .replace(/<->/g, "\\leftrightarrow ")
@@ -128,15 +129,79 @@ function ExportAsTypst() {
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var pageSize = PAGE_SIZES[pageSizeKey], pw = pageSize.w, ph = pageSize.h;
     var pwCm = pw * 2.54, phCm = ph * 2.54;
+    var exportProfile = margins.preset || (pageMargins && pageMargins.preset) || "apa";
+    var ieeeTwoColumn = exportProfile === "ieee2";
+    var customTwoColumn = exportProfile === "custom2";
+    var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
     var out = header + '#import "@preview/cetz:0.4.2"\n';
     if (this._usesMiTeX) out += '#import "@preview/mitex:0.2.8": mi\n';
     // With no prose to flow around the FSM, "Fit to content" should still
     // preserve the editor's paper pages. The auto-height flow page below turns
     // a multi-page diagram into one unusually tall PDF page.
-    if (pageMode === "flow" && !String(precedingText || "").trim() && !String(followingText || "").trim()) {
+    if (pageMode === "flow" && !twoColumnProfile && !String(precedingText || "").trim() && !String(followingText || "").trim()) {
       pageMode = true;
     }
     if (pageMode === "flow") {
+      if (twoColumnProfile && flowOptions) {
+        var gutter = pageColumnGapInches(exportProfile).toFixed(4);
+        var flowGap = (flowOptions.gap / 96).toFixed(4);
+        var paperName = pageSizeKey === "a4" ? "a4" : "us-letter";
+        var fontName = typeof styleFontName === "string" ? styleFontName : "Times New Roman";
+        var beforeBody = flowTextTypst(precedingText), afterBody = flowTextTypst(followingText);
+        if (ieeeTwoColumn) {
+          if (standalone) {
+            out += '#import "@preview/charged-ieee:0.1.4": ieee\n';
+            out += '#show: ieee.with(title: [], authors: (), paper-size: "' + paperName + '")\n';
+          } else {
+            out += "// Insert in a Charged IEEE (`@preview/charged-ieee:0.1.4`) paper body. Each editor page contributes its left and right diagram columns.\n";
+          }
+        } else {
+          if (standalone) {
+            var pageSetupMargins = customTwoColumn && margins.base ? margins.base : margins;
+            out += '#set page(paper: "' + paperName + '", margin: (top: ' + pageSetupMargins.top + 'in, bottom: ' + pageSetupMargins.bottom + 'in, left: ' + pageSetupMargins.left + 'in, right: ' + pageSetupMargins.right + 'in))\n';
+          } else {
+            out += "// Column region using the selected page size, margins, and " + gutter + "in gutter.\n";
+          }
+          out += '#set text(font: ' + JSON.stringify(fontName) + ', size: 12pt)\n';
+          out += '#columns(2, gutter: ' + gutter + 'in)[\n';
+        }
+        if (beforeBody) out += beforeBody + '\n#v(' + flowGap + 'in)\n';
+        function shiftPageData(data, page) {
+          var yOffset = page * phCm;
+          return String(data || "").replace(/\((-?[0-9.]+),\s*(-?[0-9.]+)\)/g, function (match, x, y) {
+            return "(" + x + ", " + fixed(Number(y) + yOffset, 3) + ")";
+          });
+        }
+        for (var cp = 0; cp < pages; cp++) {
+          var pageCanvasName = "fsmPaperPage" + cp;
+          var pageData = (this._nodePages[cp] || "") + this._data + this._arrowData;
+          out += "#let " + pageCanvasName + " = cetz.canvas({\n  import cetz.draw: *\n";
+          out += "  line((0, 0), (" + pwCm.toFixed(3) + ", -" + phCm.toFixed(3) + "), stroke: rgb(0%, 0%, 0%, 0%))\n";
+          out += shiftPageData(pageData, cp).replace(/\n/g, "\n  ");
+          out += "})\n";
+          var columnRects = typeof pageColumnRectsForExport === "function" ? pageColumnRectsForExport(cp, margins) : [];
+          for (var column = 0; column < 2; column++) {
+            var rect = columnRects[column];
+            if (!rect) continue;
+            var pageBoxName = "fsmColumnBox" + cp + "x" + column;
+            var widthIn = Math.max(0.01, rect.width / 96);
+            var heightIn = Math.max(0.01, rect.height / 96);
+            var xIn = rect.x / 96;
+            var yIn = (rect.y - cp * ph * 96) / 96;
+            out += "#let " + pageBoxName + " = box(width: " + widthIn.toFixed(4) + "in, height: " + heightIn.toFixed(4) + "in, clip: true)[\n";
+            out += "  #place(top + left, dx: -" + xIn.toFixed(4) + "in, dy: -" + yIn.toFixed(4) + "in)[#" + pageCanvasName + "]\n]\n";
+            out += "#block(width: 100%)[\n#layout(size => {\n";
+            out += "  let diagramSize = measure(" + pageBoxName + ")\n";
+            out += "  let fit = calc.min(size.width / diagramSize.width, size.height / diagramSize.height)\n";
+            out += "  scale(x: fit * 100%, y: fit * 100%, reflow: false)[#" + pageBoxName + "]\n";
+            out += "})\n]\n";
+            if (cp < pages - 1 || column < 1) out += "#colbreak()\n";
+          }
+        }
+        if (afterBody) out += '#v(' + flowGap + 'in)\n' + afterBody + '\n';
+        if (customTwoColumn) out += "]\n";
+        return out;
+      }
       if (flowOptions) {
         var outerWidth = (flowOptions.width / 96).toFixed(4);
         var innerWidth = (flowOptions.contentWidth / 96).toFixed(4);
@@ -464,7 +529,7 @@ function ExportAsTypst() {
     if (labelMode !== "typst") {
       this._usesMiTeX = true;
       labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
-        "pt)[#mi(" + JSON.stringify(labelToMiTeX(originalText)) + ")]";
+        "pt)[#mi(" + JSON.stringify(labelToMiTeX(originalText, labelMode)) + ")]";
     } else {
       labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt, $" + stripTypstMathDelimiters(originalText) + "$)";
@@ -477,6 +542,48 @@ function ExportAsTypst() {
       ', anchor: "' +
       anchor +
       '")\n');
+  };
+
+  this.advancedFillMultilineText = function (originalText, x, y, angleOrNull, labelMode, fontSize) {
+    var lines = String(originalText || "").split(/\r?\n/);
+    if (lines.length < 2) {
+      this.advancedFillText(lines[0] || "", lines[0] || "", x, y, angleOrNull, labelMode);
+      return;
+    }
+    var anchor = "center";
+    var maxWidth = Math.max.apply(null, lines.map(function (line) { return this.measureText(line).width; }, this));
+    if (angleOrNull != null) {
+      var dx = Math.cos(angleOrNull), dy = Math.sin(angleOrNull);
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 0) { anchor = "west"; x -= maxWidth / 2; }
+        else { anchor = "east"; x += maxWidth / 2; }
+      } else if (dy > 0) {
+        anchor = "north";
+        y -= fontSize / 2;
+      } else {
+        anchor = "south";
+        y += fontSize / 2;
+      }
+    }
+    var textSize = fixed(fontSize * 0.75, 2);
+    var labelContent;
+    if (labelMode === "typst") {
+      var typstBody = lines.map(function (line) { return labelToTypstMath(line, "typst"); }).join(" \\" + "\n");
+      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+        "pt, $" + typstBody + "$)";
+    } else {
+      var latexRows = lines.map(function (line) {
+        return "#mi(" + JSON.stringify(labelToMiTeX(line, labelMode)) + ")";
+      }).join(" \\" + "\n");
+      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+        "pt)[#align(center)[\n" + latexRows + "\n]]";
+    }
+    this._append(
+      "  content(" +
+      this._pt(x * this._scale, y * this._scale, 3) +
+      ", " + labelContent +
+      ', anchor: "' + anchor + '")\n'
+    );
   };
 
   this.fillCaptionText = function (text, x, y, fontSize) {
