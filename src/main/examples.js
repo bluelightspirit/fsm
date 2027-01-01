@@ -106,6 +106,40 @@ var FSM_EXAMPLES = [
     ]),
   },
   {
+    name: "Partial DFA: a then b",
+    description: "Accepts a*b; any missing transition rejects.",
+    unicodeOnly: true,
+    data: exampleData("partial-dfa", ["a", "b"], [
+      exampleNode("q₀", 240, 280, false), exampleNode("q₁", 500, 280, true),
+    ], [exampleStart(0), exampleLink("SelfLink", 0, 0, "a", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "b")]),
+  },
+  {
+    name: "Unambiguous NFA: a or b",
+    description: "An ε branch accepts b, while a direct transition accepts a; each word has one accepting run.",
+    unicodeOnly: true,
+    data: exampleData("unambiguous-nfa", ["a", "b"], [
+      exampleNode("q₀", 180, 280, false), exampleNode("q₁", 390, 180, false), exampleNode("q₂", 600, 280, true),
+    ], [exampleStart(0), exampleLink("Link", 0, 1, "ε"),
+      exampleLink("Link", 1, 2, "b"), exampleLink("Link", 0, 2, "a")]),
+  },
+  {
+    name: "Acyclic DFA: ab",
+    description: "Accepts only ab; missing transitions reject.",
+    unicodeOnly: true,
+    data: exampleData("acyclic-dfa", ["a", "b"], [
+      exampleNode("q₀", 180, 280, false), exampleNode("q₁", 390, 280, false), exampleNode("q₂", 600, 280, true),
+    ], [exampleStart(0), exampleLink("Link", 0, 1, "a"), exampleLink("Link", 1, 2, "b")]),
+  },
+  {
+    name: "Reversible DFA: aa",
+    description: "Accepts only aa; the a transitions have distinct targets.",
+    unicodeOnly: true,
+    data: exampleData("reversible-dfa", ["a"], [
+      exampleNode("q₀", 180, 280, false), exampleNode("q₁", 390, 280, false), exampleNode("q₂", 600, 280, true),
+    ], [exampleStart(0), exampleLink("Link", 0, 1, "a"), exampleLink("Link", 1, 2, "a")]),
+  },
+  {
     name: "Greek-symbol labels",
     description: "A DFA using direct Unicode Greek input symbols and subscripts.",
     data: exampleData("dfa", ["α", "β"], [
@@ -143,6 +177,178 @@ var FSM_EXAMPLES = [
       exampleLink("SelfLink", 1, 1, "0/0", { anchorAngle: -Math.PI / 2 }),
     ]),
   },
+  {
+    name: "GNFA: ends in a",
+    description: "Regex-labeled transition (a|b)*a accepts bba, but not abb.",
+    unicodeOnly: true,
+    data: exampleData("gnfa", ["a", "b"], [
+      exampleNode("q₀", 240, 280, false), exampleNode("q₁", 520, 280, true),
+    ], [exampleStart(0), exampleLink("Link", 0, 1, "(a|b)*a")]),
+  },
+  {
+    name: "Two-way DFA: ends in a",
+    description: "Scans right to ⊣, moves left, and accepts when the last symbol is a.",
+    unicodeOnly: true,
+    data: exampleData("2dfa", ["a", "b"], [
+      exampleNode("start", 120, 280, false), exampleNode("scan", 310, 280, false),
+      exampleNode("last", 500, 280, false), exampleNode("accept", 690, 280, true),
+    ], [
+      exampleStart(0), exampleLink("Link", 0, 1, "⊢/R"),
+      exampleLink("SelfLink", 1, 1, "a/R, b/R", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 1, 2, "⊣/L"), exampleLink("Link", 2, 3, "a/S"),
+    ]),
+  },
+  {
+    name: "Two-way NFA: contains a",
+    description: "Nondeterministically accepts on an a while scanning the input.",
+    unicodeOnly: true,
+    data: exampleData("2nfa", ["a", "b"], [
+      exampleNode("start", 180, 280, false), exampleNode("scan", 390, 280, false),
+      exampleNode("accept", 600, 280, true),
+    ], [
+      exampleStart(0), exampleLink("Link", 0, 1, "⊢/R"),
+      exampleLink("SelfLink", 1, 1, "a/R, b/R", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 1, 2, "a/S"),
+    ]),
+  },
+  {
+    name: "Alternating: both branches",
+    description: "A universal branch accepts ab only when both successors accept.",
+    unicodeOnly: true,
+    data: exampleData("afa", ["a", "b"], [
+      exampleNode("q₀/forall", 150, 280, false),
+      exampleNode("q₁/exists", 370, 180, false), exampleNode("q₂/exists", 370, 380, false),
+      exampleNode("q₃/exists", 590, 280, true),
+    ], [
+      exampleStart(0), exampleLink("Link", 0, 1, "a"), exampleLink("Link", 0, 2, "a"),
+      exampleLink("Link", 1, 3, "b"), exampleLink("Link", 2, 3, "b"),
+    ]),
+  },
+  {
+    name: "Weighted NFA: cheapest path",
+    description: "Input a has minimum cost 3.5 including the final weight. Weighted PyFoma export is enabled to show the weights.",
+    data: Object.assign(exampleData("nfa", ["a"], [
+      exampleNode("q₀", 240, 280, false),
+      Object.assign(exampleNode("q₁", 500, 280, true), { finalWeight: "1.5" }),
+    ], [exampleStart(0), exampleLink("Link", 0, 1, "a", { weight: "2" })]), { pyfomaWeighted: true }),
+  },
+  {
+    name: "NFST: two outputs",
+    description: "Input a nondeterministically produces x or y.",
+    unicodeOnly: true,
+    data: exampleData("nfst", ["a"], [
+      exampleNode("q₀", 240, 280, false), exampleNode("q₁", 500, 280, true),
+    ], [exampleStart(0), exampleLink("Link", 0, 1, "a/x, a/y")]),
+  },
+  {
+    name: "Nondeterministic Mealy: two outputs",
+    description: "Input a produces either x or y on the transition.",
+    unicodeOnly: true,
+    data: exampleData("nmealy", ["a"], [
+      exampleNode("q₀", 240, 280, false), exampleNode("q₁", 500, 280, false),
+    ], [exampleStart(0), exampleLink("Link", 0, 1, "a/x, a/y")]),
+  },
+  {
+    name: "Nondeterministic Moore: two outputs",
+    description: "Input a produces idle then either left or right.",
+    unicodeOnly: true,
+    data: exampleData("nmoore", ["a"], [
+      exampleNode("q₀/idle", 180, 280, false),
+      exampleNode("q₁/left", 470, 180, false), exampleNode("q₂/right", 470, 380, false),
+    ], [exampleStart(0), exampleLink("Link", 0, 1, "a"), exampleLink("Link", 0, 2, "a")]),
+  },
+  {
+    name: "Markov: two states",
+    description: "The path A,B,A has probability 0.12.",
+    unicodeOnly: true,
+    data: exampleData("markov", [], [
+      exampleNode("A/1", 240, 280, false), exampleNode("B/0", 500, 280, false),
+    ], [
+      exampleLink("SelfLink", 0, 0, "0.7", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "0.3", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "0.4", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "0.6", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "HMM: two observations",
+    description: "The observation sequence xy has probability 0.2156.",
+    unicodeOnly: true,
+    data: exampleData("hmm", [], [
+      exampleNode("A/0.6/x:0.5|y:0.5", 240, 280, false),
+      exampleNode("B/0.4/x:0.1|y:0.9", 520, 280, false),
+    ], [
+      exampleLink("SelfLink", 0, 0, "0.7", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "0.3", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "0.4", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "0.6", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "Büchi: infinitely many a",
+    description: "The repeating loop ab is accepted; a word with only finitely many a's is not.",
+    unicodeOnly: true,
+    data: exampleData("buchi", ["a", "b"], [
+      exampleNode("q₀", 240, 280, false), exampleNode("q₁", 500, 280, true),
+    ], [
+      exampleStart(0), exampleLink("SelfLink", 0, 0, "b", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "a", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "b", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "a", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "co-Büchi: finitely many b",
+    description: "The loop a is accepted; the loop ab is rejected because b occurs infinitely often.",
+    unicodeOnly: true,
+    data: exampleData("cobuchi", ["a", "b"], [
+      exampleNode("q₀", 240, 280, true), exampleNode("q₁", 500, 280, false),
+    ], [
+      exampleStart(0), exampleLink("SelfLink", 0, 0, "a", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "b", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "a", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "b", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "Parity: finitely many b",
+    description: "The loop a is accepted; the loop ab is rejected by minimum-even parity.",
+    unicodeOnly: true,
+    data: exampleData("parity", ["a", "b"], [
+      exampleNode("q₀/2", 240, 280, false), exampleNode("q₁/1", 500, 280, false),
+    ], [
+      exampleStart(0), exampleLink("SelfLink", 0, 0, "a", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "b", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "a", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "b", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "Rabin: finitely many b",
+    description: "Pair 1 requires finitely many b states and infinitely many a states.",
+    unicodeOnly: true,
+    data: exampleData("rabin", ["a", "b"], [
+      exampleNode("q₀/F1", 240, 280, false), exampleNode("q₁/E1", 500, 280, false),
+    ], [
+      exampleStart(0), exampleLink("SelfLink", 0, 0, "a", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "b", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "a", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "b", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "Streett: b requires a",
+    description: "If b occurs infinitely often, a must also occur infinitely often.",
+    unicodeOnly: true,
+    data: exampleData("streett", ["a", "b"], [
+      exampleNode("q₀/F1", 240, 280, false), exampleNode("q₁/E1", 500, 280, false),
+    ], [
+      exampleStart(0), exampleLink("SelfLink", 0, 0, "a", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "b", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "a", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "b", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
 ];
 
 var FSM_REGEX_EXAMPLES = [
@@ -170,6 +376,7 @@ var FSM_REGEX_EXAMPLES = [
 
 function fsmExampleDataWithLabelMode(example, labelMode) {
   var data = JSON.parse(JSON.stringify(example.data));
+  if (example.unicodeOnly) labelMode = "lean4";
   data.labelModeDefault = labelMode;
   data.nodes.forEach(function (node, index) {
     if (labelMode !== "lean4") {

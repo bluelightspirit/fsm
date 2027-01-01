@@ -111,7 +111,7 @@ function buildNamesRow(obj) {
   });
   var accept = document.createElement("input");
   accept.type = "checkbox";
-  accept.title = "Accepting state for DFA/NFA machines";
+  accept.title = "Accepting state for DFA/NFA, nondeterministic FST, and Büchi machines";
   accept.addEventListener("click", function (event) { event.stopPropagation(); });
   accept.addEventListener("change", function () {
     flushHistory();
@@ -213,7 +213,11 @@ function refreshNamesPanel() {
       automataNodeIsFinal(r.obj, automataSelectedType());
     r.weightInput.style.visibility = r.obj instanceof StartLink ? "hidden" : "visible";
     r.weightInput.disabled = r.obj instanceof StartLink || (r.obj instanceof Node && !nodeIsFinal);
-    if (r.obj instanceof Node) {
+    if (typeof automataIsExtendedType === "function" && automataIsExtendedType(automataSelectedType())) {
+      r.weightInput.disabled = true;
+      r.weightInput.title = "PyFoma weights are not used by this machine type.";
+    }
+    else if (r.obj instanceof Node) {
       r.weightInput.title = nodeIsFinal
         ? "Final-state weight for weighted PyFoma export."
         : "Final-state weight is inactive because the state is not final in the selected machine type.";
@@ -228,6 +232,11 @@ function refreshNamesPanel() {
     r.select.setAttribute("aria-label", "Select " + d);
     if (r.obj instanceof Node) {
       r.accept.checked = !!r.obj.isAcceptState;
+      var selectedType = typeof automataSelectedType === "function" ? automataSelectedType() : "";
+      r.accept.disabled = ["markov", "hmm", "nmealy", "nmoore", "parity", "rabin", "streett"].indexOf(selectedType) >= 0;
+      r.accept.title = r.accept.disabled
+        ? "Accepting markers are not used by this machine type."
+        : "Accepting state for finite-word acceptors, nondeterministic FST, and Büchi/co-Büchi machines";
       r.accept.setAttribute("aria-label", "Accepting state " + nameOfNode(r.obj));
     }
     var mode = labelModeOf(r.obj);

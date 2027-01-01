@@ -98,6 +98,110 @@ class LeanChecks(unittest.TestCase):
         self.assertTrue(proper["ok"], proper["message"])
         self.assertFalse(wrong["ok"], "a nondeterministic automaton was certified as a DFA")
 
+    def test_extended_machine_invariants_and_negative_controls(self):
+        from lean_integration import _compile_errors, _lean_source, _start_pantograph
+
+        base = {"nodes": [{"name": "q0", "output": "exists"}, {"name": "q1", "output": "forall"}],
+                "starts": [0], "accepts": [1]}
+        variants = [
+            ("gnfa", "(a|b)*", ["a", "b"]),
+            ("2dfa", "a/R", ["a"]), ("2nfa", "⊢/R", ["a"]),
+            ("afa", "a", ["a"]), ("nfst", "a/x", ["a"]), ("nmealy", "a/x", ["a"]),
+            ("nmoore", "a", ["a"]), ("buchi", "a", ["a"]),
+        ]
+        with _start_pantograph(["Init"]) as server:
+            for kind, label, alphabet in variants:
+                model = {**base, "edges": [{"from": 0, "to": 1, "symbol": label}]}
+                with self.subTest(kind=kind):
+                    source = _lean_source(model, alphabet, kind)
+                    self.assertEqual(_compile_errors(server.check_compile(source)), [])
+                    wrong = source.replace("def accepting : List Nat := [1]", "def accepting : List Nat := [99]")
+                    self.assertNotEqual(source, wrong)
+                    self.assertTrue(_compile_errors(server.check_compile(wrong)))
+            invalid = [
+                ("2dfa", {**base, "edges": [{"from": 0, "to": 1, "symbol": "a/R"}] * 2}, ["a"]),
+                ("2nfa", {**base, "edges": [{"from": 0, "to": 1, "symbol": "a/X"}]}, ["a"]),
+                ("afa", {**base, "nodes": [{"output": "unknown"}, {"output": "forall"}],
+                         "edges": [{"from": 0, "to": 1, "symbol": "a"}]}, ["a"]),
+                ("nfst", {**base, "edges": [{"from": 0, "to": 1, "symbol": "a/"}]}, ["a"]),
+                ("buchi", {**base, "edges": [{"from": 0, "to": 1, "symbol": "ε"}]}, ["a"]),
+            ]
+            for kind, model, alphabet in invalid:
+                with self.subTest(invalid=kind):
+                    self.assertTrue(_compile_errors(server.check_compile(_lean_source(model, alphabet, kind))))
+
+    def test_exact_probability_and_weight_checks(self):
+        from lean_integration import _compile_errors, _lean_source, _start_pantograph
+
+        markov = {"nodes": [{"name": "A/1"}], "starts": [], "accepts": [],
+                  "edges": [{"from": 0, "to": 0, "symbol": "0.999999999"}]}
+        hmm = {"nodes": [{"name": "A/1/x:0.5|y:0.5"}], "starts": [], "accepts": [],
+               "edges": [{"from": 0, "to": 0, "symbol": "1"}]}
+        weighted = {"nodes": [{"finalWeight": "-0.25"}], "starts": [0], "accepts": [0],
+                    "edges": [{"from": 0, "to": 0, "symbol": "a", "weight": "1.5"}]}
+        with _start_pantograph(["Init"]) as server:
+            for kind, model, alphabet in [("markov", markov, []), ("hmm", hmm, ["x", "y"])]:
+                with self.subTest(kind=kind):
+                    self.assertEqual(_compile_errors(server.check_compile(_lean_source(model, alphabet, kind))), [])
+            markov["edges"][0]["symbol"] = "0.999999998999999999"
+            self.assertTrue(_compile_errors(server.check_compile(_lean_source(markov, [], "markov"))))
+            hmm["nodes"][0]["name"] = "A/1/x:0.5|y:0.4"
+            self.assertTrue(_compile_errors(server.check_compile(_lean_source(hmm, ["x", "y"], "hmm"))))
+            hmm["nodes"][0]["name"] = "A/1/x:0.5|x:0.5"
+            self.assertTrue(_compile_errors(server.check_compile(_lean_source(hmm, ["x", "y"], "hmm"))))
+            source = _lean_source(weighted, ["a"], "dfa", include_weights=True)
+            self.assertEqual(_compile_errors(server.check_compile(source)), [])
+            moore = {**weighted, "nodes": [{"output": "accept", "finalWeight": "-0.25"}]}
+            mealy = {**weighted, "edges": [{"from": 0, "to": 0, "symbol": "a",
+                                             "output": "accept", "weight": "1.5"}]}
+            for kind, model in (("moore", moore), ("mealy", mealy)):
+                self.assertEqual(_compile_errors(server.check_compile(
+                    _lean_source(model, ["a"], kind, include_weights=True))), [], kind)
+            bad = source.replace("def weightDenominator : Nat := 1000000000", "def weightDenominator : Nat := 0")
+            self.assertNotEqual(source, bad)
+            self.assertTrue(_compile_errors(server.check_compile(bad)))
+
+    def test_omega_acceptance_structural_proofs(self):
+        from lean_integration import _compile_errors, _lean_source, _start_pantograph
+
+        with _start_pantograph(["Init"]) as server:
+            for kind, name in (("cobuchi", "q0"), ("parity", "q0/2"),
+                               ("rabin", "q0/E1|F2"), ("streett", "q0/E1|F2")):
+                model = {"nodes": [{"name": name}], "starts": [0], "accepts": [0],
+                         "edges": [{"from": 0, "to": 0, "symbol": "a"}]}
+                with self.subTest(kind=kind):
+                    source = _lean_source(model, ["a"], kind)
+                    self.assertEqual(_compile_errors(server.check_compile(source)), [])
+                    bad = (source.replace("def priorities : List Nat := [2]", "def priorities : List Nat := [32]")
+                           if kind == "parity" else
+                           source.replace("(0, 1, 0)", "(9, 1, 0)") if kind in {"rabin", "streett"} else
+                           source.replace("def accepting : List Nat := [0]", "def accepting : List Nat := [9]"))
+                    self.assertNotEqual(source, bad)
+                    self.assertTrue(_compile_errors(server.check_compile(bad)))
+
+    def test_restricted_machine_proofs_and_unambiguity_preflight(self):
+        from lean_integration import _compile_errors, _lean_source, _start_pantograph
+
+        model = {"nodes": [{}, {}, {}], "starts": [0], "accepts": [2],
+                 "edges": [{"from": 0, "to": 1, "symbol": "a"},
+                           {"from": 1, "to": 2, "symbol": "a"}]}
+        with _start_pantograph(["Init"]) as server:
+            for kind in ("partial-dfa", "unambiguous-nfa", "acyclic-dfa", "reversible-dfa"):
+                with self.subTest(kind=kind):
+                    source = _lean_source(model, ["a", "b"], kind)
+                    self.assertEqual(_compile_errors(server.check_compile(source)), [])
+            nondeterministic = {**model, "edges": model["edges"] + [{"from": 0, "to": 2, "symbol": "a"}]}
+            self.assertTrue(_compile_errors(server.check_compile(_lean_source(nondeterministic, ["a"], "partial-dfa"))))
+            cyclic = {**model, "edges": model["edges"] + [{"from": 2, "to": 2, "symbol": "a"}]}
+            self.assertTrue(_compile_errors(server.check_compile(_lean_source(cyclic, ["a"], "acyclic-dfa"))))
+            irreversible = {**model, "edges": [{"from": 0, "to": 2, "symbol": "a"},
+                                                {"from": 1, "to": 2, "symbol": "a"}]}
+            self.assertTrue(_compile_errors(server.check_compile(_lean_source(irreversible, ["a"], "reversible-dfa"))))
+            ambiguous = {**model, "edges": [{"from": 0, "to": 0, "symbol": "ε"},
+                                            {"from": 0, "to": 2, "symbol": "a"}]}
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                _lean_source(ambiguous, ["a"], "unambiguous-nfa")
+
 
 if __name__ == "__main__":
     unittest.main()

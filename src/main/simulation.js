@@ -39,8 +39,8 @@ function automataSimulationTokenize(input, alphabet) {
   return tokens;
 }
 
-function automataSimulationIsEpsilon(symbol) {
-  if (typeof automataEpsilon === "function") return automataEpsilon(symbol);
+function automataSimulationIsEpsilon(symbol, labelMode) {
+  if (typeof automataEpsilon === "function") return automataEpsilon(symbol, labelMode);
   return ["ε", "ϵ", "λ", "epsilon", "eps", "\\epsilon", "\\varepsilon"].indexOf(
     String(symbol == null ? "" : symbol).trim().toLowerCase(),
   ) >= 0;
@@ -52,7 +52,7 @@ function automataSimulationClosure(model, stateIds) {
   for (var cursor = 0; cursor < queue.length; cursor++) {
     var state = queue[cursor];
     (model.edges || []).forEach(function (edge) {
-      if (edge.from !== state || !automataSimulationIsEpsilon(edge.symbol) || reached.has(edge.to)) return;
+      if (edge.from !== state || !automataSimulationIsEpsilon(edge.symbol, edge.labelMode) || reached.has(edge.to)) return;
       reached.add(edge.to);
       queue.push(edge.to);
     });
@@ -100,9 +100,114 @@ function automataSimulateNfa(model, input) {
   };
 }
 
+function automataMinimumWeightedCost(model, input) {
+  var tokens = automataSimulationTokenize(input, model.alphabet || []);
+  var n = model.nodes.length, queue = [], ids = new Map(), arcs = [], reverse = [], scanWork = 0;
+  var weights = model.edges.map(function (edge) { return edge.weight; }).concat(
+    model.accepts.map(function (id) { return model.nodes[id].finalWeight; }),
+  );
+  var parsed = weights.map(function (value) {
+    var text = value == null ? "0" : String(value).trim();
+    var match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(text);
+    if (!match || !isFinite(Number(text))) throw new Error("Weights must be finite decimal numbers.");
+    var fraction = match[3] != null ? match[3] : (match[4] || "");
+    var digits = ((match[2] || "0") + fraction).replace(/^0+/, "") || "0";
+    if (digits === "0") return { digits: "0", exponent: 0 };
+    var exponent = Number(match[5] || 0) - fraction.length;
+    if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 1024 || digits.length > 1024) {
+      throw new Error("Weights exceed the 1,024-digit decimal precision limit.");
+    }
+    return { digits: (match[1] === "-" ? "-" : "") + digits, exponent: exponent };
+  });
+  var nonzero = parsed.filter(function (weight) { return weight.digits !== "0"; });
+  var scale = nonzero.length ? nonzero.reduce(function (minimum, weight) {
+    return Math.min(minimum, weight.exponent);
+  }, nonzero[0].exponent) : 0;
+  var integers = parsed.map(function (weight) {
+    if (weight.digits === "0") return 0n;
+    var zeros = weight.exponent - scale;
+    if (zeros + weight.digits.replace("-", "").length > 1024) {
+      throw new Error("Weights exceed the 1,024-digit decimal precision limit.");
+    }
+    return BigInt(weight.digits) * (10n ** BigInt(zeros));
+  });
+  function decimalText(value) {
+    var sign = value < 0n ? "-" : "", digits = (value < 0n ? -value : value).toString();
+    if (value === 0n) return "0";
+    var exponent = scale;
+    while (digits.length > 1 && digits.endsWith("0")) { digits = digits.slice(0, -1); exponent++; }
+    var point = digits.length + exponent;
+    if (point > 21 || point < -5) {
+      return sign + digits.charAt(0) + (digits.length > 1 ? "." + digits.slice(1) : "") + "e" + (point - 1);
+    }
+    if (point <= 0) return sign + "0." + "0".repeat(-point) + digits;
+    if (point >= digits.length) return sign + digits + "0".repeat(point - digits.length);
+    return sign + digits.slice(0, point) + "." + digits.slice(point);
+  }
+  var outgoing = model.nodes.map(function () { return []; });
+  model.edges.forEach(function (edge, index) {
+    outgoing[edge.from].push({ edge: edge, weight: integers[index] });
+  });
+  function add(state, position) {
+    var key = position * n + state;
+    if (ids.has(key)) return ids.get(key);
+    if (queue.length >= 100000) throw new Error("Weighted evaluation is limited to 100,000 reachable configurations.");
+    var id = queue.length;
+    ids.set(key, id);
+    queue.push({ state: state, position: position });
+    reverse.push([]);
+    return id;
+  }
+  var initial = model.starts.map(function (state) { return add(state, 0); });
+  for (var cursor = 0; cursor < queue.length; cursor++) {
+    var current = queue[cursor];
+    outgoing[current.state].forEach(function (weightedEdge) {
+      if (++scanWork > 5000000) throw new Error("Weighted evaluation exceeded 5,000,000 transition checks.");
+      var edge = weightedEdge.edge;
+      var epsilon = automataSimulationIsEpsilon(edge.symbol, edge.labelMode);
+      if (!epsilon && (current.position >= tokens.length || edge.symbol !== tokens[current.position])) return;
+      var target = add(edge.to, current.position + (epsilon ? 0 : 1));
+      if (arcs.length >= 250000) throw new Error("Weighted evaluation is limited to 250,000 reachable transitions.");
+      arcs.push({ from: cursor, to: target, weight: weightedEdge.weight });
+      reverse[target].push(cursor);
+    });
+  }
+  var accepting = new Set(model.accepts), useful = new Set(), back = [];
+  queue.forEach(function (item, id) {
+    if (item.position === tokens.length && accepting.has(item.state)) { useful.add(id); back.push(id); }
+  });
+  for (var j = 0; j < back.length; j++) {
+    reverse[back[j]].forEach(function (id) { if (!useful.has(id)) { useful.add(id); back.push(id); } });
+  }
+  var relevantArcs = arcs.filter(function (edge) { return useful.has(edge.from) && useful.has(edge.to); });
+  var distances = new Array(queue.length).fill(null), work = 0;
+  initial.forEach(function (id) { distances[id] = 0n; });
+  for (var pass = 0; pass < useful.size; pass++) {
+    var changed = false;
+    relevantArcs.forEach(function (edge) {
+      if (++work > 5000000) throw new Error("Weighted evaluation exceeded 5,000,000 transition checks.");
+      if (distances[edge.from] === null) return;
+      var candidate = distances[edge.from] + edge.weight;
+      if (distances[edge.to] === null || candidate < distances[edge.to]) { distances[edge.to] = candidate; changed = true; }
+    });
+    if (!changed) break;
+    if (pass === useful.size - 1) return { unbounded: true };
+  }
+  var best = null, finalWeights = new Map();
+  model.accepts.forEach(function (id, index) { finalWeights.set(id, integers[model.edges.length + index]); });
+  queue.forEach(function (item, id) {
+    if (item.position === tokens.length && accepting.has(item.state) && distances[id] !== null) {
+      var cost = distances[id] + finalWeights.get(item.state);
+      if (best === null || cost < best) best = cost;
+    }
+  });
+  return { unbounded: false, accepted: best !== null, costText: best === null ? null : decimalText(best) };
+}
+
 var automataSimulationSession = null;
 var automataSimulationNotice = "";
 var automataSimulationActiveStateIds = new Set();
+var automataWeightedSimulationSignature = "";
 
 function automataSimulationStateNames(ids, result) {
   return ids.map(function (id) {
@@ -169,9 +274,15 @@ function automataRefreshSimulationPanel(model, signature, mode) {
   var reset = document.getElementById("automata-simulation-reset");
   input.disabled = !supported;
   reset.disabled = !supported;
+  var weighted = document.getElementById("automata-weighted-run");
+  var weightedResult = document.getElementById("automata-weighted-result");
+  if (weighted) weighted.disabled = !supported;
+  if (weightedResult && (!supported || signature !== automataWeightedSimulationSignature)) weightedResult.textContent = "";
   if (!supported) {
     automataSimulationSession = null;
     automataSimulationNotice = "Simulation is available for NFA and DFA machines only.";
+  } else if (automataSimulationNotice === "Simulation is available for NFA and DFA machines only.") {
+    automataSimulationNotice = "";
   } else if (automataSimulationSession && automataSimulationSession.signature !== signature) {
     automataSimulationSession = null;
     automataSimulationNotice = "The machine changed. Start / reset to simulate the updated graph.";
@@ -219,9 +330,34 @@ function wireAutomataSimulationUI() {
   var next = document.getElementById("automata-simulation-next");
   var run = document.getElementById("automata-simulation-run");
   var input = document.getElementById("automata-simulation-input");
+  var weighted = document.getElementById("automata-weighted-run");
+  var weightedResult = document.getElementById("automata-weighted-result");
   if (!reset || reset.dataset.wired) return;
   reset.dataset.wired = "1";
   reset.addEventListener("click", automataSimulationStart);
+  if (weighted && weightedResult) {
+    input.addEventListener("input", function () { weightedResult.textContent = ""; });
+    weighted.addEventListener("click", function () {
+      var mode = automataSelectedType(), model = automataBuildModel();
+      if (mode !== "nfa" && mode !== "dfa") {
+        weightedResult.textContent = "Weighted simulation is available for NFA and DFA machines only.";
+        return;
+      }
+      var alphabet = automataAlphabet(model), report = automataAnalyze(model, mode, alphabet);
+      if (!report.valid) { weightedResult.textContent = "Cannot evaluate: " + report.errors.join(" "); return; }
+      var weights = automataWeightStatus(model, mode);
+      if (!weights.valid) { weightedResult.textContent = "Cannot evaluate: invalid " + weights.invalid.join(", ") + "."; return; }
+      model.alphabet = alphabet;
+      try {
+        if (input.value.length > 10000) throw new Error("Input is limited to 10,000 characters.");
+        var result = automataMinimumWeightedCost(model, input.value);
+        weightedResult.textContent = result.unbounded ? "Unbounded below: a reachable negative ε-cycle can lead to acceptance."
+          : result.accepted ? "Minimum accepting cost: " + result.costText + " (exact decimal arithmetic)."
+            : "Rejected: no accepting path.";
+        automataWeightedSimulationSignature = automataPanelSignature;
+      } catch (error) { weightedResult.textContent = "Cannot evaluate: " + error.message; }
+    });
+  }
   input.addEventListener("keydown", function (event) {
     if (event.key === "Enter") {
       event.preventDefault();

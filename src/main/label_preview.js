@@ -52,6 +52,24 @@ function labelPreviewLine(line, mode) {
   return entry;
 }
 
+function labelFallbackTypstFraction(expression) {
+  return /^frac\(\s*(?:[A-Za-z]|[0-9]+|[α-ωΑ-Ω])\s*,\s*(?:[A-Za-z]|[0-9]+|[α-ωΑ-Ω])\s*,?\s*\)$/.test(expression);
+}
+
+function labelPreviewFractionFallback(entry, originalError) {
+  if (entry.mode !== "typst" || originalError.labelSyntaxError ||
+      !labelFallbackTypstFraction(entry.expression)) return Promise.reject(originalError);
+  return Promise.resolve().then(function () { return TylaxConverter.load(); }).then(function () {
+    var latex = TylaxConverter.typstToLatex(entry.expression);
+    return labelPreviewFrame().then(function (frame) { return frame.renderLatexPreview(latex); });
+  }).then(function (image) {
+    return { image: image, scale: 2,
+      warning: originalError.message + " Showing a KaTeX approximation; Typst syntax has not been verified." };
+  }, function (fallbackError) {
+    throw new Error(originalError.message + " Browser fraction preview failed: " + fallbackError.message);
+  });
+}
+
 function labelPreviewProcessQueue() {
   var entry = labelPreviewQueue.shift();
   if (!entry) { labelPreviewRunning = false; return; }
@@ -120,10 +138,13 @@ function labelPreviewProcessQueue() {
       });
     }).finally(function () { clearTimeout(timeout); });
   }
-  work.then(function (result) {
-    entry.state = "ready";
+  work.catch(function (error) {
+    return labelPreviewFractionFallback(entry, error);
+  }).then(function (result) {
+    entry.state = result.warning ? "unavailable" : "ready";
     entry.image = result.image;
     entry.scale = result.scale;
+    if (result.warning) entry.message = result.warning;
   }, function (error) {
     entry.state = error.labelSyntaxError || error.name === "ParseError" ? "invalid" : "unavailable";
     entry.message = error.message || String(error);

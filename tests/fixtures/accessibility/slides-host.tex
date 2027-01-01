@@ -1,0 +1,24 @@
+\DocumentMetadata{lang=en-US,pdfstandard=ua-2,tagging=on,tagging-setup={math/setup={mathml-SE}}}
+\documentclass{ltx-talk}
+\usepackage{amsmath,tikz}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Slide prototype},pdfdisplaydoctitle}
+\begin{document}
+\begin{frame}
+\begin{tikzpicture}[remember picture,overlay,alt={Slide one: state q0 connects to q1 on a.}]
+\begin{scope}[shift={(current page.north west)}]
+\draw (2,-2) circle (.5) node {$q_0$};
+\draw[->] (2.5,-2) -- (3.5,-2) node[midway,above] {$a$};
+\draw (4,-2) circle (.5) node {$q_1$};
+\end{scope}
+\end{tikzpicture}
+\end{frame}
+\begin{frame}
+\begin{tikzpicture}[remember picture,overlay,alt={Slide two: state q1 loops on b.}]
+\begin{scope}[shift={(current page.north west)}]
+\draw (2,-3) circle (.5) node {$q_1$};
+\draw[->] (1.65,-2.65) to[out=120,in=60,looseness=8] node[above] {$b$} (2.35,-2.65);
+\end{scope}
+\end{tikzpicture}
+\end{frame}
+\end{document}

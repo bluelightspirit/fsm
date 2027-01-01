@@ -2,7 +2,7 @@
 <html lang="en">
 
 <head>
-  <title>Finite State Automata and Finite State Transducer Designer</title>
+  <title>Finite-State Machine Designer</title>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <script>
@@ -36,6 +36,8 @@
       --kbd-border: #d8d8d8;
       --kbd-text: #333333;
       --textarea-bg: #fafafa;
+      --limited-machine-bg: #fff0ef;
+      --limited-machine-border: #d3a09d;
       --error: #c00000;
       --canvas-bg: #ffffff;
       --canvas-fg: #000000;
@@ -63,6 +65,8 @@
         --kbd-border: #3a3a3a;
         --kbd-text: #dddddd;
         --textarea-bg: #161616;
+        --limited-machine-bg: #442b2b;
+        --limited-machine-border: #a06b6b;
         --error: #ff6b6b;
         --canvas-bg: #000000;
         --canvas-fg: #e6e6e6;
@@ -90,6 +94,8 @@
       --kbd-border: #3a3a3a;
       --kbd-text: #dddddd;
       --textarea-bg: #161616;
+      --limited-machine-bg: #442b2b;
+      --limited-machine-border: #a06b6b;
       --error: #ff6b6b;
       --canvas-bg: #000000;
       --canvas-fg: #e6e6e6;
@@ -287,6 +293,19 @@
 
     .fsm-list li:hover {
       background: var(--hover-bg);
+    }
+
+    .fsm-list li.example-category,
+    .fsm-list li.example-category:hover {
+      cursor: default;
+      background: transparent;
+      padding-top: 12px;
+    }
+
+    .example-category h4 {
+      margin: 0;
+      font-size: 12px;
+      overflow-wrap: anywhere;
     }
 
     .fsm-list li.active {
@@ -626,6 +645,21 @@
       font: inherit;
     }
 
+    .analysis-controls select option {
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .analysis-controls select.limited-machine,
+    .analysis-controls select option.limited-machine-option {
+      background: var(--limited-machine-bg);
+      color: var(--text);
+    }
+
+    .analysis-controls select.limited-machine {
+      border-color: var(--limited-machine-border);
+    }
+
     .analysis-actions {
       display: flex;
       flex-wrap: wrap;
@@ -698,6 +732,10 @@
     .analysis-muted {
       font-size: 11px;
       color: var(--text-muted);
+    }
+
+    #automata-weighted-result {
+      overflow-wrap: anywhere;
     }
 
     .analysis-help {
@@ -818,6 +856,10 @@
       gap: 6px;
     }
 
+    #extended-machine-loop-label[hidden] {
+      display: none;
+    }
+
     .export-formats strong {
       color: var(--text-muted);
       font-size: 12px;
@@ -835,9 +877,14 @@
       cursor: pointer;
     }
 
-    .export-formats button:hover {
+    .export-formats button:hover:not(:disabled) {
       background: var(--hover-bg);
       border-color: var(--border-strong);
+    }
+
+    .export-formats button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
     }
 
     .style-panel {
@@ -1104,7 +1151,7 @@
 
     .automata-type-grid {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
       gap: 8px;
       margin: 0 0 12px;
     }
@@ -1133,6 +1180,11 @@
     @media (max-width: 800px) {
       .automata-type-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    @media (max-width: 360px) {
+      .automata-type-grid {
+        grid-template-columns: 1fr;
       }
     }
 
@@ -1261,8 +1313,8 @@
 
 <body>
   <header>
-    <h1>Finite State Automata and Finite State Transducer Designer</h1>
-    <div class="subtitle">Design FSMs (FSAs/FSTs) in your browser · saved locally</div>
+    <h1>Finite-State Machine Designer</h1>
+    <div class="subtitle">Design finite-state machines (acceptors, transducers, probabilistic models &amp; ω-automata) in your browser · saved locally</div>
   </header>
 
   <main>
@@ -1312,7 +1364,7 @@
               <option value="dfa_minimized">DFA (minimized)</option>
             </select>
           </label>
-          <p class="example-setup-help">Label style applies to every example. Regex output applies to regex examples; built-in machines keep their designed type. “Suggested” uses ε-NFA for your own regex. Curated regexes use PythonRegex syntax.</p>
+          <p class="example-setup-help">Label style applies to regular examples; extended machine examples use Unicode labels. Regex output applies to regex examples; built-in machines keep their designed type. “Suggested” uses ε-NFA for your own regex. Curated regexes use PythonRegex syntax.</p>
           <label>Your regex
             <input id="example-regex-input" type="text" placeholder="e.g. (a|b)*abb" autocomplete="off" />
           </label>
@@ -1339,7 +1391,7 @@
           </details>
         </section>
         <div class="sidebar-note">Regex examples match whole strings; anchors are literal, <code>mi.....ft</code> exceeds the state limit, and patterns requiring a literal comma or control-character alphabet symbol are omitted.</div>
-        <h3 class="example-list-heading">Built-in FSM and regex examples</h3>
+        <h3 class="example-list-heading">Built-in examples by family</h3>
         <ul class="fsm-list" id="example-fsm-list" aria-label="Example FSMs"></ul>
       </section>
     </aside>
@@ -1416,29 +1468,46 @@
             <button id="btn-jxl">JPEG XL</button>
             <button id="btn-apng">APNG</button>
           </div>
-          <div class="export-format-row" role="group" aria-label="Validated machine exports">
-            <strong>Validated machine exports:</strong>
-            <button id="btn-pyfoma" hidden>PyFoma</button>
-            <button id="btn-pyformlang" hidden>Pyformlang</button>
-            <button id="btn-lean4" hidden>Lean 4</button>
-            <button id="btn-smt2" hidden>SMT-LIB2</button>
-            <button id="btn-jff" hidden>JFLAP (.jff)</button>
-            <button id="btn-dot-pyfoma" hidden>DOT (PyFoma)</button>
-            <button id="btn-dot-pyformlang" hidden>DOT (Pyformlang)</button>
+          <div class="export-formats" role="group" aria-label="Validated machine exports">
+            <div class="export-format-row" role="group" aria-label="Python machine exports">
+              <strong>Python machines:</strong>
+              <button id="btn-pyfoma" hidden>PyFoma</button>
+              <button id="btn-pyformlang" hidden>Pyformlang</button>
+              <button id="btn-pynini" hidden>Pynini</button>
+              <button id="btn-automatalib" aria-describedby="machine-export-availability" hidden>automata-lib</button>
+            </div>
+            <div class="export-format-row" role="group" aria-label="Other machine exports">
+              <strong>Other machines:</strong>
+              <button id="btn-xstate" aria-describedby="machine-export-availability" hidden>XState</button>
+              <button id="btn-lean4" hidden>Lean 4</button>
+              <button id="btn-smt2" hidden>SMT-LIB2</button>
+              <button id="btn-jff" hidden>JFLAP (.jff)</button>
+            </div>
+            <div class="export-format-row" role="group" aria-label="Graphviz DOT exports">
+              <strong>DOT styles:</strong>
+              <button id="btn-dot-pyfoma" hidden>DOT (PyFoma)</button>
+              <button id="btn-dot-pyformlang" hidden>DOT (Pyformlang)</button>
+              <button id="btn-dot-pynini" aria-describedby="machine-export-availability" hidden>DOT (Pynini)</button>
+              <button id="btn-dot-automatalib" aria-describedby="machine-export-availability" hidden>DOT (automata-lib)</button>
+            </div>
+            <span id="machine-export-availability" role="status" hidden style="font-size:0.85rem;opacity:0.75;"></span>
             <span style="font-size:0.85rem;opacity:0.75;">These export machine/source data; paper pages, margins, and columns do not apply.</span>
-            <span style="flex-basis: 100%; height: 2px;"></span>
-            <label id="pyfoma-weight-setting" hidden
-              title="PyFoma supports numeric transition and final-state weights; Pyformlang export is unweighted. Weights are edited separately from labels."><input
-                id="pyfoma-include-weights" type="checkbox" /> Weighted PyFoma export</label>
-            <span id="pyfoma-weight-help" style="font-size:0.85rem;opacity:0.75;">Unchecked = unweighted PyFoma; checked = weighted PyFoma. Canvas labels show weights only when this is checked, and update as you edit them. Set transition and final-state weights in States &amp; arrows; an arrow's weight applies to every symbol on it. Weighted labels render like PyFoma (for example, <code>a:x/1.0</code>). Pyformlang and other machine backends are unweighted and reject non-zero weights.</span>
-            <span style="flex-basis: 100%; height: 2px;"></span>
-            <label for="export-color-theme">Diagram export theme
-              <select id="export-color-theme">
-                <option value="light" selected>Light (default)</option>
-                <option value="dark">Dark</option>
-              </select>
-            </label>
-            <span style="font-size:0.85rem;opacity:0.75;">Light uses a white background; dark uses black. Custom state and arrow colors are preserved. LaTeX/Typst changes the page background and text color, including in pasted snippets. Machine exports are unaffected.</span>
+            <span style="font-size:0.85rem;opacity:0.75;">DOT exports are diagram styles inspired by these libraries, not native library output. Pynini and automata-lib DOT buttons follow their machine export availability.</span>
+            <div class="export-format-row">
+              <label id="pyfoma-weight-setting" hidden
+                title="PyFoma supports numeric transition and final-state weights; Pyformlang export is unweighted. Weights are edited separately from labels."><input
+                  id="pyfoma-include-weights" type="checkbox" /> Weighted PyFoma export</label>
+              <span id="pyfoma-weight-help" style="font-size:0.85rem;opacity:0.75;">Unchecked = unweighted PyFoma; checked = weighted PyFoma. Canvas labels show weights only when this is checked, and update as you edit them. Set transition and final-state weights in States &amp; arrows; an arrow's weight applies to every symbol on it. Weighted labels render like PyFoma (for example, <code>a:x/1.0</code>). Pyformlang and other machine backends are unweighted and reject non-zero weights.</span>
+            </div>
+            <div class="export-format-row">
+              <label for="export-color-theme">Diagram export theme
+                <select id="export-color-theme">
+                  <option value="light" selected>Light (default)</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+              <span style="font-size:0.85rem;opacity:0.75;">Light uses a white background; dark uses black. Custom state and arrow colors are preserved. LaTeX/Typst changes the page background and text color, including in pasted snippets. Machine exports are unaffected.</span>
+            </div>
           </div>
         </div>
       </section>
@@ -1533,7 +1602,9 @@
               <code>$\Sigma \setminus \{a,b\}$</code>.</li>
             <li><b>Compiler previews:</b> KaTeX checks and previews LaTeX math in the browser. The local Python server
               can check and preview Typst math using the optional <code>typst</code> package. If a preview is unavailable,
-              validation reports why and the lightweight renderer remains available. KaTeX supports only a subset of
+              validation reports why and the lightweight renderer remains available. Simple fractions like
+              <code>frac(a,b)</code> can instead use a Tylax/KaTeX approximation if those browser assets are available;
+              this does not validate Typst syntax. KaTeX supports only a subset of
               LaTeX; rejection may mean unsupported syntax, not invalid LaTeX. Preview uses normalized label math, not
               the complete exported document. Typst preview excludes embedded code, comments, raw text and extra math
               delimiters; quoted literal symbols remain available. LaTeX and Typst previews use the selected text size,
@@ -1573,10 +1644,10 @@
               <code>c\\a</code> is equivalent to <code>c,a</code> in LaTeX mode.</li>
             <li><b>PyFoma and Pyformlang exports:</b> Export NFA, DFA, Moore, or Mealy machines as Python source using
               either library. Source exports (<code>.tex</code>, <code>.typ</code>, <code>.md</code>,
-              <code>.py</code>, <code>.lean</code>, <code>.dot</code>) embed an importable
+              <code>.py</code>, <code>.mjs</code>, <code>.lean</code>, <code>.dot</code>) embed an importable
               <code>fsm-data</code> snapshot comment. Its JSON includes the
               explicit alphabet input (<code>automataAlphabet</code>), machine type, label modes, caption settings,
-              and diagram data; importing reads that comment only and does not execute Python/Lean code. An empty
+              and diagram data; importing reads that comment only and does not execute Python, JavaScript, or Lean code. An empty
               explicit alphabet remains empty so the app infers it from transitions. PyFoma offers weighted and
               unweighted exports: enable <b>Weighted PyFoma export</b> and enter transition/final-state weights in
               <i>States &amp; arrows</i>. Weights are separate from labels, preserving <code>a/accept</code> for Mealy
@@ -1595,6 +1666,20 @@
                 PyFoma export</a>. This app uses <code>a/accept</code> for Mealy labels; the linked designer's colon
               syntax (<code>a:output</code>) is its own format. PyFoma is installed by
               <code>python -m pip install -r requirements.txt</code>.
+            </li>
+            <li><b>PyFoma / Pyformlang symbol limits:</b> Pyformlang reserves the transducer output
+              <code>epsilon</code> for empty output. PyFoma uses <code>\.</code> for a literal dot and renders
+              it as <code>\.</code> in <code>apply()</code>; a separate backslash-dot symbol and flag diacritics
+              such as <code>[[$A=x]]</code> are rejected. Use input token lists to distinguish multi-character
+              symbols. These restrictions do not disable the entire machine type.
+            </li>
+            <li><b>XState, Pynini, and automata-lib exports:</b> XState v5 exports deterministic DFAs,
+              marking accepting states with the <code>accepting</code> tag rather than final states. Reserved and
+              wildcard event names are rejected. automata-lib exports DFA/NFA with one-character input symbols.
+              Pynini exports unweighted DFA/NFA and Moore/Mealy as FSTs with atomic input and output symbol tables;
+              Moore's initial output uses an epsilon-input arc. Unsupported types, symbols, and nonzero weights are
+              rejected. Re-import restores the embedded diagram snapshot, not arbitrary external code or later code edits.
+              These libraries are optional and are only needed to run their exported source.
             </li>
             <li><b>Cheat sheets:</b> <a href="https://wch.github.io/latexsheet/" target="_blank"
                 rel="noopener">LaTeX</a> &middot; <a href="https://github.com/mewmew/typst-cheat-sheet" target="_blank"
@@ -1638,13 +1723,29 @@
 
       <div class="help">
         <h3>Automaton types</h3>
-        <p class="automata-overview"><b>Acceptors and transducers:</b> FSAs accept or reject input strings. FSTs also
-          produce outputs, describing relations between inputs and outputs. Choose the machine type in <i>Machine
-            properties</i>.</p>
+        <p class="automata-overview">All these models have finitely many control states. Acceptors recognize words,
+          transducers describe input/output relations, and probabilistic models assign probabilities. Choose a type
+          in <i>Machine properties</i>.</p>
         <div class="automata-type-grid">
+          <div class="automata-type-card"><b>Generalized NFA</b>
+            <p>Transitions carry regular expressions, rather than only individual symbols.</p>
+          </div>
+          <div class="automata-type-card"><b>Two-way DFA / NFA</b>
+            <p>The input head can move left, right, or stay between two endmarkers.</p>
+          </div>
+          <div class="automata-type-card"><b>Alternating automaton</b>
+            <p>Existential states choose a successor; universal states require every successor to accept.</p>
+          </div>
+          <div class="automata-type-card"><b>Weighted DFA / NFA</b>
+            <p>Transition and final weights give path costs; simulation can find a minimum accepting cost.</p>
+          </div>
           <div class="automata-type-card"><b>DFA</b>
             <p>Each state has one next state for each input symbol. No ε transitions; double-ring states accept.</p>
           </div>
+          <div class="automata-type-card"><b>Partial DFA</b><p>Deterministic transitions; a missing transition rejects.</p></div>
+          <div class="automata-type-card"><b>Unambiguous NFA</b><p>Every accepted word has exactly one accepting run, including ε transitions.</p></div>
+          <div class="automata-type-card"><b>Acyclic DFA</b><p>A deterministic graph with no directed cycles recognizes a finite language.</p></div>
+          <div class="automata-type-card"><b>Reversible DFA</b><p>For each symbol, at most one state leads to a given target.</p></div>
           <div class="automata-type-card"><b>NFA</b>
             <p>An input can lead to zero, one, or several next states. ε transitions are allowed; any accepting path
               accepts.</p>
@@ -1656,8 +1757,43 @@
             <p>Outputs belong to transitions: <code>a/accept</code>, <code>b/reject</code>. Separate alternatives with
               commas.</p>
           </div>
+          <div class="automata-type-card"><b>Nondeterministic FST</b>
+            <p>Several input/output paths may exist; each tape may use ε. Mark accepting states.</p>
+          </div>
+          <div class="automata-type-card"><b>Nondeterministic Mealy</b>
+            <p>One input may lead to several transitions, each with its own output. All reached states can stop.</p>
+          </div>
+          <div class="automata-type-card"><b>Nondeterministic Moore</b>
+            <p>One input may lead to several states; each state emits an output, including at the start.</p>
+          </div>
+          <div class="automata-type-card"><b>Markov chain</b>
+            <p>Initial-state and transition probabilities define probabilities of finite state paths.</p>
+          </div>
+          <div class="automata-type-card"><b>Hidden Markov model</b>
+            <p>States have transition and emission probabilities; observations can have several hidden paths.</p>
+          </div>
+          <div class="automata-type-card"><b>Büchi automaton</b>
+            <p>Accepts an infinite word if some run visits accepting states infinitely often.</p>
+          </div>
+          <div class="automata-type-card"><b>co-Büchi automaton</b>
+            <p>Accepts if some run eventually stays among the marked states.</p>
+          </div>
+          <div class="automata-type-card"><b>Parity automaton</b>
+            <p>Accepts if the smallest priority seen infinitely often is even.</p>
+          </div>
+          <div class="automata-type-card"><b>Rabin automaton</b>
+            <p>Accepts if some pair has finitely many E visits and infinitely many F visits.</p>
+          </div>
+          <div class="automata-type-card"><b>Streett automaton</b>
+            <p>For every pair, infinitely many E visits require infinitely many F visits.</p>
+          </div>
         </div>
-        <p><b>Output and acceptance:</b> Moore/Mealy exports include all output paths. For conversion to an acceptor,
+        <p><b>Type 3 and beyond:</b> The Chomsky hierarchy classifies unweighted finite-word languages. The
+          input and output domains of finite-state transducers are regular; their full input/output relations and
+          probabilities carry additional information. Positive-probability finite-path support is regular.
+          These infinite-word automata recognize ω-regular languages, not ordinary Type 3 finite-word languages.
+          Not every nondeterministic transducer can be determinized.</p>
+        <p><b>Output and acceptance:</b> Deterministic Moore/Mealy exports include all output paths. For conversion to an acceptor,
           the exact lowercase output <code>accept</code> marks acceptance; double-ring markers do not determine it.</p>
         <p><b>References:</b> <a href="https://dsacl3-2019.github.io/slides/fst.pdf#page=28" target="_blank"
             rel="noopener">FSA vs. FST (slide 28)</a> · <a href="https://jn.inf.ethz.ch/education/script/chapter3.pdf"
@@ -1742,6 +1878,9 @@
           <a href="https://developers.google.com/speed/webp" target="_blank" rel="noopener">WebP</a> ·
           <a href="https://mhulden.github.io/pyfoma/" target="_blank" rel="noopener">PyFoma</a> ·
           <a href="https://pyformlang.readthedocs.io/en/latest/" target="_blank" rel="noopener">Pyformlang</a> ·
+          <a href="https://github.com/kylebgorman/pynini" target="_blank" rel="noopener">Pynini</a> ·
+          <a href="https://github.com/caleb531/automata" target="_blank" rel="noopener">automata-lib</a> ·
+          <a href="https://stately.ai/docs/xstate" target="_blank" rel="noopener">XState</a> ·
           <a href="https://lean-lang.org/" target="_blank" rel="noopener">Lean 4</a> ·
           <a href="https://smt-lib.org/" target="_blank" rel="noopener">SMT-LIB 2</a> ·
           <a href="https://github.com/Z3Prover/z3" target="_blank" rel="noopener">Z3</a> ·
@@ -1750,6 +1889,8 @@
             rel="noopener">JFLAP (.jff)</a> ·
           <a href="https://graphviz.org/doc/info/lang.html" target="_blank" rel="noopener">DOT (PyFoma)</a> ·
           <a href="https://graphviz.org/doc/info/lang.html" target="_blank" rel="noopener">DOT (Pyformlang)</a> ·
+          <a href="https://graphviz.org/doc/info/lang.html" target="_blank" rel="noopener">DOT (Pynini)</a> ·
+          <a href="https://graphviz.org/doc/info/lang.html" target="_blank" rel="noopener">DOT (automata-lib)</a> ·
           <a href="https://github.com/automatarium/automatarium" target="_blank" rel="noopener">Automatarium (modern JFLAP)</a>.
         </p>
       </div>
@@ -1764,13 +1905,32 @@
       <div class="analysis-muted">Turn this off to hide automatic diagnostics. Use Validate for an on-demand check; exports still enforce machine requirements.</div>
       <div class="analysis-controls">
         <label>Machine type
-          <select id="automata-type">
-            <option value="dfa">DFA</option>
-            <option value="nfa">NFA (ε allowed)</option>
+          <select id="automata-type" aria-describedby="automata-support-note">
             <option value="moore">Moore machine</option>
             <option value="mealy">Mealy machine</option>
+            <option value="dfa" selected>DFA</option>
+            <option value="nfa">NFA (ε allowed)</option>
+            <option value="partial-dfa" class="limited-machine-option">Partial DFA (limited)</option>
+            <option value="unambiguous-nfa" class="limited-machine-option">Unambiguous NFA (limited)</option>
+            <option value="acyclic-dfa" class="limited-machine-option">Acyclic DFA (limited)</option>
+            <option value="reversible-dfa" class="limited-machine-option">Reversible DFA (limited)</option>
+            <option value="gnfa" class="limited-machine-option">Generalized NFA (limited)</option>
+            <option value="2dfa" class="limited-machine-option">Two-way DFA (limited)</option>
+            <option value="2nfa" class="limited-machine-option">Two-way NFA (limited)</option>
+            <option value="afa" class="limited-machine-option">Alternating finite automaton (limited)</option>
+            <option value="nfst" class="limited-machine-option">Nondeterministic FST (limited)</option>
+            <option value="nmealy" class="limited-machine-option">Nondeterministic Mealy machine (limited)</option>
+            <option value="nmoore" class="limited-machine-option">Nondeterministic Moore machine (limited)</option>
+            <option value="buchi" class="limited-machine-option">Büchi automaton (limited)</option>
+            <option value="cobuchi" class="limited-machine-option">co-Büchi automaton (limited)</option>
+            <option value="parity" class="limited-machine-option">Parity automaton (limited)</option>
+            <option value="rabin" class="limited-machine-option">Rabin automaton (limited)</option>
+            <option value="streett" class="limited-machine-option">Streett automaton (limited)</option>
+            <option value="markov" class="limited-machine-option">Markov chain (limited)</option>
+            <option value="hmm" class="limited-machine-option">Hidden Markov model (limited)</option>
           </select>
         </label>
+        <div class="analysis-muted" id="automata-support-note">Red tint and “limited” mark newer models with less testing and limited support; their verification may be less reliable. DFA, NFA, Moore, and Mealy have broader testing and conversions.</div>
         <label>Alphabet (comma-separated)
           <input id="automata-alphabet" type="text" placeholder="Inferred from arrow labels" autocomplete="off" />
         </label>
@@ -1783,6 +1943,21 @@
       <div class="analysis-summary" id="automata-summary">Read the current states and arrows.</div>
       <div class="analysis-results" id="automata-results" aria-live="polite"></div>
       <hr class="analysis-separator" />
+      <section id="extended-machine-panel" hidden aria-label="Extended machine evaluation">
+        <h3 id="extended-machine-heading">Evaluate machine</h3>
+        <div class="analysis-muted" id="extended-machine-help"></div>
+        <div class="analysis-controls">
+          <label id="extended-machine-input-label">Input
+            <input id="extended-machine-input" type="text" autocomplete="off" />
+          </label>
+          <label id="extended-machine-loop-label" hidden>Repeating loop (nonempty)
+            <input id="extended-machine-loop" type="text" autocomplete="off" />
+          </label>
+          <div class="analysis-actions"><button id="extended-machine-run" type="button">Evaluate</button></div>
+          <div id="extended-machine-result" class="analysis-muted" role="status" aria-live="polite"></div>
+        </div>
+        <hr class="analysis-separator" />
+      </section>
       <h3>Simulate input (NFA / DFA)</h3>
       <div class="analysis-controls">
         <label>Input symbols
@@ -1797,6 +1972,9 @@
         </div>
         <div class="analysis-muted" id="automata-simulation-status" role="status" aria-live="polite">Start a simulation to see the trace.</div>
         <ol class="simulation-trace" id="automata-simulation-trace"></ol>
+        <div class="analysis-muted">For weighted DFA/NFA, edit weights in States &amp; arrows; enable Weighted PyFoma export to show them on the diagram. The minimum-cost calculation uses the saved weights even when export is unchecked, adds transition and final weights, and takes the minimum over accepting paths; weights are not probabilities.</div>
+        <div class="analysis-actions"><button id="automata-weighted-run" type="button">Calculate minimum weighted cost</button></div>
+        <div class="analysis-muted" id="automata-weighted-result" role="status" aria-live="polite"></div>
       </div>
       <hr class="analysis-separator" />
       <h3>Regex → automaton</h3>
@@ -1871,8 +2049,7 @@
         </label>
         <div class="analysis-actions"><button id="automata-convert" type="button">Convert machine</button></div>
       </div>
-      <div class="analysis-muted" id="automata-convert-note">Moore/Mealy acceptance is based on the exact output
-        <code>accept</code>. Expand for conversion details.</div>
+      <div class="analysis-muted" id="automata-convert-note">Conversion creates a separate machine and cannot preserve nonzero weights; set them to zero first. Moore/Mealy acceptance uses the exact output <code>accept</code>. Expand for details.</div>
       <details class="analysis-help">
         <summary>Conversion behavior</summary>
         <ul>
@@ -1940,13 +2117,22 @@
         <ul>
           <li>Lean checks complete, deterministic transition tables for DFAs, Moore machines, and Mealy machines; Moore
             states and Mealy transitions must have output labels.</li>
-          <li>All machine types are checked for start states and valid transition endpoints. This is a structural
-            check, not a proof that a generated machine recognizes its source regex.</li>
+          <li>Extended acceptors and transducers are checked for valid starts, endpoints, input symbols, and their
+            mode-specific directions, branching roles, or outputs. Two-way DFAs are checked for determinism but need
+            not be complete. GNFA regex syntax is parsed in Python; Lean checks the encoded symbols.</li>
+          <li>For Markov models and HMMs, Python parses labels and Lean checks probability ranges and exact decimal
+            row sums within 1e-9. Start and accepting markers are ignored. The browser uses floating-point arithmetic,
+            so results may differ at the tolerance boundary.</li>
+          <li>For weighted DFA/NFA/Moore/Mealy, Python parses the weights; Lean checks the encoded weight count and positive
+            denominator, not the translation or any weighted minimum cost. Invalid active weights block this Lean check even when
+            weighted export is off.</li>
           <li>Validate runs in the browser; Lean first uses a Python input preflight. Neither button independently
             checks grammar equivalence or compares the diagram with Pyformlang or PyFoma. Lean is optional and does
             not override editor validation.</li>
-          <li>Lean structural checks allow up to 512 states, 128 alphabet symbols, and 2,048 transitions; deterministic
-            machines are also limited to 2,048 state/symbol pairs.</li>
+          <li>Lean structural checks allow up to 512 states, 128 alphabet symbols, and 2,048 transitions; ordinary
+            deterministic machines are also limited to 2,048 state/symbol pairs. Lean numeric checks allow 128
+            digits and exponent magnitude 128. GNFA regexes allow 2,048 literal occurrences for Lean checking;
+            HMMs allow 2,048 emission entries.</li>
           <li>Install optional Lean support with <code>python -m pip install -r requirements-lean.txt</code>.</li>
         </ul>
       </details>
@@ -1979,11 +2165,17 @@
     by <a href="https://github.com/Aunsiels" target="_blank" rel="noopener">Aunsiels</a>
     · <a href="https://mhulden.github.io/pyfoma/" target="_blank" rel="noopener">PyFoma</a>
     by <a href="https://github.com/mhulden" target="_blank" rel="noopener">Mans Hulden</a>
+    · <a href="https://github.com/kylebgorman/pynini" target="_blank" rel="noopener">Pynini</a>
+    by <a href="https://github.com/kylebgorman" target="_blank" rel="noopener">Kyle Gorman</a>
+    · <a href="https://github.com/caleb531/automata" target="_blank" rel="noopener">automata-lib</a>
+    by <a href="https://github.com/caleb531" target="_blank" rel="noopener">Caleb Evans</a>
     <br />Lean 4 checks use the core <code>Init</code> library through optional PyPantograph support; neither Mathlib
     nor CSLib is required.
     <br />Formal-language tools (non-Python):
     <a href="https://github.com/leanprover/lean4" target="_blank" rel="noopener">Lean 4</a>
     by <a href="https://github.com/leanprover" target="_blank" rel="noopener">leanprover</a>
+    · <a href="https://stately.ai/docs/xstate" target="_blank" rel="noopener">XState</a>
+    by <a href="https://github.com/davidkpiano" target="_blank" rel="noopener">David Khourshid</a>
     · <a href="https://smt-lib.org/" target="_blank" rel="noopener">SMT-LIB2</a>
     by <a href="https://github.com/SMT-LIB" target="_blank" rel="noopener">SMT-LIB Initiative</a>
     · <a href="https://github.com/Z3Prover/z3" target="_blank" rel="noopener">Z3</a>

@@ -37,6 +37,14 @@ backends are unweighted; an export with non-zero weights is rejected rather
 than losing them. Diagram exports show PyFoma-style weighted labels when
 **Weighted PyFoma export** is enabled; the original label text is retained.
 
+Pyformlang reserves the FST output token `epsilon` for empty output, so the
+export rejects it as a literal output. PyFoma treats `.` as a wildcard and
+uses `\.` for a literal dot. The export maps the diagram's `.` to that
+token and rejects a separate backslash-dot symbol or a flag diacritic such as
+`[[$A=x]]`, which PyFoma would otherwise interpret specially. PyFoma's
+`apply()` renders the literal dot as `\.`; use a token list as input when
+multi-character symbols need to remain distinct.
+
 ## Checks run
 
 Environment: Python 3.11.9 and PyFoma 1.1.1, installed in a temporary
@@ -68,4 +76,11 @@ weights; unweighted source explicitly sets final weights to zero. Install the pr
 
 ```bash
 python -m pip install -r requirements.txt
+```
+
+Re-run the generated-machine and reserved-symbol cases with:
+
+```bash
+python -m unittest tests.test_transducer_exports -v
+node --test tests/test_pyfoma_export.js
 ```

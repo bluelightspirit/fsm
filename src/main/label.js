@@ -588,7 +588,8 @@ function labelCanvasWidth(c, text, mode, interpretLineBreaks, fontSize) {
   var layout = labelCanvasLayout(text, mode, interpretLineBreaks, null, true);
   var preview = typeof labelCompilerCheck === "function" ? labelCompilerCheck(text, mode || "latex", interpretLineBreaks) : null;
   return layout.segments.reduce(function (width, segments, index) {
-    var entry = preview && preview.state === "ready" && preview.entries[index];
+    var entry = preview && preview.state !== "invalid" && preview.entries[index] &&
+      preview.entries[index].image && preview.entries[index];
     return Math.max(width, entry ? entry.image.width / entry.scale * fontSize / 24 : richTextWidth(c, segments, fontSize));
   }, 0);
 }

@@ -49,6 +49,89 @@ class Validation(unittest.TestCase):
             with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "2,048 state/symbol pairs"):
                 _lean_source(machine, alphabet, kind)
 
+    def test_extended_regex_and_probability_preflight(self):
+        gnfa = dfa(edges=[{"from": 0, "to": 0, "symbol": "(a|b)*"}])
+        self.assertIn("input_symbols_valid", _lean_source(gnfa, ["a", "b"], "gnfa"))
+        with self.assertRaisesRegex(ValueError, "operand"):
+            _lean_source(dfa(edges=[{"from": 0, "to": 0, "symbol": "a|"}]), ["a"], "gnfa")
+        with self.assertRaisesRegex(ValueError, "missing from the alphabet"):
+            _lean_source(gnfa, ["a"], "gnfa")
+        markov = {"nodes": [{"name": "A/1"}], "starts": [], "accepts": [],
+                  "edges": [{"from": 0, "to": 0, "symbol": "1"}]}
+        self.assertIn("initials_normalized", _lean_source(markov, [], "markov"))
+        markov["nodes"][0]["name"] = "A/1e-999999"
+        with self.assertRaisesRegex(ValueError, "128 decimal digits"):
+            _lean_source(markov, [], "markov")
+        repeated = {"from": 0, "to": 0, "symbol": "a" * 512}
+        with self.assertRaisesRegex(ValueError, "2,048 literal"):
+            _lean_source(dfa(edges=[repeated] * 5), ["a"], "gnfa")
+        alphabet = [f"s{i}" for i in range(128)]
+        emissions = "|".join(f"{symbol}:0" for symbol in alphabet)
+        hmm = {"nodes": [{"name": f"q{i}/0/{emissions}"} for i in range(17)],
+               "starts": [], "accepts": [], "edges": []}
+        with self.assertRaisesRegex(ValueError, "2,048 emission"):
+            _lean_source(hmm, alphabet, "hmm")
+
+    def test_weighted_preflight_is_explicit(self):
+        machine = dfa(nodes=[{"finalWeight": "-0.25"}],
+                      edges=[{"from": 0, "to": 0, "symbol": "a", "weight": "1.5"}])
+        source = _lean_source(machine, ["a"], "dfa", include_weights=True)
+        self.assertIn("weightDenominator", source)
+        self.assertIn("weightNumerators", source)
+        machine["edges"][0]["weight"] = "invalid"
+        with self.assertRaisesRegex(ValueError, "Invalid decimal weight"):
+            _lean_source(machine, ["a"], "dfa", include_weights=True)
+        for kind in ("nfa", "moore", "mealy"):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "Invalid decimal weight"):
+                _lean_source(machine, ["a"], kind, include_weights=True)
+
+    def test_omega_acceptance_annotations(self):
+        parity = dfa(nodes=[{"name": "q0/2"}])
+        self.assertIn("priorities_valid", _lean_source(parity, ["a"], "parity"))
+        for label in ("q0", "q0/-1", "q0/32", "q0/01", "q0/2.5"):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                _lean_source(dfa(nodes=[{"name": label}]), ["a"], "parity")
+        for kind in ("rabin", "streett"):
+            source = _lean_source(dfa(nodes=[{"name": "q0/E1|F2"}]), ["a"], kind)
+            self.assertIn("memberships_valid", source)
+            self.assertIn("[(0, 1, 0), (0, 2, 1)]", source)
+            for label in ("q0", "q0/", "q0/E0", "q0/F33", "q0/E1|E1", "q0/E1||F1"):
+                with self.subTest(kind=kind, label=label), self.assertRaises(ValueError):
+                    _lean_source(dfa(nodes=[{"name": label}]), ["a"], kind)
+
+    def test_unambiguous_nfa_preflight_handles_epsilon_runs(self):
+        machine = {"nodes": [{}, {}, {}], "starts": [0], "accepts": [2],
+                   "edges": [{"from": 0, "to": 1, "symbol": "ε"},
+                             {"from": 1, "to": 2, "symbol": "a"}]}
+        self.assertIn("input_symbols_valid", _lean_source(machine, ["a"], "unambiguous-nfa"))
+        machine["edges"].append({"from": 0, "to": 2, "symbol": "a"})
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            _lean_source(machine, ["a"], "unambiguous-nfa")
+        machine["edges"] = [{"from": 0, "to": 0, "symbol": "ε"},
+                            {"from": 0, "to": 2, "symbol": "a"}]
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            _lean_source(machine, ["a"], "unambiguous-nfa")
+        machine["edges"].pop()
+        self.assertIn("input_symbols_valid", _lean_source(machine, ["a"], "unambiguous-nfa"))
+
+    def test_unambiguity_preflight_matches_small_run_enumeration(self):
+        from lean_extended import _unambiguous
+        possible = [(source, target, symbol) for source in range(2) for target in range(2)
+                    for symbol in ("ε", "a")]
+        for mask in range(256):
+            edges = [{"from": source, "to": target, "symbol": symbol}
+                     for i, (source, target, symbol) in enumerate(possible) if mask & (1 << i)]
+            queue = [(0, "", 0)]
+            counts = {}
+            for state, word, depth in queue:
+                if state == 1:
+                    counts[word] = counts.get(word, 0) + 1
+                if depth < 8:
+                    queue.extend((edge["to"], word + ("" if edge["symbol"] == "ε" else "a"), depth + 1)
+                                 for edge in edges if edge["from"] == state)
+            self.assertEqual(_unambiguous([{}, {}], [0], [1], edges),
+                             not any(count > 1 for count in counts.values()), f"edge mask {mask}")
+
     def test_dfa_verification_source_builds(self):
         self.assertIn("pythonDfaNumStates : Nat := 5", build_dfa_verification_source("(a+b)*abb"))
 

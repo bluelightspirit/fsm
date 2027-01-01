@@ -34,6 +34,71 @@ def export(model, kind, weighted=False):
 
 
 class TransducerExports(unittest.TestCase):
+    def test_weighted_nfa_minimum_matches_pyfoma(self):
+        model = {
+            "nodes": [{"finalWeight": "0"}, {"finalWeight": "3"}, {"finalWeight": "-1"}],
+            "starts": [0], "accepts": [1, 2], "alphabet": ["a"],
+            "edges": [
+                {"from": 0, "to": 1, "symbol": "a", "weight": "1"},
+                {"from": 0, "to": 2, "symbol": "ε", "weight": "0.5"},
+                {"from": 2, "to": 2, "symbol": "a", "weight": "2"},
+            ],
+        }
+        fst = export(model, "nfa", weighted=True)["pyfoma"]
+        simulation = r"""
+const fs = require("node:fs"), vm = require("node:vm"), c = {};
+vm.runInNewContext(fs.readFileSync("src/main/simulation.js", "utf8"), c);
+const model = JSON.parse(process.argv[1]);
+console.log(JSON.stringify(c.automataMinimumWeightedCost(model, process.argv[2])));
+"""
+        for word in ("", "a", "aa"):
+            result = json.loads(subprocess.check_output(
+                ["node", "-e", simulation, json.dumps(model), word], cwd=ROOT, text=True,
+            ))
+            pyfoma_costs = [weight for _, weight in fst.apply(word, weights=True)]
+            self.assertEqual(result["accepted"], bool(pyfoma_costs))
+            if pyfoma_costs:
+                self.assertAlmostEqual(float(result["costText"]), min(pyfoma_costs))
+
+    def test_dfa_exports_preserve_acceptance_after_leaving_final_state(self):
+        model = {
+            "nodes": [{}, {}], "starts": [0], "accepts": [1],
+            "edges": [
+                {"from": 0, "to": 1, "symbol": "a"},
+                {"from": 1, "to": 0, "symbol": "a"},
+            ],
+        }
+        machines = export(model, "dfa")
+        for word, accepted in (("", False), ("a", True), ("aa", False), ("aaa", True), ("b", False)):
+            self.assertEqual(machines["pyformlang"].accepts(list(word)), accepted)
+            self.assertEqual(bool(list(machines["pyfoma"].apply(word))), accepted)
+
+    def test_literal_dot_is_not_a_pyfoma_wildcard(self):
+        model = {
+            "nodes": [{}, {}], "starts": [0], "accepts": [1],
+            "edges": [{"from": 0, "to": 1, "symbol": "."}],
+        }
+        for kind in ("dfa", "nfa"):
+            with self.subTest(kind=kind):
+                machines = export(model, kind)
+                self.assertTrue(machines["pyformlang"].accepts(["."]))
+                self.assertFalse(machines["pyformlang"].accepts(["z"]))
+                self.assertEqual(list(machines["pyfoma"].apply(".", tokenize_outputs=True)), [[r"\."]])
+                self.assertEqual(list(machines["pyfoma"].apply("z")), [])
+
+    def test_literal_dot_in_transducer_input_and_output(self):
+        for kind in ("mealy", "moore"):
+            with self.subTest(kind=kind):
+                model = {
+                    "nodes": [{"output": "."}, {"output": "."}], "starts": [0], "accepts": [],
+                    "edges": [{"from": 0, "to": 1, "symbol": "./." if kind == "mealy" else "."}],
+                }
+                machines = export(model, kind)
+                self.assertEqual(list(machines["pyformlang"].translate(["."])), [["."] * (2 if kind == "moore" else 1)])
+                self.assertEqual(list(machines["pyfoma"].apply("z")), [])
+                outputs = list(machines["pyfoma"].apply(".", tokenize_outputs=True))
+                self.assertEqual(outputs, [[r"\."] * (2 if kind == "moore" else 1)])
+
     def test_epsilon_nfa_exports_preserve_language_and_zero_weights(self):
         model = {
             "nodes": [{}, {}], "starts": [0], "accepts": [1],
@@ -48,6 +113,20 @@ class TransducerExports(unittest.TestCase):
             self.assertEqual(list(machines["pyfoma"].apply(word, weights=True)), [(word, 0.0)])
         self.assertFalse(machines["pyformlang"].accepts(["b"]))
         self.assertEqual(list(machines["pyfoma"].apply("b")), [])
+
+    def test_nfa_preserves_nondeterministic_branches(self):
+        model = {
+            "nodes": [{}, {}, {}], "starts": [0], "accepts": [2],
+            "edges": [
+                {"from": 0, "to": 1, "symbol": "a"},
+                {"from": 0, "to": 2, "symbol": "a"},
+                {"from": 1, "to": 2, "symbol": "b"},
+            ],
+        }
+        machines = export(model, "nfa")
+        for word, accepted in (("", False), ("a", True), ("ab", True), ("b", False), ("aa", False)):
+            self.assertEqual(machines["pyformlang"].accepts(list(word)), accepted)
+            self.assertEqual(bool(list(machines["pyfoma"].apply(word))), accepted)
 
     def test_both_libraries_export_all_mealy_and_moore_outputs(self):
         for kind in ("mealy", "moore"):

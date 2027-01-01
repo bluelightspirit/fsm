@@ -21,6 +21,11 @@ vm.runInThisContext(
   { filename: "src/export_as/pyfoma.js" },
 );
 
+vm.runInThisContext(
+  fs.readFileSync(path.join(__dirname, "../src/export_as/pyformlang.js"), "utf8"),
+  { filename: "src/export_as/pyformlang.js" },
+);
+
 const exporter = new ExportAsPyFoma();
 
 test("weighted PyFoma export preserves transition and final-state weights", () => {
@@ -71,6 +76,26 @@ test("weighted PyFoma export rejects invalid weights", () => {
   };
 
   assert.throws(() => exporter.toPyFoma(model, "nfa", true), /finite numeric weight/);
+});
+
+test("PyFoma rejects reserved backslash-dot and flag symbols", () => {
+  for (const symbol of ["\\.", "[[$A=x]]", "[[$A=]]", "[[!$A]]", "[[$α=β]]"]) {
+    const model = {
+      nodes: [{}, {}], starts: [0], accepts: [1],
+      edges: [{ from: 0, to: 1, symbol }],
+    };
+    assert.throws(() => exporter.toPyFoma(model, "dfa", false), /reserves|flag diacritic/);
+  }
+});
+
+test("Pyformlang rejects its reserved epsilon output token", () => {
+  for (const kind of ["moore", "mealy"]) {
+    const model = {
+      nodes: [{ output: "epsilon" }], starts: [0], accepts: [],
+      edges: [{ from: 0, to: 0, symbol: "a/epsilon" }],
+    };
+    assert.throws(() => new ExportAsPyformlang().toPyformlang(model, kind), /reserves.*epsilon/);
+  }
 });
 
 test("weight validation distinguishes zero, non-zero, and invalid values", () => {

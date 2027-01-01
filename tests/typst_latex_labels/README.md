@@ -29,13 +29,18 @@ Tylax WASM files available as described below. Then run from the repository root
 node tests/typst_latex_labels/label_roundtrip.mjs
 ```
 
-The script requires CeTZ 0.4.2 and MiTeX 0.2.8 in Typst's package cache, and
-reports the following observed limitations rather than treating them as successful
-round trips:
+The script requires CeTZ 0.4.2 and MiTeX 0.2.8 in Typst's package cache.
+The editor converts ordinary Typst `vec(a,b)` calls into parenthesized LaTeX
+matrices before passing them through Tylax, including nested vectors. Named
+vector options, comments and raw text inside vectors are not supported for LaTeX export:
+the export reports an error instead of silently changing them. Other Tylax and
+MiTeX constructs can still have conversion limitations.
 
-- Tylax converts Typst `vec(a,b)` to `\vec{a}{b}`, not a two-element vector.
-- When typst-py or the local server is unavailable, the fallback canvas parser
-  treats Typst `frac(a,b)` as text. Native Typst export preserves the fraction.
+When typst-py or the local server is unavailable, simple fractions such as
+`frac(a,b)` can use a Tylax/KaTeX browser preview if both dependencies are
+available. This is an approximation, not a Typst syntax check; the validator
+continues to report the unavailable compiler. More complex fractions still
+use the lightweight text renderer. Native Typst export preserves the source.
 
 Unicode Greek letters including `α` are mapped to standard LaTeX commands for
 MiTeX; the round-trip fixture compiles representative letters and variants.

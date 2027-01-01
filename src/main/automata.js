@@ -3,6 +3,7 @@ var automataPanelSignature = "";
 var automataPanelWorkspaceId = null;
 var automataStatusMessage = "";
 var automataManualValidationVisible = false;
+var automataLeanCheckInFlight = false;
 var automataLiveValidationStorageKey = "fsm-live-validation";
 var sourceRegex = null;
 var sourceRegexSyntax = null;
@@ -98,9 +99,65 @@ function automataSelectedType() {
   return select ? select.value : "dfa";
 }
 
+function automataLibraryTypeError(backend, type) {
+  if (backend === "xstate" && type !== "dfa") return "XState export supports DFA only; NFA, Moore, and Mealy semantics are not exported.";
+  if (backend === "automatalib" && type !== "dfa" && type !== "nfa") return "automata-lib export supports DFA and NFA only; it has no native Moore or Mealy model.";
+  if (backend === "pynini" && ["dfa", "nfa", "moore", "mealy"].indexOf(type) < 0) return "Pynini export supports DFA, NFA, Moore, and Mealy machines.";
+  return "";
+}
+
+function automataUpdateLibraryExportButtons(mode, valid) {
+  var exportable = ["nfa", "dfa", "moore", "mealy"].indexOf(mode) >= 0;
+  var visible = exportable || (typeof automataIsExtendedType === "function" && automataIsExtendedType(mode));
+  var reasons = [];
+  [
+    ["xstate", "XState", "DFA only"],
+    ["pynini", "Pynini", "DFA, NFA, Moore, and Mealy"],
+    ["automatalib", "automata-lib", "DFA and NFA with single-character symbols"],
+  ].forEach(function (format) {
+    var reason = visible ? automataLibraryTypeError(format[0], mode) : "";
+    if (reason) reasons.push(reason);
+    var button = document.getElementById("btn-" + format[0]);
+    if (!button) return;
+    button.hidden = !visible;
+    button.disabled = !valid || !!reason;
+    button.title = reason || (valid
+      ? "Export as " + format[1] + " source (" + format[2] + "); unsupported symbols and nonzero weights are rejected."
+      : "Fix the listed machine property errors before exporting.");
+  });
+  var notice = document.getElementById("machine-export-availability");
+  if (notice) {
+    notice.hidden = !reasons.length;
+    notice.textContent = reasons.join(" ");
+  }
+}
+
+function automataUpdateDOTExportButtons(mode, stateCount, valid) {
+  var exportable = ["nfa", "dfa", "moore", "mealy"].indexOf(mode) >= 0;
+  var visible = exportable || (typeof automataIsExtendedType === "function" && automataIsExtendedType(mode));
+  [
+    ["pyfoma", "PyFoma"],
+    ["pyformlang", "Pyformlang / NetworkX"],
+    ["pynini", "Pynini / OpenFst"],
+    ["automatalib", "automata-lib"]
+  ].forEach(function (entry) {
+    var button = document.getElementById("btn-dot-" + entry[0]);
+    if (!button) return;
+    var linkedLibrary = entry[0] === "pynini" || entry[0] === "automatalib";
+    var reason = linkedLibrary && exportable ? automataLibraryTypeError(entry[0], mode) : "";
+    button.hidden = !visible;
+    button.disabled = !exportable || !stateCount || (linkedLibrary && (!valid || !!reason));
+    button.title = !exportable && visible ? "DOT machine export is unavailable for this machine type." : reason || (!stateCount
+      ? "Add at least one state before exporting DOT."
+      : linkedLibrary && !valid
+        ? "Fix the listed machine property errors before exporting."
+        : "Export this diagram as " + entry[1] + "-style Graphviz DOT.");
+  });
+}
+
 function automataTransitionParts(raw, type) {
   var text = String(raw || "");
-  if (type !== "mealy") return { symbol: text.trim(), output: "" };
+  if (["mealy", "nmealy", "nfst", "2dfa", "2nfa"].indexOf(type) < 0) return { symbol: text.trim(), output: "" };
   var slash = text.indexOf("/");
   return slash < 0 ? { symbol: text.trim(), output: "" } : { symbol: text.slice(0, slash).trim(), output: text.slice(slash + 1).trim() };
 }
@@ -117,6 +174,7 @@ function automataTransitionLabelTokens(link) {
 }
 
 function automataWeightedExportSelected() {
+  if (typeof automataIsExtendedType === "function" && automataIsExtendedType(automataSelectedType())) return false;
   var checkbox = typeof document !== "undefined" ? document.getElementById("pyfoma-include-weights") : null;
   return !!(checkbox && checkbox.checked);
 }
@@ -196,11 +254,15 @@ function automataBuildModel() {
     else return;
     checkLabel(link, "Arrow " + (from + 1) + " → " + (to + 1));
     var explicitAlphabet = automataAlphabetInputSymbols();
-    var symbols = automataTransitionLabelTokens(link).reduce(function (all, token) {
+    var tokens = type === "gnfa"
+      ? [labelTextWithLineBreakEscapes(link.text, link.labelMode, link.interpretLineBreaks !== false).trim()]
+      : automataTransitionLabelTokens(link);
+    var symbols = tokens.reduce(function (all, token) {
+      if (type === "gnfa") return all.concat([token]);
       var parts = automataTransitionParts(token, type);
       var expanded = automataExpandSymbolToken(parts.symbol, explicitAlphabet);
       return all.concat(expanded.map(function (symbol) {
-        return type === "mealy" && parts.output ? symbol + "/" + parts.output : symbol;
+        return ["mealy", "nmealy", "nfst", "2dfa", "2nfa"].indexOf(type) >= 0 && parts.output ? symbol + "/" + parts.output : symbol;
       }));
     }, []);
     if (!symbols.length) edges.push({ from: from, to: to, symbol: "", label: link.text || "", labelMode: link.labelMode || "latex", weight: link.weight == null ? "0" : String(link.weight) });
@@ -208,13 +270,21 @@ function automataBuildModel() {
   });
   var inferred = [];
   edges.forEach(function (edge) {
+    if (type === "gnfa") {
+      automataGnfaSymbols(edge.symbol).forEach(function (symbol) {
+        if (inferred.indexOf(symbol) < 0) inferred.push(symbol);
+      });
+      return;
+    }
     var parts = automataTransitionParts(edge.symbol, type), symbol = parts.symbol;
-    if (symbol && !automataEpsilon(symbol, edge.labelMode) && inferred.indexOf(symbol) < 0) inferred.push(symbol);
+    if (symbol && !automataEpsilon(symbol, edge.labelMode) &&
+      !(["2dfa", "2nfa"].indexOf(type) >= 0 && (symbol === "⊢" || symbol === "⊣")) &&
+      inferred.indexOf(symbol) < 0) inferred.push(symbol);
   });
   inferred.sort();
   return {
     nodes: nodes.map(function (node, i) {
-      var moore = type === "moore" ? automataMooreParts(node.text || "q" + i) : { name: node.text || "q" + i, output: "" };
+      var moore = type === "moore" || type === "nmoore" || type === "afa" ? automataMooreParts(node.text || "q" + i) : { name: node.text || "q" + i, output: "" };
       return { id: i, name: moore.name || "q" + i, output: moore.output, accepting: !!node.isAcceptState, finalWeight: node.finalWeight == null ? "0" : String(node.finalWeight) };
     }),
     starts: starts,
@@ -229,6 +299,20 @@ function automataBuildModel() {
 
 function automataAlphabet(model) {
   var input = document.getElementById("automata-alphabet");
+  var type = automataSelectedType();
+  if (type === "markov") return [];
+  if (type === "hmm") {
+    var symbols = [];
+    model.nodes.forEach(function (node) {
+      var parts = String(node.name || "").split("/");
+      if (parts.length !== 3) return;
+      parts[2].split("|").forEach(function (entry) {
+        var index = entry.lastIndexOf(":"), symbol = entry.slice(0, index).trim();
+        if (index > 0 && symbol && symbols.indexOf(symbol) < 0) symbols.push(symbol);
+      });
+    });
+    return symbols.sort();
+  }
   var raw = input ? input.value : "";
   if (!raw.trim()) return model.inferredAlphabet.slice();
   return raw.split(",").map(function (symbol) { return symbol.trim(); }).filter(function (symbol, i, all) { return symbol && !automataEpsilon(symbol) && all.indexOf(symbol) === i; }).sort();
@@ -256,6 +340,7 @@ function automataWeightStatus(model, type) {
 }
 
 function automataAnalyze(model, type, alphabet) {
+  if (typeof automataIsExtendedType === "function" && automataIsExtendedType(type)) return automataAnalyzeExtended(model, type, alphabet);
   var errors = [], warnings = [], n = model.nodes.length;
   var issues = model.labelIssues || [];
   if (issues.length) {
@@ -292,6 +377,14 @@ function automataAnalyze(model, type, alphabet) {
     if (symbol && !automataEpsilon(symbol, edge.labelMode) && !alphabetSet.has(symbol) && outsideAlphabet.indexOf(symbol) < 0) outsideAlphabet.push(symbol);
   });
   if (outsideAlphabet.length) errors.push("Transition symbols outside the selected alphabet: " + outsideAlphabet.join(", ") + ".");
+  if (["nfa", "dfa", "moore", "mealy"].indexOf(type) >= 0 && !invalidTargets) {
+    var weightStatus = automataWeightStatus(model, type);
+    if (!weightStatus.valid) {
+      var weightMessage = "Invalid stored weights: " + weightStatus.invalid.join(", ") + ".";
+      if (typeof document !== "undefined" && automataWeightedExportSelected()) errors.push(weightMessage);
+      else warnings.push(weightMessage + " Weighted operations and Lean weight checks require valid weights.");
+    }
+  }
   var duplicateTransitions = [];
   targets.forEach(function (destinations, key) {
     if (destinations.size > 1) duplicateTransitions.push(key.split("\u0000")[0] + (type === "mealy" ? ": multiple outputs/destinations" : ": " + Array.from(destinations).map(function (i) { return model.nodes[i].name; }).join(" / ")));
@@ -364,6 +457,11 @@ function refreshAutomataPanel(force, manualValidationRequest) {
   var model = automataBuildModel();
   var mode = document.getElementById("automata-type").value;
   var alphaInputEl = document.getElementById("automata-alphabet");
+  if (alphaInputEl) {
+    alphaInputEl.disabled = mode === "markov" || mode === "hmm";
+    alphaInputEl.title = mode === "hmm" ? "The observation alphabet is inferred from state emission labels."
+      : mode === "markov" ? "Markov state paths do not use an input alphabet." : "";
+  }
   var signature = JSON.stringify({ nodes: model.nodes, starts: model.starts, edges: model.edges, labelIssues: model.labelIssues, labelWarnings: model.labelWarnings, labelPending: model.labelPending, mode: mode, alpha: alphaInputEl ? alphaInputEl.value : "" });
   if (typeof automataRefreshSimulationPanel === "function") {
     automataRefreshSimulationPanel(model, signature, mode);
@@ -373,10 +471,24 @@ function refreshAutomataPanel(force, manualValidationRequest) {
   if (manualValidationRequest) automataManualValidationVisible = true;
   else if (signatureChanged) automataManualValidationVisible = false;
   automataPanelSignature = signature;
+  var extended = typeof automataIsExtendedType === "function" && automataIsExtendedType(mode);
+  document.getElementById("automata-type").classList.toggle("limited-machine", extended);
+  if (typeof automataRefreshExtendedPanel === "function") automataRefreshExtendedPanel(mode, signatureChanged);
+  [
+    "automata-convert", "automata-convert-target", "automata-to-grammar", "automata-to-grammar-pyformlang",
+    "automata-to-grammar-pyfoma", "automata-to-grammar-lean4", "automata-to-regex-python",
+    "automata-to-regex-pyfoma", "automata-to-regex-theory", "automata-to-regex-lean4"
+  ].forEach(function (id) {
+    var control = document.getElementById(id);
+    if (control) {
+      control.disabled = extended;
+      control.title = extended ? "Conversions are unavailable for this machine type." : "";
+    }
+  });
   var leanButton = document.getElementById("automata-lean");
   if (leanButton) {
-    leanButton.disabled = false;
-    leanButton.title = mode === "mealy"
+    leanButton.disabled = automataLeanCheckInFlight;
+    leanButton.title = extended ? "Check encoded structural invariants with Lean; numeric and regex labels use Python preflight." : mode === "mealy"
       ? "Lean directly checks Mealy transition outputs, determinism, completeness, and endpoints."
       : mode === "moore"
         ? "Lean directly checks Moore state outputs, determinism, completeness, and endpoints."
@@ -385,83 +497,73 @@ function refreshAutomataPanel(force, manualValidationRequest) {
   var alpha = automataAlphabet(model);
   var report = automataAnalyze(model, mode, alpha);
   var exportableType = ["nfa", "dfa", "moore", "mealy"].indexOf(mode) >= 0;
+  var showMachineFormats = exportableType || extended;
   var pyfomaWeightSetting = document.getElementById("pyfoma-weight-setting");
   if (pyfomaWeightSetting) pyfomaWeightSetting.hidden = !exportableType;
   var pyfomaWeightHelp = document.getElementById("pyfoma-weight-help");
   if (pyfomaWeightHelp) pyfomaWeightHelp.hidden = !exportableType;
   var pyfomaFormatButton = document.getElementById("btn-pyfoma");
   if (pyfomaFormatButton) {
-    pyfomaFormatButton.hidden = !exportableType;
-    pyfomaFormatButton.disabled = !report.valid;
-    pyfomaFormatButton.title = report.valid
+    pyfomaFormatButton.hidden = !showMachineFormats;
+    pyfomaFormatButton.disabled = !exportableType || !report.valid;
+    pyfomaFormatButton.title = !exportableType ? "PyFoma machine export is unavailable for this machine type." : report.valid
       ? "Export this validated " + mode.toUpperCase() + " as PyFoma Python source."
       : "Fix the listed machine property errors before exporting.";
   }
   var pyformlangFormatButton = document.getElementById("btn-pyformlang");
   if (pyformlangFormatButton) {
-    pyformlangFormatButton.hidden = !exportableType;
-    pyformlangFormatButton.disabled = !report.valid;
-    pyformlangFormatButton.title = report.valid
+    pyformlangFormatButton.hidden = !showMachineFormats;
+    pyformlangFormatButton.disabled = !exportableType || !report.valid;
+    pyformlangFormatButton.title = !exportableType ? "Pyformlang machine export is unavailable for this machine type." : report.valid
       ? "Export this validated " + mode.toUpperCase() + " as Pyformlang Python source."
       : "Fix the listed machine property errors before exporting.";
   }
+  automataUpdateLibraryExportButtons(mode, report.valid);
   var lean4FormatButton = document.getElementById("btn-lean4");
   if (lean4FormatButton) {
-    lean4FormatButton.hidden = !exportableType;
-    lean4FormatButton.disabled = !report.valid;
-    lean4FormatButton.title = report.valid
+    lean4FormatButton.hidden = !showMachineFormats;
+    lean4FormatButton.disabled = !exportableType || !report.valid;
+    lean4FormatButton.title = !exportableType ? "Lean 4 machine export is unavailable for this machine type." : report.valid
       ? "Export this validated " + mode.toUpperCase() + " as standalone Lean 4 source."
       : "Fix the listed machine property errors before exporting.";
   }
   var smt2FormatButton = document.getElementById("btn-smt2");
   if (smt2FormatButton) {
-    smt2FormatButton.hidden = !exportableType;
-    smt2FormatButton.disabled = !report.valid;
-    smt2FormatButton.title = report.valid
+    smt2FormatButton.hidden = !showMachineFormats;
+    smt2FormatButton.disabled = !exportableType || !report.valid;
+    smt2FormatButton.title = !exportableType ? "SMT-LIB2 machine export is unavailable for this machine type." : report.valid
       ? "Export this validated " + mode.toUpperCase() + " as SMT-LIB2 (Z3 / cvc5)."
       : "Fix the listed machine property errors before exporting.";
   }
   var jffFormatButton = document.getElementById("btn-jff");
   if (jffFormatButton) {
-    jffFormatButton.hidden = !exportableType;
-    jffFormatButton.disabled = !report.valid;
-    jffFormatButton.title = report.valid
+    jffFormatButton.hidden = !showMachineFormats;
+    jffFormatButton.disabled = !exportableType || !report.valid;
+    jffFormatButton.title = !exportableType ? "JFLAP machine export is unavailable for this machine type." : report.valid
       ? "Export this validated " + mode.toUpperCase() + " as JFLAP (.jff) XML."
       : "Fix the listed machine property errors before exporting.";
   }
-  var dotPyfomaButton = document.getElementById("btn-dot-pyfoma");
-  if (dotPyfomaButton) {
-    dotPyfomaButton.hidden = !exportableType;
-    dotPyfomaButton.disabled = !model.nodes.length;
-    dotPyfomaButton.title = model.nodes.length
-      ? "Export this machine as PyFoma-style Graphviz DOT."
-      : "Add at least one state before exporting DOT.";
-  }
-  var dotPyformlangButton = document.getElementById("btn-dot-pyformlang");
-  if (dotPyformlangButton) {
-    dotPyformlangButton.hidden = !exportableType;
-    dotPyformlangButton.disabled = !model.nodes.length;
-    dotPyformlangButton.title = model.nodes.length
-      ? "Export this machine as Pyformlang / NetworkX-style Graphviz DOT."
-      : "Add at least one state before exporting DOT.";
-  }
+  automataUpdateDOTExportButtons(mode, model.nodes.length, report.valid);
   var summary = document.getElementById("automata-summary"), results = document.getElementById("automata-results");
   var alphaIsExplicit = !!(alphaInputEl && alphaInputEl.value.trim());
   var alphaLabel = alpha.length ? "{" + alpha.join(", ") + "}" : "∅";
-  summary.textContent = model.nodes.length + " states · " + model.edges.filter(function (edge) { return !!edge.symbol; }).length + " transitions · " + alpha.length + " symbols · Alphabet" + (alphaIsExplicit ? ": " : " (inferred): ") + alphaLabel;
+  summary.textContent = model.nodes.length + " states · " + model.edges.filter(function (edge) { return !!edge.symbol; }).length + " transitions" +
+    (mode === "markov" || mode === "hmm" ? "" : " · " + alpha.length + " symbols · Alphabet" + (alphaIsExplicit ? ": " : " (inferred): ") + alphaLabel);
   var showValidation = automataLiveValidationEnabled() || automataManualValidationVisible;
   results.hidden = !showValidation && !automataStatusMessage;
   while (results.firstChild) results.removeChild(results.firstChild);
   if (showValidation) {
     automataAddResult(results, "Validation: " + (report.valid ? "no structural errors" : report.errors.length + " error(s)"), report.valid ? "ok" : "error");
     report.errors.forEach(function (message) { automataAddResult(results, message, "error"); });
-    automataAddResult(results, "Deterministic: " + (report.deterministic ? "yes" : "no"));
-    automataAddResult(results, "Complete over this alphabet: " + (report.complete ? "yes" : "no"));
-    automataAddResult(results, "Connected from start: " + (report.connected ? "yes" : "no"));
-    automataAddResult(results, "ε-transitions: " + report.epsilonCount);
-    automataAddResult(results, "Unreachable: " + (report.unreachable.length ? report.unreachable.join(", ") : "none"));
-    automataAddResult(results, "Dead states: " + (report.dead.length ? report.dead.join(", ") : "none"));
-    if (report.missing.length) automataAddResult(results, "Missing transitions: " + report.missing.slice(0, 8).join("; ") + (report.missing.length > 8 ? "; …" : ""), mode === "dfa" ? "error" : "");
+    if (!extended) {
+      automataAddResult(results, "Deterministic: " + (report.deterministic ? "yes" : "no"));
+      automataAddResult(results, "Complete over this alphabet: " + (report.complete ? "yes" : "no"));
+      automataAddResult(results, "Connected from start: " + (report.connected ? "yes" : "no"));
+      automataAddResult(results, "ε-transitions: " + report.epsilonCount);
+      automataAddResult(results, "Unreachable: " + (report.unreachable.length ? report.unreachable.join(", ") : "none"));
+      automataAddResult(results, "Dead states: " + (report.dead.length ? report.dead.join(", ") : "none"));
+      if (report.missing.length) automataAddResult(results, "Missing transitions: " + report.missing.slice(0, 8).join("; ") + (report.missing.length > 8 ? "; …" : ""), mode === "dfa" ? "error" : "");
+    }
     report.warnings.forEach(function (message) { automataAddResult(results, message); });
   }
   if (automataStatusMessage) automataAddResult(results, automataStatusMessage, automataStatusMessage.indexOf("verified") >= 0 ? "ok" : "");
@@ -639,6 +741,7 @@ function automataMooreToMealy(model, alphabet) {
 
 function automataConvertMachine() {
   var model = automataBuildModel(), source = automataSelectedType();
+  if (typeof automataIsExtendedType === "function" && automataIsExtendedType(source)) throw new Error("Machine conversion is unavailable for this machine type.");
   var target = document.getElementById("automata-convert-target").value, alphabet = automataAlphabet(model);
   var report = automataAnalyze(model, source, alphabet);
   if (!report.valid) { automataStatusMessage = "Fix validation errors before converting."; refreshAutomataPanel(true); return; }
@@ -1103,6 +1206,9 @@ function automataGenerateRegex(nameOverride, options) {
 function automataShowRegularGrammar(format) {
   format = format || "plain";
   var machineType = automataSelectedType(), model = automataBuildModel(), output = document.getElementById("automata-grammar");
+  if (typeof automataIsExtendedType === "function" && automataIsExtendedType(machineType)) {
+    automataStatusMessage = "Grammar conversion is unavailable for this machine type."; refreshAutomataPanel(true); return;
+  }
   var grammarReport = automataAnalyze(model, machineType, automataAlphabet(model));
   if (machineType === "mealy") {
     var mealyReport = automataAnalyze(model, machineType, automataAlphabet(model));
@@ -1378,6 +1484,9 @@ function automataMinimizeDfa(model, alphabet) {
 
 function automataShowRegex(syntax) {
   var machineType = automataSelectedType(), model = automataBuildModel(), output = document.getElementById("automata-grammar");
+  if (typeof automataIsExtendedType === "function" && automataIsExtendedType(machineType)) {
+    automataStatusMessage = "Regex conversion is unavailable for this machine type."; refreshAutomataPanel(true); return;
+  }
   var alphabet = automataAlphabet(model);
   if (machineType === "moore" && model.nodes.some(function (node) { return !node.output; })) { automataStatusMessage = "Give every Moore state an output before converting."; refreshAutomataPanel(true); return; }
   if (machineType === "mealy" && model.edges.some(function (edge) { var p = automataTransitionParts(edge.symbol, machineType); return !p.symbol || !p.output; })) { automataStatusMessage = "Give every Mealy arrow an input/output label before converting."; refreshAutomataPanel(true); return; }
@@ -1454,6 +1563,7 @@ function wireAutomataUI() {
   var grammarPyformlangButton = document.getElementById("automata-to-grammar-pyformlang"), grammarPyfomaButton = document.getElementById("automata-to-grammar-pyfoma"), grammarLean4Button = document.getElementById("automata-to-grammar-lean4");
   var pythonRegexButton = document.getElementById("automata-to-regex-python"), pyfomaRegexButton = document.getElementById("automata-to-regex-pyfoma"), theoryRegexButton = document.getElementById("automata-to-regex-theory"), lean4RegexButton = document.getElementById("automata-to-regex-lean4");
   var liveValidation = document.getElementById("automata-live-validation");
+  if (typeof wireExtendedMachineUI === "function") wireExtendedMachineUI();
   if (liveValidation && !liveValidation.dataset.wired) {
     liveValidation.dataset.wired = "1";
     try {
@@ -1468,12 +1578,14 @@ function wireAutomataUI() {
   }
   if (!mode || mode.dataset.wired) return;
   mode.dataset.wired = "1";
-  function saveSettings() {
+  function saveSettings(event) {
     var id = Workspace.getActiveId();
     try { localStorage.setItem("fsm-automata-type-" + id, mode.value); localStorage.setItem("fsm-automata-alphabet-" + id, alpha.value); } catch (e) { }
     automataStatusMessage = "";
     refreshAutomataPanel(true);
     if (typeof refreshNamesPanel === "function") refreshNamesPanel();
+    if (event.type === "input") commitHistoryDebounced();
+    else commitHistory();
   }
   mode.addEventListener("change", saveSettings);
   alpha.addEventListener("input", saveSettings);
@@ -1490,8 +1602,10 @@ function wireAutomataUI() {
     refreshAutomataPanel(true, !automataLiveValidationEnabled());
   });
   lean.addEventListener("click", function () {
-    var model = automataBuildModel(), type = mode.value, report = automataAnalyze(model, type, automataAlphabet(model));
-    var leanModel = model, leanType = type, leanAlphabet = report.alphabet;
+    if (automataLeanCheckInFlight) return;
+    var model = automataBuildModel(), type = mode.value, leanAlphabet = automataAlphabet(model);
+    var report = automataAnalyze(model, type, leanAlphabet);
+    var leanModel = model, leanType = type, signature = automataPanelSignature, workspaceId = automataPanelWorkspaceId;
     if (type === "mealy" || type === "moore") {
       if (model.starts.length !== 1) {
         automataStatusMessage = "The Lean check needs exactly one start arrow for this machine.";
@@ -1499,12 +1613,12 @@ function wireAutomataUI() {
         return;
       }
       leanModel = {
-        nodes: model.nodes.map(function (node) { return { id: node.id, name: node.name, output: node.output }; }),
+        nodes: model.nodes.map(function (node) { return { id: node.id, name: node.name, output: node.output, finalWeight: node.finalWeight }; }),
         starts: model.starts.slice(),
-        accepts: type === "moore" ? model.nodes.filter(function (node) { return node.output === "accept"; }).map(function (node) { return node.id; }) : [],
+        accepts: model.nodes.filter(function (node) { return automataNodeIsFinalInModel(node, type, model); }).map(function (node) { return node.id; }),
         edges: model.edges.map(function (edge) {
           var parts = automataTransitionParts(edge.symbol, type);
-          return { from: edge.from, to: edge.to, symbol: parts.symbol, output: parts.output };
+          return { from: edge.from, to: edge.to, symbol: parts.symbol, output: parts.output, weight: edge.weight };
         }),
       };
       leanType = type;
@@ -1513,24 +1627,48 @@ function wireAutomataUI() {
     automataStatusMessage = editorErrorCount
       ? "Checking with Lean independently of editor validation…"
       : "Checking this graph with PyPantograph…";
-    refreshAutomataPanel(true); lean.disabled = true;
-    fetch("/api/lean/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ automaton: leanModel, alphabet: leanAlphabet, type: leanType }) })
+    automataLeanCheckInFlight = true;
+    refreshAutomataPanel(true);
+    fetch("/api/lean/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ automaton: leanModel, alphabet: leanAlphabet, type: leanType, includeWeights: ["nfa", "dfa", "moore", "mealy"].indexOf(type) >= 0 }) })
       .then(function (response) { return response.json().then(function (body) { if (!response.ok) throw new Error(body.error || "Lean check failed"); return body; }); })
       .then(function (body) {
         var message;
-        if (body.lean && body.lean.ok) message = type === "moore"
-          ? "Lean verified the Moore machine directly: every state has an output and the input transition table is deterministic and complete."
+        if (signature !== automataPanelSignature || workspaceId !== automataPanelWorkspaceId) {
+          automataStatusMessage = "The machine changed while Lean was checking; run the check again.";
+          refreshAutomataPanel(true);
+          return;
+        }
+        if (body.lean && body.lean.ok) message = type === "unambiguous-nfa"
+          ? "Python checked unambiguity; Lean verified encoded graph structure and input symbols. The unambiguity check, translation, and simulation are not proved."
+          : type === "markov" || type === "hmm"
+          ? "Lean verified encoded graph structure and exact decimal probability ranges and normalization within 1e-9. Python parses the labels; simulation is not proved."
+          : type === "gnfa"
+            ? "Lean verified encoded graph structure and regex symbol membership. Python checks regex syntax; parsing and simulation are not proved."
+            : type === "dfa" || type === "nfa"
+              ? "Lean verified encoded graph structure, weight count, and positive denominator. Python parses weights; translation and weighted simulation are not proved."
+              : type === "moore"
+          ? "Lean verified the Moore machine's outputs, complete deterministic transitions, weight count and positive denominator. Python parses weights; translation is not proved."
           : type === "mealy"
-            ? "Lean verified the Mealy machine directly: every transition has an output and the input transition table is deterministic and complete."
-            : "PyPantograph verified the Lean model's structural invariants.";
-        else message = (body.lean && body.lean.message) || "PyPantograph could not verify this graph.";
+            ? "Lean verified the Mealy machine's outputs, complete deterministic transitions, weight count and positive denominator. Python parses weights; translation is not proved."
+            : "Lean verified the encoded machine's structural invariants; simulation is not proved.";
+        else {
+          message = (body.lean && body.lean.message) || "PyPantograph could not verify this graph.";
+          if ((type === "markov" || type === "hmm") && message.indexOf("Lean rejected") === 0) {
+            message += " Lean checks exact decimal sums; browser floating-point sums can differ at the tolerance boundary.";
+          }
+        }
         automataStatusMessage = editorErrorCount
           ? message + " Editor validation still reports " + editorErrorCount + " error(s); see the validation details above."
           : message;
         refreshAutomataPanel(true);
       })
-      .catch(function (error) { automataStatusMessage = "Lean check unavailable: " + error.message; refreshAutomataPanel(true); })
-      .finally(function () { lean.disabled = false; });
+      .catch(function (error) {
+        automataStatusMessage = signature !== automataPanelSignature || workspaceId !== automataPanelWorkspaceId
+          ? "The machine changed while Lean was checking; run the check again."
+          : "Lean check unavailable: " + error.message;
+        refreshAutomataPanel(true);
+      })
+      .finally(function () { automataLeanCheckInFlight = false; refreshAutomataPanel(true); });
   });
   convert.addEventListener("click", function () {
     try { automataConvertMachine(); }

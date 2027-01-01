@@ -180,3 +180,66 @@ test("compiler status changes invalidate labels and drive the canvas preview", (
   assert.deepEqual(drawn, [typst]);
   assert.equal(context.labelCompilerCheck("q_{0}", "lean4", true), null);
 });
+
+test("unavailable Typst preview shows a clearly unverified simple fraction", async () => {
+  context.labelPreviewCache.clear();
+  context.labelPreviewQueue.length = 0;
+  context.labelPreviewRunning = false;
+  context.AbortController = AbortController;
+  context.clearTimeout = () => {};
+  context.fetch = async () => ({ ok: false, status: 404 });
+  const image = { width: 48, height: 72 };
+  context.TylaxConverter = { load: async () => {}, typstToLatex: () => String.raw`\frac{a}{b}` };
+  context.labelPreviewFrame = async () => ({ renderLatexPreview: async () => image });
+  context.labelPreviewColoredImage = () => image;
+  const entry = context.labelPreviewLine("$frac(a,b)$", "typst");
+  context.labelPreviewProcessQueue();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(entry.state, "unavailable");
+  assert.match(entry.message, /KaTeX approximation.*not been verified/);
+  assert.equal(entry.image, image);
+
+  const drawn = [], images = [];
+  const canvas = {
+    measureText: text => ({ width: text.length * 10 }),
+    fillText: text => drawn.push(text),
+    drawImage: (...args) => images.push(args),
+    fillStyle: "#000000",
+  };
+  context.drawText(canvas, "$frac(a,b)$", 0, 0, null, false, "typst", true);
+  assert.equal(images.length, 1);
+  assert.deepEqual(drawn, []);
+  assert.equal(context.labelCanvasWidth(canvas, "$frac(a,b)$", "typst", true, 20), 20);
+  assert.equal(context.labelCompilerCheck("$frac(a,b)$", "typst", true).state, "unavailable");
+
+  for (const expression of ['frac (a,b)', 'frac(a+b,c)', 'frac(a,"b")', 'frac(a,b)+c']) {
+    assert.equal(context.labelFallbackTypstFraction(expression), false, expression);
+  }
+  const syntaxError = Object.assign(new Error("invalid Typst"), { labelSyntaxError: true });
+  await assert.rejects(context.labelPreviewFractionFallback({ mode: "typst", expression: "frac(a,b)" }, syntaxError), /invalid Typst/);
+  context.TylaxConverter.load = async () => { throw new Error("Tylax unavailable"); };
+  await assert.rejects(context.labelPreviewFractionFallback(
+    { mode: "typst", expression: "frac(a,b)" }, new Error("server unavailable")
+  ), /server unavailable.*Tylax unavailable/);
+});
+
+test("LaTeX conversion errors restore the editor state and report the failure", async () => {
+  const selected = {};
+  const messages = [];
+  Object.assign(context, {
+    exportCopyEnabled: () => false, exportDownloadEnabled: () => true,
+    exportPresentation: () => false, exportLatexAccessibility: () => null, exportStandalone: () => true,
+    latexAccessibilityError: () => "", pageMarginsForExport: () => ({}), pageCount: 1,
+    hasTypstLabelsForLatexExport: () => false, exportColorTheme: () => "light",
+    ExportAsLaTeX: function () {}, pageColumnCount: () => 1,
+    exportFlow: () => false, exportPaged: () => true, constrainToMargins: true,
+    selectedObject: selected, getExportColors: () => ({}),
+    drawUsing: () => { throw new Error("Typst vector options not supported"); },
+    showToast: (...args) => messages.push(args), console: { error() {} },
+  });
+  await context.saveAsLaTeX();
+  assert.equal(context.selectedObject, selected);
+  assert.equal(context.constrainToMargins, true);
+  assert.match(messages[0][0], /LaTeX export failed: Typst vector options/);
+  assert.equal(messages[0][1], "error");
+});

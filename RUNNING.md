@@ -95,6 +95,12 @@ Only expose the server on a network you trust.
   server and are unavailable on GitHub Pages; the editor falls back to its lightweight renderer when unavailable.
 - **Pandoc Markdown conversion:** The editor can export Markdown without Pandoc. To convert it to other formats,
   [install Pandoc](https://pandoc.org/installing.html); see the [Markdown export instructions](README.md#pandoc-markdown).
+- **XState, Pynini, and automata-lib machine source:** No installation is needed to export. To run the generated
+  files, install [XState v5](https://stately.ai/docs/installation) in the JavaScript project,
+  [Pynini](https://github.com/kylebgorman/pynini#installation) or
+  [automata-lib](https://github.com/caleb531/automata) in the Python environment, respectively. Pynini has native
+  dependencies and platform-specific installation requirements. Supported machine types and import limitations are
+  listed in the [export overview](README.md#features).
 - **Lean 4 checking:** Install Lean 4 with [elan](https://github.com/leanprover/elan), then install the Python
   integration with `python -m pip install -r requirements-lean.txt`. Restart the server afterwards. See the
   [PyPantograph installation notes](https://github.com/stanford-centaur/PyPantograph#installation).
@@ -114,6 +120,10 @@ python -m unittest discover -s tests -t . -v
 npm run build:image-codecs
 node --test tests/*.js
 ```
+
+For the optional library interoperability cases, install Pynini and automata-lib and run
+`python -m unittest tests.test_library_machine_exports -v`. Install XState v5 where Node can resolve it, then run
+`node --test tests/test_library_machine_exports.js`; the XState runtime cases otherwise report a skip.
 
 The optional Lean tests can be run after installing the Lean integration:
 

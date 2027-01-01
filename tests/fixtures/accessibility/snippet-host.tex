@@ -1,0 +1,14 @@
+\DocumentMetadata{lang=en-US,pdfstandard=ua-2,tagging=on,tagging-setup={math/setup={mathml-SE}}}
+\documentclass{article}
+\usepackage{amsmath,unicode-math,tikz}
+\usepackage{hyperref}
+\hypersetup{pdftitle={Snippet prototype},pdfdisplaydoctitle}
+\begin{document}
+Text before the diagram.
+\begin{tikzpicture}[alt={State q0 connects to accepting state q1 on a.}]
+\draw (0,0) circle (.5) node {$q_0$};
+\draw[->] (.5,0) -- (1.5,0) node[midway,above] {$a$};
+\draw (2,0) circle (.5) circle (.42) node {$q_1$};
+\end{tikzpicture}
+Text after the diagram.
+\end{document}

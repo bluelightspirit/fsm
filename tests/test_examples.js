@@ -60,6 +60,7 @@ test("examples and generated machines preserve semantics in all label modes", ()
   }
   const storage = new Map(), fields = {
     "automata-type": { value: "" }, "automata-alphabet": { value: "" },
+    "pyfoma-include-weights": { checked: false },
   };
   const c = {
     Node, Link, SelfLink, StartLink, nodes: [], links: [], pako, btoa, atob,
@@ -76,7 +77,8 @@ test("examples and generated machines preserve semantics in all label modes", ()
     applyStyle() {}, setPageSize() {}, setPageCount() {}, setPageMargins() {},
     setConstrainToMargins() {}, PAGE_MARGIN_PRESETS: { apa: {} }, constrainToMargins: false,
   };
-  for (const file of ["workspace.js", "examples.js", "label.js", "label_catalog.js", "automata.js", "save.js"]) {
+  for (const file of ["workspace.js", "examples.js", "label.js", "label_catalog.js", "automata.js",
+    "extended_machines.js", "finite_variants.js", "omega.js", "simulation.js", "save.js"]) {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/main", file), "utf8"), c);
   }
   c.Workspace.init();
@@ -140,6 +142,52 @@ test("examples and generated machines preserve semantics in all label modes", ()
       }
     }
   }
+
+  for (const type of ["partial-dfa", "unambiguous-nfa", "acyclic-dfa", "reversible-dfa", "gnfa", "2dfa", "2nfa", "afa", "nfst", "nmealy", "nmoore", "markov", "hmm", "buchi", "cobuchi", "parity", "rabin", "streett"]) {
+    const example = c.FSM_EXAMPLES.find((item) => item.data.automataType === type);
+    assert.ok(example, `missing ${type} example`);
+    const data = c.fsmExampleDataWithLabelMode(example, "latex");
+    assert.equal(data.labelModeDefault, "lean4", `${type} uses Unicode labels`);
+    const id = c.Workspace.createWithData(example.name, data);
+    c.Workspace.switchTo(id);
+    c.deserializeState(c.Workspace.loadActive());
+    const model = c.automataBuildModel(), alphabet = c.automataAlphabet(model);
+    const report = c.automataAnalyze(model, type, alphabet);
+    assert.equal(report.valid, true, `${type}: ${report.errors.join("; ")}`);
+    if (["partial-dfa", "unambiguous-nfa", "acyclic-dfa", "reversible-dfa"].includes(type)) {
+      model.alphabet = alphabet;
+      const word = type === "partial-dfa" ? "ab" : type === "unambiguous-nfa" ? "b" : type === "acyclic-dfa" ? "ab" : "aa";
+      assert.equal(c.automataSimulateNfa(model, word).accepted, true, type);
+      assert.equal(c.automataSimulateNfa(model, "").accepted, false, type);
+    }
+    if (type === "gnfa") assert.equal(c.automataSimulateGnfa(model, alphabet, ["b", "b", "a"]), true);
+    if (type === "2dfa" || type === "2nfa") assert.equal(c.automataSimulateTwoWay(model, ["b", "a"], type), true);
+    if (type === "afa") assert.equal(c.automataSimulateAlternating(model, ["a", "b"]), true);
+    if (["nfst", "nmealy", "nmoore"].includes(type)) {
+      assert.equal(c.automataSimulateNfst(model, ["a"], 100, type).outputs.length, 2);
+    }
+    if (type === "buchi") assert.equal(c.automataBuchiAcceptsLasso(model, [], ["a", "b"]), true);
+    if (["cobuchi", "parity", "rabin", "streett"].includes(type)) {
+      assert.equal(c.automataOmegaAcceptsLasso(model, [], ["a"], type), true, `${type}: aω`);
+      assert.equal(c.automataOmegaAcceptsLasso(model, [], type === "streett" ? ["b"] : ["a", "b"], type), false, `${type}: rejected loop`);
+    }
+    if (type === "markov" || type === "hmm") {
+      const machine = c.automataParseProbabilisticModel(model, type);
+      const tokens = type === "markov" ? ["A", "B", "A"] : ["x", "y"];
+      const expected = type === "markov" ? 0.12 : 0.2156;
+      assert.ok(Math.abs(c.automataProbabilitySequence(machine, type, tokens) - expected) < 1e-12);
+    }
+  }
+  const weightedExample = c.FSM_EXAMPLES.find((item) => item.name === "Weighted NFA: cheapest path");
+  const weightedId = c.Workspace.createWithData(weightedExample.name, weightedExample.data);
+  c.Workspace.switchTo(weightedId);
+  c.deserializeState(c.Workspace.loadActive());
+  assert.equal(fields["pyfoma-include-weights"].checked, true);
+  assert.equal(c.automataDisplayTransitionLabel(c.links[1]), "a/2");
+  assert.equal(c.automataDisplayStateLabel(c.nodes[1]), "q₁/1.5");
+  const weighted = c.automataBuildModel();
+  weighted.alphabet = c.automataAlphabet(weighted);
+  assert.equal(c.automataMinimumWeightedCost(weighted, "a").costText, "3.5");
 
   Object.assign(c, {
     pageWidthPx: () => 800, pageHeightPx: () => 600, MAX_PAGES: 10,

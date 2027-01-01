@@ -73,6 +73,23 @@ for (const exporter of [latex, typst]) {
   exporter.advancedFillText(String.raw`$\frac{α}{b}$`, String.raw`$\frac{α}{b}$`, 100, 370, null, "latex");
   exporter.advancedFillText("q_0 / even", "q_0 / even", 160, 370, null, "typst");
 }
+for (const input of ["$vec(a,b)$", "$vec(a)$", "$vec(frac(a,b),vec(c,d))$"]) {
+  const converted = context.labelToLatexMath(input, "typst");
+  assert.match(converted, /\\left\(\\begin\{matrix\}/, input);
+  assert.doesNotMatch(converted, /\\vec/, input);
+  latex.advancedFillText(input, input, 200, 400, null, "typst");
+  typst.advancedFillText(input, input, 200, 400, null, "typst");
+}
+assert.match(context.labelToLatexMath('$"vec(a,b)"$', "typst"), /\\text\{vec\(a,b\)\}/);
+assert.match(context.labelToLatexMath('$"without"$', "typst"), /\\text\{without\}/);
+assert.match(context.labelToLatexMath('$vec("a:b",c)$', "typst"), /\\text\{a:b\}/);
+assert.match(context.labelToLatexMath("$x-vec(a,b)$", "typst"), /\\begin\{matrix\}/);
+assert.equal(context.typstRewriteVectors("αvec(a,b) + #vec(a,b)"), "αvec(a,b) + #vec(a,b)");
+assert.equal(context.typstRewriteVectors("vec (a,b)"), "vec (a,b)");
+assert.equal(context.typstRewriteVectors("`vec(a,b)`"), "`vec(a,b)`");
+for (const input of ["$vec(delim: \"[\",a,b)$", "$vec(a,,b)$", "$vec(a;b)$", "$vec(`a,b`,c)$"]) {
+  assert.throws(() => context.labelToLatexMath(input, "typst"), /vector/i, input);
+}
 for (const exporter of [latex, typst]) {
   exporter.advancedFillText("Σ ∖ {o}", String.raw`$\Sigma \setminus \{o\}$`, 160, 250, null, "latex");
   exporter.advancedFillText("Σ ∖ {o}", "$Sigma without {o}$", 190, 250, null, "typst");
@@ -123,6 +140,3 @@ try {
   rmdirSync(directory);
 }
 console.log("PASS: label round trips and LaTeX/Typst compilation");
-if (typstToLatex("vec(a,b)") === String.raw`\vec{a}{b}`) {
-  console.warn("Known limitation: Tylax converts Typst vec(a,b) to \\\\vec{a}{b}, not a two-element vector.");
-}

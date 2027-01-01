@@ -11,6 +11,7 @@ globalThis.TylaxConverter = {
   typstToLatex: (text) => globalThis.typstMathToLatex(text, typstToLatex),
 };
 vm.runInThisContext(await readFile(new URL("../../src/main/label.js", import.meta.url), "utf8"));
+vm.runInThisContext(await readFile(new URL("../../src/main/label_catalog.js", import.meta.url), "utf8"));
 
 const cases = [
   ["epsilon", /\\(?:epsilon|varepsilon)/],
@@ -19,6 +20,7 @@ const cases = [
   ["frac(a + b, c)", /\\frac/],
   ["sqrt(x)", /\\sqrt/],
   ["root(3, x)", /\\sqrt/],
+  ["$vec(a,b)$", /\\begin\{matrix\}[\s\S]*a\s*\\\\[\s\S]*b[\s\S]*\\end\{matrix\}/],
 ];
 
 for (const [input, expected] of cases) {

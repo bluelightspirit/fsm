@@ -89,18 +89,18 @@ function wireImportUI() {
   box.style.cssText = "margin:8px 0;font-size:0.9rem;";
   var importButton = document.createElement("button");
   importButton.type = "button";
-  importButton.textContent = "Import diagram (.typ / .tex / .md / .py / .lean / .dot / .smt2 / .jff)";
+  importButton.textContent = "Import diagram (.typ / .tex / .md / .py / .mjs / .lean / .dot / .smt2 / .jff)";
   importButton.title = "Choose an exported source file containing fsm-data, including Pandoc Markdown";
   box.appendChild(importButton);
 
   var hint = document.createElement("div");
   hint.style.cssText = "margin:6px 0;opacity:0.75;";
-  hint.textContent = "Choose a file exported from this tool, or drop it on the canvas. Python and Lean 4 files are read as text; their code is not executed.";
+  hint.textContent = "Choose a file exported from this tool, or drop it on the canvas. Python, JavaScript, and Lean 4 files are read as text; their code is not executed.";
   box.appendChild(hint);
 
   var file = document.createElement("input");
   file.type = "file";
-  file.accept = ".typ,.tex,.md,.py,.lean,.dot,.smt2,.jff,.txt";
+  file.accept = ".typ,.tex,.md,.py,.js,.mjs,.lean,.dot,.smt2,.jff,.txt";
   file.hidden = true;
   importButton.addEventListener("click", function () { file.click(); });
   file.addEventListener("change", function () {
@@ -115,7 +115,7 @@ function wireImportUI() {
   pasteDetails.appendChild(pasteSummary);
   var area = document.createElement("textarea");
   area.rows = 4;
-  area.placeholder = "Paste the .typ / .tex / .md / .py / .lean / .dot / .smt2 / .jff text here";
+  area.placeholder = "Paste the .typ / .tex / .md / .py / .mjs / .lean / .dot / .smt2 / .jff text here";
   area.style.cssText = "display:block;width:100%;box-sizing:border-box;margin:6px 0;font-family:monospace;";
   pasteDetails.appendChild(area);
 

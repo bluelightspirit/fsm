@@ -23,7 +23,10 @@ def _lean_string(value: str) -> str:
     ) + '"'
 
 
-def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> str:
+def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str, include_weights: bool = False) -> str:
+    if kind in {"partial-dfa", "unambiguous-nfa", "acyclic-dfa", "reversible-dfa", "gnfa", "2dfa", "2nfa", "afa", "nfst", "nmealy", "nmoore", "buchi", "cobuchi", "parity", "rabin", "streett", "markov", "hmm"}:
+        from lean_extended import extended_source
+        return extended_source(automaton, alphabet, kind, _lean_string)
     if kind not in ("dfa", "nfa", "moore", "mealy"):
         raise ValueError(f"Unknown machine type {kind!r}.")
     if not isinstance(automaton, dict):
@@ -150,6 +153,9 @@ def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> s
             source += f"def transitionOutputs : List Nat := {lean_list(output_ids)}\n"
             source += "theorem one_output_per_mealy_transition : transitionOutputs.length = transitions.length := by decide +kernel\n"
             source += "set_option maxRecDepth 100000 in\ntheorem every_mealy_transition_has_an_output : ∀ i ∈ transitionOutputs, outputLabels[i]?.getD \"\" ≠ \"\" := by decide +kernel\n"
+    if include_weights and kind in {"dfa", "nfa", "moore", "mealy"}:
+        from lean_extended import weighted_source
+        source += weighted_source(automaton)
     return source
 
 
@@ -260,7 +266,10 @@ def check_with_pypantograph(payload: dict[str, Any]) -> dict[str, Any]:
             "message": "PyPantograph is not installed. It requires Python 3.11 or newer. Install Lean and run `python -m pip install -r requirements-lean.txt` with the same Python environment that runs src/python/server.py.",
         }
     try:
-        source = _lean_source(payload.get("automaton", {}), payload.get("alphabet", []), payload.get("type", "dfa"))
+        source = _lean_source(
+            payload.get("automaton", {}), payload.get("alphabet", []),
+            payload.get("type", "dfa"), payload.get("includeWeights") is True,
+        )
         from pantograph import Server
 
         # Pantograph sessions are stateful; serialize checks from threaded HTTP requests.

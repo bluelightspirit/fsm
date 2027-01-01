@@ -261,7 +261,14 @@ function wireUI() {
       : "Delete selected";
 
     while (exampleList.firstChild) exampleList.removeChild(exampleList.firstChild);
-    (typeof FSM_EXAMPLES === "undefined" ? [] : FSM_EXAMPLES).forEach(function (example) {
+    function exampleHeading(label) {
+      var li = document.createElement("li"), heading = document.createElement("h4");
+      li.className = "example-category";
+      heading.textContent = label;
+      li.appendChild(heading);
+      exampleList.appendChild(li);
+    }
+    function addMachineExample(example) {
       var li = document.createElement("li");
       var name = document.createElement("span");
       name.className = "name";
@@ -271,12 +278,27 @@ function wireUI() {
       useBtn.className = "icon";
       useBtn.style.opacity = "0.75";
       useBtn.title = "Add an editable copy to Your FSMs";
+      useBtn.setAttribute("aria-label", "Add example: " + example.name);
       useBtn.textContent = "+";
       useBtn.onclick = function () { createExample(example); };
       li.appendChild(name);
       li.appendChild(useBtn);
       exampleList.appendChild(li);
+    }
+    var examples = typeof FSM_EXAMPLES === "undefined" ? [] : FSM_EXAMPLES;
+    [
+      ["Finite-state acceptors (FSA)", ["dfa", "nfa", "partial-dfa", "unambiguous-nfa", "acyclic-dfa", "reversible-dfa", "gnfa", "2dfa", "2nfa", "afa"]],
+      ["Deterministic transducers (FST)", ["moore", "mealy"]],
+      ["Nondeterministic transducers (NFST)", ["nfst", "nmealy", "nmoore"]],
+      ["Probabilistic finite-state models", ["markov", "hmm"]],
+      ["Infinite-word acceptors", ["buchi", "cobuchi", "parity", "rabin", "streett"]],
+    ].forEach(function (group) {
+      var matching = examples.filter(function (example) { return group[1].indexOf(example.data.automataType) >= 0; });
+      if (!matching.length) return;
+      exampleHeading(group[0]);
+      matching.forEach(addMachineExample);
     });
+    exampleHeading("Regex examples");
     (typeof FSM_REGEX_EXAMPLES === "undefined" ? [] : FSM_REGEX_EXAMPLES).forEach(function (example) {
       var li = document.createElement("li");
       var name = document.createElement("span");
@@ -287,6 +309,7 @@ function wireUI() {
       useBtn.className = "icon";
       useBtn.style.opacity = "0.75";
       useBtn.title = "Generate an FSM from this Pyformlang PythonRegex";
+      useBtn.setAttribute("aria-label", "Generate regex example: " + example.name);
       useBtn.textContent = "+";
       useBtn.onclick = function () { generateRegexExample(example, useBtn); };
       li.appendChild(name);
@@ -553,11 +576,16 @@ function wireUI() {
   bindExport(document.getElementById("btn-pandoc-tikz"), function () { saveAsPandocMarkdown("tikz"); });
   bindExport(document.getElementById("btn-pyfoma"), saveAsPyFoma);
   bindExport(document.getElementById("btn-pyformlang"), saveAsPyformlang);
+  bindExport(document.getElementById("btn-xstate"), function () { saveAsLibraryMachine("xstate"); });
+  bindExport(document.getElementById("btn-pynini"), function () { saveAsLibraryMachine("pynini"); });
+  bindExport(document.getElementById("btn-automatalib"), function () { saveAsLibraryMachine("automatalib"); });
   bindExport(document.getElementById("btn-lean4"), saveAsLean4);
   bindExport(document.getElementById("btn-smt2"), saveAsSmt2);
   bindExport(document.getElementById("btn-jff"), saveAsJff);
   bindExport(document.getElementById("btn-dot-pyfoma"), function () { saveAsDOT("pyfoma"); });
   bindExport(document.getElementById("btn-dot-pyformlang"), function () { saveAsDOT("pyformlang"); });
+  bindExport(document.getElementById("btn-dot-pynini"), function () { saveAsDOT("pynini"); });
+  bindExport(document.getElementById("btn-dot-automatalib"), function () { saveAsDOT("automatalib"); });
   if (typeof wireStyleUI === "function") wireStyleUI();
   if (typeof wireNamesUI === "function") wireNamesUI();
   allLabelModes = document.getElementById("select-all-label-mode");

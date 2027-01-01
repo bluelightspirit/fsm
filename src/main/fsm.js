@@ -102,10 +102,10 @@ function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode, int
   var layout = labelCanvasLayout(originalText, labelMode, interpretLineBreaks, sourceText,
     !("advancedFillText" in c), !!(preview && preview.state === "invalid"));
   var displayText = layout.text, lines = layout.lines, lineSegments = layout.segments;
-  var showPreview = preview && preview.state === "ready" && source === originalText;
+  var showPreview = preview && preview.state !== "invalid" && source === originalText;
   var widths = [], heights = [], width = 0, totalHeight = 0;
   for (var li = 0; li < lines.length; li++) {
-    var image = showPreview && preview.entries[li];
+    var image = showPreview && preview.entries[li] && preview.entries[li].image && preview.entries[li];
     widths.push(image ? image.image.width / image.scale * fontSize / 24 : richTextWidth(c, lineSegments[li], fontSize));
     heights.push(image ? Math.max(fontSize * 1.15, image.image.height / image.scale * fontSize / 24) : fontSize * 1.15);
     totalHeight += heights[li];
@@ -184,7 +184,7 @@ function drawText(c, originalText, x, y, angleOrNull, isSelected, labelMode, int
     }
     if ("advancedFillText" in c) {
       c.advancedFillText(lines[line], lines[line], lineX, lineY, angleOrNull, labelMode);
-    } else if (showPreview && preview.entries[line]) {
+    } else if (showPreview && preview.entries[line] && preview.entries[line].image) {
       var entry = preview.entries[line];
       var imageHeight = entry.image.height / entry.scale * fontSize / 24;
       c.drawImage(labelPreviewColoredImage(entry, c.fillStyle), lineX - widths[line] / 2, lineY - imageHeight / 2, widths[line], imageHeight);
@@ -1919,9 +1919,16 @@ async function saveAsLaTeX() {
   var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
   var latexFlow = !presentation && (exportFlow() || twoColumnExport || !!accessibility);
   var wasLocked = constrainToMargins; constrainToMargins = (presentation || exportPaged() || latexFlow) && wasLocked;
-  drawUsing(exporter, getExportColors());
-  constrainToMargins = wasLocked;
-  selectedObject = oldSelectedObject;
+  try {
+    drawUsing(exporter, getExportColors());
+  } catch (error) {
+    console.error("LaTeX export failed:", error);
+    showToast("LaTeX export failed: " + error.message, "error");
+    return;
+  } finally {
+    constrainToMargins = wasLocked;
+    selectedObject = oldSelectedObject;
+  }
   var texFlowOptions = latexFlow ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
   var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, latexFlow ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText(), presentation, accessibility);
   var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("tex"), texData, "text/plain;charset=utf-8");
@@ -1945,6 +1952,51 @@ function rejectUnweightedMachineExport(model, type, backend) {
     return true;
   }
   return false;
+}
+
+function saveAsLibraryMachine(backend) {
+  var formats = {
+    xstate: { name: "XState", suffix: "xstate.mjs", mime: "text/javascript;charset=utf-8", exporter: ExportAsXState },
+    pynini: { name: "Pynini", suffix: "pynini.py", mime: "text/x-python;charset=utf-8", exporter: ExportAsPynini },
+    automatalib: { name: "automata-lib", suffix: "automata-lib.py", mime: "text/x-python;charset=utf-8", exporter: ExportAsAutomataLib },
+  };
+  var format = formats[backend];
+  if (!format) throw new Error("Unknown machine export format: " + backend);
+  var type = automataSelectedType();
+  if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
+    showToast("Select NFA, DFA, Moore, or Mealy in Machine properties for " + format.name + " export", "error");
+    return false;
+  }
+  var model = automataBuildModel(), alphabet = automataAlphabet(model);
+  if (!automataAnalyze(model, type, alphabet).valid) {
+    showToast("Fix the automaton property errors before " + format.name + " export", "error");
+    return false;
+  }
+  if (rejectUnweightedMachineExport(model, type, format.name)) return false;
+  var source;
+  try {
+    source = new format.exporter().convert(model, type, alphabet, snapshotJSON());
+  } catch (error) {
+    showToast("Could not export " + format.name + ": " + error.message, "error");
+    return false;
+  }
+  var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
+  if (!shouldCopy && !shouldDownload) {
+    showToast("Select Copy export, Download export, or both", "error");
+    return false;
+  }
+  var filename = activeFSMFileName("txt").replace(/\.txt$/i, "-" + format.suffix);
+  var downloaded = !shouldDownload || downloadBlob(filename, source, format.mime);
+  Promise.resolve(shouldCopy ? copyToClipboard(source) : false).then(function (copied) {
+    if (shouldDownload && downloaded && shouldCopy && copied) showToast(format.name + " downloaded and copied");
+    else if (shouldDownload && downloaded && shouldCopy) showToast(format.name + " downloaded; clipboard copy unavailable", "error");
+    else if (shouldDownload && downloaded) showToast(format.name + " downloaded");
+    else if (shouldDownload && shouldCopy && copied) showToast("Could not download " + format.name + "; source copied", "error");
+    else if (shouldDownload) showToast("Could not download " + format.name, "error");
+    else if (copied) showToast(format.name + " copied to clipboard");
+    else showToast("Could not copy " + format.name, "error");
+  });
+  return true;
 }
 
 function saveAsPyFoma() {
@@ -2216,15 +2268,34 @@ function drawDiagramCaption(c, colors, editorContext) {
 }
 
 function saveAsDOT(style) {
-  style = style === "pyformlang" ? "pyformlang" : "pyfoma";
+  var styleNames = { pyfoma: "PyFoma", pyformlang: "Pyformlang", pynini: "Pynini", automatalib: "automata-lib" };
+  if (!Object.prototype.hasOwnProperty.call(styleNames, style)) {
+    showToast("Unknown DOT export style: " + style, "error");
+    return false;
+  }
   var type = automataSelectedType();
+  if (typeof automataIsExtendedType === "function" && automataIsExtendedType(type)) {
+    showToast("DOT machine export is unavailable for this machine type", "error");
+    return false;
+  }
   var model = automataBuildModel();
   if (!model.nodes.length) {
     showToast("Add at least one state before exporting DOT", "error");
     return false;
   }
-  if (rejectUnweightedMachineExport(model, type, "DOT")) return false;
   var alphabet = automataAlphabet(model);
+  if (style === "pynini" || style === "automatalib") {
+    var reason = automataLibraryTypeError(style, type);
+    if (reason) {
+      showToast(reason, "error");
+      return false;
+    }
+    if (!automataAnalyze(model, type, alphabet).valid) {
+      showToast("Fix the automaton property errors before DOT (" + styleNames[style] + ") export", "error");
+      return false;
+    }
+  }
+  if (rejectUnweightedMachineExport(model, type, "DOT")) return false;
   var captionLines = typeof diagramCaptionLines === "function" ? diagramCaptionLines() : [];
   var source;
   try {
@@ -2238,10 +2309,10 @@ function saveAsDOT(style) {
     showToast("Select Copy export, Download export, or both", "error");
     return false;
   }
-  var suffix = style === "pyformlang" ? "-pyformlang.dot" : "-pyfoma.dot";
+  var suffix = "-" + (style === "automatalib" ? "automata-lib" : style) + ".dot";
   var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("dot").replace(/\.dot$/i, suffix), source, "text/vnd.graphviz;charset=utf-8");
   Promise.resolve(shouldCopy ? copyToClipboard(source) : false).then(function (copied) {
-    var label = style === "pyformlang" ? "DOT (Pyformlang)" : "DOT (PyFoma)";
+    var label = "DOT (" + styleNames[style] + ")";
     if (shouldDownload && downloaded && shouldCopy && copied) showToast(label + " downloaded and copied");
     else if (shouldDownload && downloaded && shouldCopy) showToast(label + " downloaded; clipboard copy unavailable", "error");
     else if (shouldDownload && downloaded) showToast(label + " downloaded");

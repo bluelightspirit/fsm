@@ -11,6 +11,14 @@ function ExportAsPyFoma() {
     return text;
   }
 
+  function pyFomaSymbol(symbol) {
+    if (symbol === "\\.") throw new Error("PyFoma reserves backslash-dot for a literal dot; it cannot represent backslash-dot as a separate symbol.");
+    if (/^\[\[(?:\$[\p{L}\p{N}_]+[?!=]?=(?:\$?[\p{L}\p{N}_]+|\{\})|\$[\p{L}\p{N}_]+=|!?\$[\p{L}\p{N}_]+)\]\]$/u.test(symbol)) {
+      throw new Error("PyFoma interprets " + symbol + " as a flag diacritic, not an ordinary machine symbol.");
+    }
+    return symbol === "." ? "\\." : symbol;
+  }
+
   this.toPyFoma = function (model, type, includeWeights, json) {
     if (["nfa", "dfa", "moore", "mealy"].indexOf(type) < 0) {
       throw new Error("PyFoma export supports NFA, DFA, Moore, and Mealy machines.");
@@ -47,7 +55,6 @@ function ExportAsPyFoma() {
       model.edges.forEach(function (edge) {
         var symbol = automataTransitionParts(edge.symbol, type).symbol;
         if (type === "nfa" && automataEpsilon(symbol, edge.labelMode)) symbol = "";
-        else addAlphabetSymbol(symbol);
         transitions.push({ from: stateIds.get("state:" + edge.from), to: stateIds.get("state:" + edge.to), input: symbol, weight: edge.weight });
       });
     } else if (type === "moore") {
@@ -89,7 +96,11 @@ function ExportAsPyFoma() {
       }
     }
 
+    var hasLiteralDot = false;
     transitions.forEach(function (transition) {
+      if (transition.input === "." || transition.output === ".") hasLiteralDot = true;
+      transition.input = pyFomaSymbol(transition.input);
+      if (transition.output != null) transition.output = pyFomaSymbol(transition.output);
       addAlphabetSymbol(transition.input);
       addAlphabetSymbol(transition.output);
     });
@@ -102,6 +113,7 @@ function ExportAsPyFoma() {
       "# The initial state is states[0]; arcs use PyFoma's one- or two-tape label tuples.",
     ];
     if (json) lines.push("# fsm-data: " + String(json).replace(/[\r\n]+/g, " "));
+    if (hasLiteralDot) lines.push("# PyFoma uses the escaped token '\\.' for a literal dot; apply() renders it as '\\.'.");
     if (type === "moore" || type === "mealy") {
       lines.push("# All input/output paths are exported, not only paths ending in an 'accept' output.");
       lines.push("# Final weights apply to 'accept' outputs; other stopping points have zero final weight.");
