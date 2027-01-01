@@ -709,6 +709,7 @@ function removeLastPage() {
 
 function syncPagesUI() {
   if (typeof syncImageExportUI === "function") syncImageExportUI();
+  if (typeof syncTaggedPageDescriptions === "function") syncTaggedPageDescriptions();
   var info = document.getElementById("pages-info");
   var add = document.getElementById("pages-add");
   var remove = document.getElementById("pages-remove");

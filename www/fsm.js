@@ -230,6 +230,38 @@ function ExportAsJff() {
         return lines.join("\n");
     };
 }
+function latexAccessibilityError(options, standalone, pages, margins, presentation) {
+  if (!options) return "";
+  if (!standalone || presentation) {
+    return "Tagged LaTeX requires a full document, not a presentation.";
+  }
+  if (!String(options.title || "").trim()) return "Enter a document title for tagged LaTeX.";
+  var columns = margins && margins.columns === 2 ? 2 : 1;
+  var descriptions = columns === 2 ? options.columnDescriptions
+    : (pages > 1 ? options.pageDescriptions : [options.description]);
+  if (!Array.isArray(descriptions) || descriptions.length !== pages ||
+      (columns === 2 && descriptions.some(function (row) { return !Array.isArray(row) || row.length !== 2; }))) {
+    return columns === 2 ? "Enter a diagram description for each page and column." : "Enter a diagram description for each editor page.";
+  }
+  for (var p = 0; p < descriptions.length; p++) {
+    for (var c = 0; c < columns; c++) {
+      var description = columns === 2 ? descriptions[p][c] : descriptions[p];
+      if (typeof description !== "string" || !description.trim()) {
+        return "Enter a diagram description for editor page " + (p + 1) +
+          (columns === 2 ? ", " + (c ? "right" : "left") + " column." : ".");
+      }
+    }
+  }
+  var allDescriptions = columns === 2 ? descriptions.map(function (row) { return row.join(""); }).join("") : descriptions.join("");
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(options.title + allDescriptions)) {
+    return "Remove control characters from the title and diagram description.";
+  }
+  if (!/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(String(options.language || "").trim())) {
+    return "Enter a language tag such as en-US for tagged LaTeX.";
+  }
+  return "";
+}
+
 // draw using this instead of a canvas and call toLaTeX() afterward
 function ExportAsLaTeX() {
   this._points = [];
@@ -330,6 +362,11 @@ function ExportAsLaTeX() {
     var replacements = { "\\": "\\textbackslash{}", "{": "\\{", "}": "\\}", "$": "\\$", "&": "\\&", "#": "\\#", "%": "\\%", "_": "\\_", "^": "\\textasciicircum{}", "~": "\\textasciitilde{}" };
     return String(text || "").replace(/[\\{}$&#%_^~]/g, function (ch) { return replacements[ch]; });
   }
+  function escapeTaggedText(text) {
+    return escapePlainText(text).replace(/\\textbackslash\{\}/g, "\\FSMBackslash{}")
+      .replace(/\\textasciicircum\{\}/g, "\\FSMCaret{}")
+      .replace(/\\textasciitilde\{\}/g, "\\FSMTilde{}");
+  }
   function flowTextLatex(text, preserveParagraphStyle) {
     return String(text || "").trim().split(/\n\s*\n/).filter(Boolean).map(function (paragraph) {
       return (preserveParagraphStyle ? "" : "\\noindent ") + escapePlainText(paragraph.replace(/\s*\n\s*/g, " "));
@@ -358,8 +395,14 @@ function ExportAsLaTeX() {
     return textFontLine + mathFontLine +
       "% Selected text font: " + fontName + " (OpenType math companion: " + preferredMath + ", fallback: Latin Modern Math).\n";
   }
-  this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText, presentation) {
-    var data = json ? "% fsm-data: " + String(json).replace(/[\r\n]+/g, " ") + "\n" : "";
+  this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText, presentation, accessibility) {
+    var data = "";
+    if (json) {
+      var chars = Array.from(String(json).replace(/[\r\n]+/g, " "));
+      for (var start = 0; start < chars.length; start += 4096) {
+        data += (start ? "% fsm-data+: " : "% fsm-data: ") + chars.slice(start, start + 4096).join("") + "\n";
+      }
+    }
     var pageColors = this.darkPage ? "\\pagecolor{black}\n\\color{white}\n" : "\\pagecolor{white}\n\\color{black}\n";
     pages = Math.max(1, Math.min(20, Math.round(pages || 1)));
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
@@ -369,6 +412,10 @@ function ExportAsLaTeX() {
     var ieeeTwoColumn = exportProfile === "ieee2" && !!pageSize.paper;
     var customTwoColumn = exportProfile === "custom2" || (exportProfile === "ieee2" && !pageSize.paper);
     var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
+    var accessibilityError = latexAccessibilityError(accessibility, standalone, pages,
+      { columns: twoColumnProfile ? 2 : 1 }, presentation);
+    if (accessibilityError) throw new Error(accessibilityError);
+    if (accessibility && pageMode !== "flow") throw new Error("Tagged LaTeX requires fit-to-content layout.");
     function marginFor(p) {
       return typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages && margins.pages.length ? margins.pages[Math.max(0, Math.min(margins.pages.length - 1, p))] : margins);
     }
@@ -392,7 +439,7 @@ function ExportAsLaTeX() {
       });
       return isFinite(minX) ? { minX: minX, maxX: maxX, minY: minY, maxY: maxY } : null;
     }
-    function flowPagePicture(pageData, pm, pwPx, phPx, constrain, hasBeforeOnPage, pageInk) {
+    function flowPagePicture(pageData, pm, pwPx, phPx, constrain, hasBeforeOnPage, pageInk, pageIndex, columnIndex) {
       var boxLeft, boxRight, boxTop, boxBottom, clipLeft, clipRight, clipTop, clipBottom;
       if (constrain) {
         var leftPx = pm.left * 96, rightPx = pwPx - pm.right * 96;
@@ -435,7 +482,10 @@ function ExportAsLaTeX() {
         if (boxTop <= boxBottom + 0.1) { boxTop = 0; boxBottom = -phPx * 0.1; }
         clipLeft = boxLeft; clipRight = boxRight; clipTop = boxTop; clipBottom = boxBottom;
       }
-      return "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm]\n" +
+      var description = accessibility && (twoColumnProfile ? accessibility.columnDescriptions[pageIndex][columnIndex]
+        : pages > 1 ? accessibility.pageDescriptions[pageIndex] : accessibility.description);
+      var alt = description ? ",alt={" + escapeTaggedText(description.trim().replace(/\s+/g, " ")) + "}" : "";
+      return "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm" + alt + "]\n" +
         latexColorDefinitions() +
         "\\path[use as bounding box] (" + boxLeft.toFixed(4) + "," + boxTop.toFixed(4) + ") rectangle (" + boxRight.toFixed(4) + "," + boxBottom.toFixed(4) + ");\n" +
         "\\clip (" + clipLeft.toFixed(4) + "," + clipTop.toFixed(4) + ") rectangle (" + clipRight.toFixed(4) + "," + clipBottom.toFixed(4) + ");\n" +
@@ -498,20 +548,33 @@ function ExportAsLaTeX() {
           return "(" + fixed(Number(x) - rectLeft * 0.1, 4) + "," + fixed(Number(y) + rectTop * 0.1, 4) + ")";
         });
         return flowPagePicture(pageData, { left: 0, right: 0, top: 0, bottom: 0 },
-          Math.max(1, rect.width), Math.max(1, rect.height), constrainMargins, false, null);
+          Math.max(1, rect.width), Math.max(1, rect.height), accessibility ? true : constrainMargins, false, null, page, column);
       }
       function twoColumnFigure(page, hostScope) {
         var width = "\\dimexpr(\\textwidth-\\columnsep)/2\\relax";
-        var figure = hostScope ? "\\clearpage\n" : "";
-        figure += "\\begin{figure*}[p]\n\\centering\n";
+        var figure = accessibility ? "\\noindent\n" : (hostScope ? "\\clearpage\n" : "") + "\\begin{figure*}[p]\n\\centering\n";
         for (var column = 0; column < 2; column++) {
-          if (column) figure += "\\hfill\n";
-          figure += "\\begin{minipage}[t][\\textheight][t]{" + width + "}\n\\centering\n";
-          figure += wrapFittedBox(flowColumnPicture.call(this, page, column), false);
-          figure += "\\end{minipage}\n";
+          if (accessibility) {
+            var rect = pageColumnRectsForExport(page, margins)[column];
+            var origin = pageOrigin(page);
+            var left = (rect.x - origin.x) / 96, top = (rect.y - origin.y) / 96;
+            figure += "\\makebox[0pt][l]{\\hspace*{\\dimexpr " + left.toFixed(5) +
+              "in-1in-\\hoffset-\\ifodd\\value{page}\\oddsidemargin\\else\\evensidemargin\\fi\\relax}" +
+              "\\raisebox{\\dimexpr-\\height+\\baselineskip-" + top.toFixed(5) +
+              "in+1in+\\voffset+\\topmargin+\\headheight+\\headsep\\relax}[0pt][0pt]{";
+            figure += flowColumnPicture.call(this, page, column) + "}}%\n";
+          } else {
+            if (column) figure += "\\hfill\n";
+            figure += "\\begin{minipage}[t][\\textheight][t]{" + width + "}\n\\centering\n";
+            figure += wrapFittedBox(flowColumnPicture.call(this, page, column), false);
+            figure += "\\end{minipage}\n";
+          }
         }
-        figure += "\\end{figure*}\n";
-        if (hostScope) figure += "\\clearpage\n";
+        if (accessibility) figure += "\\par\n";
+        else {
+          figure += "\\end{figure*}\n";
+          if (hostScope) figure += "\\clearpage\n";
+        }
         return figure;
       }
       if (!standalone) {
@@ -545,9 +608,12 @@ function ExportAsLaTeX() {
       var flowBody = "";
       if (beforeBody) flowBody += flowTextBlock(beforeBody) + flowGapBox;
       if (twoColumnProfile) {
+        if (accessibility) flowBody += "\\onecolumn\n";
         for (var twoColPage = 0; twoColPage < pages; twoColPage++) {
+          if (accessibility && twoColPage) flowBody += "\\newpage\n";
           flowBody += twoColumnFigure.call(this, twoColPage, true);
         }
+        if (accessibility && textBody) flowBody += "\\twocolumn\n";
       } else {
         for (var p = 0; p < pages; p++) {
           var pm = marginFor(p);
@@ -559,7 +625,7 @@ function ExportAsLaTeX() {
             }
             prevPm = pm;
           }
-          var flowPic = flowPagePicture(shiftPageData(this._texData, p), pm, pwPx, phPx, constrainMargins, p === 0 && !!beforeBody, pageBounds[p]);
+          var flowPic = flowPagePicture(shiftPageData(this._texData, p), pm, pwPx, phPx, constrainMargins, p === 0 && !!beforeBody, pageBounds[p], p);
           if ((p === 0 && beforeBody) || !constrainMargins) flowBody += wrapFittedBox(flowPic, false);
           else flowBody += "\\noindent " + flowPic + "\\par\n";
         }
@@ -576,11 +642,19 @@ function ExportAsLaTeX() {
         ? "\\setlength{\\columnsep}{" + pageColumnGapInches(exportProfile) + "in}\n"
         : "";
       var nativePackages = "\\usepackage{amsmath,amssymb,tikz,graphicx}\n";
-      var fontPackages = ieeeTwoColumn ? "" : "\\usepackage{fontspec}\n\\usepackage{unicode-math}\n" + latexFontPreamble();
+      var fontPackages = ieeeTwoColumn && !accessibility ? "" : "\\usepackage{fontspec}\n\\usepackage{unicode-math}\n" + latexFontPreamble();
       var paragraphSetup = ieeeTwoColumn ? "" : "\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n";
-      return data + documentClass + pageSetup + columnSetup +
+      var taggedMetadata = accessibility
+        ? "\\DocumentMetadata{lang=" + accessibility.language.trim() + ",pdfstandard=ua-2,tagging=on,tagging-setup={math/setup={mathml-SE}}}\n"
+        : "";
+      var taggedTitle = accessibility
+        ? "\\ExplSyntaxOn\n\\cs_new:Npn \\FSMBackslash { \\char_generate:nn {92}{12} }\n" +
+          "\\cs_new:Npn \\FSMCaret { \\char_generate:nn {94}{12} }\n\\cs_new:Npn \\FSMTilde { \\char_generate:nn {126}{12} }\n\\ExplSyntaxOff\n" +
+          "\\usepackage{hyperref}\n\\hypersetup{pdftitle={" + escapeTaggedText(accessibility.title.trim().replace(/\s+/g, " ")) + "},pdfdisplaydoctitle}\n"
+        : "";
+      return data + taggedMetadata + documentClass + pageSetup + columnSetup +
         nativePackages + fontPackages +
-        "\\pagestyle{empty}\n" + paragraphSetup +
+        taggedTitle + "\\pagestyle{empty}\n" + paragraphSetup +
         "\\begin{document}\n" + pageColors + flowBody + "\\end{document}\n";
     }
     var width = pageSize.w * 9.6, height = pageSize.h * 9.6;
@@ -3174,13 +3248,8 @@ function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) 
     if (generatedLink.type === "Link") autoCurveBidirectionalLink(generatedLink, generatedLinks, radius);
     generatedLinks.push(generatedLink);
   });
-  flushHistory(); saveBackup();
-  var newId = Workspace.create(name);
-  try {
-    localStorage.setItem("fsm-automata-type-" + newId, generatedType);
-    localStorage.setItem("fsm-automata-alphabet-" + newId, generatedAlphabet.join(", "));
-  } catch (e) { }
-  Workspace.switchTo(newId);
+  flushHistory();
+  if (!saveBackup(true)) throw new Error("The current FSM could not be saved; the new FSM was not created.");
   var data = {
     nodes: generatedNodes,
     links: generatedLinks,
@@ -3192,12 +3261,16 @@ function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) 
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
     labelModeDefault: generatedLabelMode || "latex",
+    automataType: generatedType,
+    automataAlphabet: generatedAlphabet.join(", "),
   };
   if (generated.sourceRegex) {
     data.sourceRegex = generated.sourceRegex;
     data.sourceRegexSyntax = generated.sourceRegexSyntax || "";
   }
-  Workspace.saveActive(data); deserializeState(data);
+  var newId = Workspace.createWithData(name, data);
+  Workspace.switchTo(newId);
+  deserializeState(data);
   if (generated && generated.sourceRegex) {
     captionLanguageText = generated.sourceRegex;
     if (typeof syncCaptionUI === "function") syncCaptionUI();
@@ -3927,6 +4000,34 @@ var FSM_EXAMPLES = [
       exampleLink("SelfLink", 0, 0, "α, β", { anchorAngle: -Math.PI / 2 }),
     ]),
   },
+  {
+    name: "Moore: parity of 1s",
+    description: "Reports even or odd parity of 1s. Input 101 produces even, odd, odd, even, including the initial output.",
+    data: exampleData("moore", ["0", "1"], [
+      exampleNode("q₀ / even", 240, 280, false),
+      exampleNode("q₁ / odd", 460, 280, false),
+    ], [
+      exampleStart(0),
+      exampleLink("SelfLink", 0, 0, "0", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "1", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "1", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "0", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "Mealy: detect 01",
+    description: "Outputs 1 when the current 1 follows a 0, otherwise 0. Input 0011 produces 0010.",
+    data: exampleData("mealy", ["0", "1"], [
+      exampleNode("q₀", 240, 280, false),
+      exampleNode("q₁", 460, 280, false),
+    ], [
+      exampleStart(0),
+      exampleLink("SelfLink", 0, 0, "1/0", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "0/0", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "1/1", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "0/0", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
 ];
 
 var FSM_REGEX_EXAMPLES = [
@@ -4145,6 +4246,64 @@ function exportDiagramGapInches() { return exportDiagramGap; }
 function exportCopyEnabled() { var el = document.getElementById("export-copy"); return el ? el.checked : true; }
 function exportDownloadEnabled() { var el = document.getElementById("export-download"); return el ? el.checked : true; }
 function exportPresentation() { var el = document.getElementById("export-presentation"); return !!(el && el.checked); }
+function syncTaggedPageDescriptions() {
+  var container = document.getElementById("export-latex-page-descriptions");
+  var first = document.getElementById("export-latex-description");
+  if (!container || !first) return;
+  var columns = pageColumnCount();
+  first.parentNode.firstChild.nodeValue = "Diagram description for editor page 1" +
+    (columns === 2 ? ", left column" : "") + " (include the machine's overall meaning)";
+  function addDescription(p, column) {
+    var id = "export-latex-description-" + p + (column ? "-right" : "");
+    if (document.getElementById(id)) return;
+    var label = document.createElement("label");
+    label.style.cssText = "display:flex;flex-direction:column;gap:4px;max-width:760px;";
+    label.dataset.page = String(p);
+    label.dataset.column = String(column);
+    label.appendChild(document.createTextNode(""));
+    var field = document.createElement("textarea");
+    field.id = id;
+    field.rows = 3;
+    field.style.resize = "vertical";
+    label.appendChild(field);
+    var next = document.getElementById("export-latex-description-" + (p + 1));
+    container.insertBefore(label, next ? next.parentNode : null);
+  }
+  for (var p = 0; p < pageCount; p++) {
+    if (p) addDescription(p, 0);
+    if (columns === 2) addDescription(p, 1);
+  }
+  for (var i = 0; i < container.children.length; i++) {
+    var label = container.children[i];
+    var page = Number(label.dataset.page), column = Number(label.dataset.column);
+    label.firstChild.nodeValue = "Diagram description for editor page " + (page + 1) +
+      (columns === 2 ? ", " + (column ? "right" : "left") + " column" : "");
+    var hidden = page >= pageCount || (column && columns !== 2);
+    label.hidden = hidden;
+    label.style.display = hidden ? "none" : "flex";
+  }
+}
+function exportLatexAccessibility() {
+  var enabled = document.getElementById("export-latex-tagged");
+  if (!enabled || !enabled.checked) return null;
+  syncTaggedPageDescriptions();
+  var descriptions = [document.getElementById("export-latex-description").value];
+  for (var p = 1; p < pageCount; p++) {
+    descriptions.push(document.getElementById("export-latex-description-" + p).value);
+  }
+  var result = {
+    title: document.getElementById("export-latex-title").value,
+    language: document.getElementById("export-latex-language").value,
+    description: descriptions[0],
+    pageDescriptions: descriptions,
+  };
+  if (pageColumnCount() === 2) {
+    result.columnDescriptions = descriptions.map(function (description, page) {
+      return [description, document.getElementById("export-latex-description-" + page + "-right").value];
+    });
+  }
+  return result;
+}
 
 // true: full page-sized LaTeX document / Typst document.
 // false: only the drawing code, ready to paste into your own file.
@@ -4311,6 +4470,44 @@ function wireExportOptionsUI() {
   presentationHelp.style.cssText = "font-size:0.85rem;opacity:0.8;flex-basis:100%;";
   presentationHelp.textContent = "Presentation documents override document layout and standalone settings. Clear surrounding text first; Touying presentations currently require a one-column margin profile.";
   documentSettingsRow.appendChild(presentationHelp);
+
+  var taggedLabel = document.createElement("label");
+  taggedLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
+  var taggedBox = document.createElement("input");
+  taggedBox.type = "checkbox";
+  taggedBox.id = "export-latex-tagged";
+  taggedLabel.appendChild(taggedBox);
+  taggedLabel.appendChild(document.createTextNode("Tagged LaTeX (PDF/UA-2)"));
+  documentSettingsRow.appendChild(taggedLabel);
+  var taggedFields = document.createElement("div");
+  taggedFields.hidden = true;
+  taggedFields.style.cssText = "width:100%;";
+  var taggedHelp = document.createElement("div");
+  taggedHelp.textContent = "LaTeX only: requires current LuaLaTeX and a full document. Describe each page and, for two-column layouts, each column, including transitions crossing boundaries. Two-column output clips to printable columns, puts diagrams on separate pages, and requires at least two LuaLaTeX runs. Validate the PDF and review accessibility manually.";
+  taggedFields.appendChild(taggedHelp);
+  [["export-latex-title", "Document title", "input", "Finite state machine"],
+    ["export-latex-language", "Document language tag", "input", "en-US"],
+    ["export-latex-description", "Diagram description for editor page 1 (include the machine's overall meaning)", "textarea", ""]]
+    .forEach(function (item) {
+      var fieldLabel = document.createElement("label");
+      fieldLabel.style.cssText = "display:flex;flex-direction:column;gap:4px;max-width:760px;";
+      fieldLabel.appendChild(document.createTextNode(item[1]));
+      var field = document.createElement(item[2]);
+      field.id = item[0];
+      field.value = item[3];
+      if (item[2] === "textarea") { field.rows = 3; field.style.resize = "vertical"; }
+      fieldLabel.appendChild(field);
+      taggedFields.appendChild(fieldLabel);
+    });
+  var taggedPages = document.createElement("div");
+  taggedPages.id = "export-latex-page-descriptions";
+  taggedFields.appendChild(taggedPages);
+  taggedBox.addEventListener("change", function () {
+    taggedFields.hidden = !taggedBox.checked;
+    syncTaggedPageDescriptions();
+  });
+  documentSettingsRow.appendChild(taggedFields);
+  syncTaggedPageDescriptions();
 
   var imageModeLabel = document.createElement("label");
   imageModeLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
@@ -6469,6 +6666,10 @@ async function saveAsLaTeX() {
   if (presentation && (String(exportBeforeText() || "").trim() || String(exportFollowingText() || "").trim())) {
     showToast("Clear the surrounding text before exporting a Beamer presentation", "error"); return;
   }
+  var accessibility = exportLatexAccessibility();
+  var accessibilityError = latexAccessibilityError(accessibility, exportStandalone(), pageCount,
+    pageMarginsForExport(), presentation);
+  if (accessibilityError) { showToast(accessibilityError, "error"); return; }
   if (hasTypstLabelsForLatexExport()) {
     showToast("Loading Typst-to-LaTeX converter…");
     try {
@@ -6484,13 +6685,13 @@ async function saveAsLaTeX() {
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
-  var latexFlow = !presentation && (exportFlow() || twoColumnExport);
+  var latexFlow = !presentation && (exportFlow() || twoColumnExport || !!accessibility);
   var wasLocked = constrainToMargins; constrainToMargins = (presentation || exportPaged() || latexFlow) && wasLocked;
   drawUsing(exporter, getExportColors());
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
   var texFlowOptions = latexFlow ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
-  var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, latexFlow ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText(), presentation);
+  var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, latexFlow ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText(), presentation, accessibility);
   var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("tex"), texData, "text/plain;charset=utf-8");
   Promise.resolve(shouldCopy ? copyToClipboard(texData) : false).then(function (copied) {
     if (shouldDownload && downloaded && shouldCopy && copied) showToast("LaTeX downloaded and copied");
@@ -6918,10 +7119,19 @@ var History = (function () {
 })();
 
 // Import a diagram from a .typ / .tex / .py / .lean export (or pasted text).
-// The exporters write the whole diagram as one comment line:
+// The exporters write the diagram as a comment:
 //   // fsm-data: {...} (Typst)  % fsm-data: {...} (LaTeX)  # fsm-data: {...} (Python)  -- fsm-data: {...} (Lean 4)
+// Large LaTeX exports continue on adjacent % fsm-data+: lines.
 
 function extractFsmData(text) {
+  var chunks = /^[ \t]*%[ \t]*fsm-data: ([^\r\n]*)\r?\n((?:[ \t]*%[ \t]*fsm-data\+: [^\r\n]*(?:\r?\n|$))+)/m.exec(text);
+  if (chunks) {
+    var parts = [chunks[1]];
+    var line = /^[ \t]*%[ \t]*fsm-data\+: ([^\r\n]*)/gm;
+    var part;
+    while ((part = line.exec(chunks[2]))) parts.push(part[1]);
+    return parts.join("");
+  }
   var m = /^[ \t]*(?:\/\/|%|#|--|;|<!--)[ \t]*fsm-data:[ \t]*(\{.*\})(?:[ \t]*-->)?[ \t]*$/m.exec(text);
   return m ? m[1] : null;
 }
@@ -7059,7 +7269,7 @@ function wireImportUI() {
 // I/O helpers: toast notifications, clipboard, file downloads.
 
 var __toastTimer = null;
-function showToast(message, kind) {
+function showToast(message, kind, duration) {
 	var el = document.getElementById('toast');
 	if (!el) return;
 	el.textContent = message;
@@ -7067,7 +7277,7 @@ function showToast(message, kind) {
 	if (__toastTimer) clearTimeout(__toastTimer);
 	__toastTimer = setTimeout(function () {
 		el.className = 'toast' + (kind ? ' toast-' + kind : '');
-	}, 2200);
+	}, duration || 2200);
 }
 
 function copyToClipboard(text) {
@@ -7361,8 +7571,8 @@ function labelUnwrapMath(text, mode) {
     });
   }
   if (mode === "typst" && typeof LABEL_SYMBOL_CATALOG === "object" && LABEL_SYMBOL_CATALOG.typst) {
-    value = value.replace(/[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/g, function (name) {
-      return LABEL_SYMBOL_CATALOG.typst[name] || name;
+    value = value.replace(/[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/g, function (name, offset) {
+      return value.charAt(offset - 1) === "\\" ? name : (LABEL_SYMBOL_CATALOG.typst[name] || name);
     });
   }
   return value;
@@ -8776,6 +8986,7 @@ function removeLastPage() {
 
 function syncPagesUI() {
   if (typeof syncImageExportUI === "function") syncImageExportUI();
+  if (typeof syncTaggedPageDescriptions === "function") syncTaggedPageDescriptions();
   var info = document.getElementById("pages-info");
   var add = document.getElementById("pages-add");
   var remove = document.getElementById("pages-remove");
@@ -9400,10 +9611,27 @@ function loadSnapshotJSON(json) {
   } catch (e) {}
 }
 
-function saveBackup() {
-  if (typeof localStorage === "undefined" || !JSON) return;
-  if (!Workspace.getActiveId()) return;
-  Workspace.saveActive(serializeState());
+var backupFailureReported = false;
+function saveBackup(reportFailure) {
+  if (typeof localStorage === "undefined" || !JSON || !Workspace.getActiveId()) return true;
+  var saved = false;
+  var failure = null;
+  try {
+    saved = Workspace.saveActive(serializeState());
+  } catch (error) {
+    failure = error;
+  }
+  if (!saved && (reportFailure || !backupFailureReported)) {
+    backupFailureReported = true;
+    console.error("Could not save the active FSM in browser storage.", failure || "");
+    if (typeof showToast === "function") {
+      showToast("Changes could not be saved. Export the current diagram. " +
+        (failure ? failure.message : "Then reduce storage use."), "error", 10000);
+    }
+  } else if (saved) {
+    backupFailureReported = false;
+  }
+  return saved;
 }
 
 function restoreBackup() {
@@ -10266,6 +10494,7 @@ function wireUI() {
   var deleteSelectedBtn = document.getElementById("btn-delete-selected-fsms");
   var exportWorkspaceBtn = document.getElementById("btn-export-workspace");
   var importWorkspaceBtn = document.getElementById("btn-import-workspace");
+  var compactWorkspaceBtn = document.getElementById("btn-compact-workspace");
   var importWorkspaceFile = document.getElementById("workspace-import-file");
   var undoBtn = document.getElementById("btn-undo");
   var redoBtn = document.getElementById("btn-redo");
@@ -10288,7 +10517,7 @@ function wireUI() {
       return;
     }
     flushHistory();
-    saveBackup();
+    if (!saveBackup(true)) return;
     Workspace.switchTo(id);
     restoreBackup();
     History.reset(snapshotJSON());
@@ -10376,7 +10605,7 @@ function wireUI() {
 
   function createExample(example) {
     flushHistory();
-    saveBackup();
+    if (!saveBackup(true)) return;
     try {
       var data = fsmExampleDataWithLabelMode(example, exampleLabelMode ? exampleLabelMode.value : "lean4");
       var id = Workspace.createWithData(example.name, data);
@@ -10389,7 +10618,7 @@ function wireUI() {
       updateTitle();
       showToast("Added example: " + example.name);
     } catch (error) {
-      showToast(error.message, "error");
+      showToast(error.message, "error", 10000);
     }
   }
 
@@ -10673,15 +10902,30 @@ function wireUI() {
 
   newBtn.onclick = function () {
     flushHistory();
-    saveBackup();
-    selectedFsmIds.clear();
-    setSidebarTab("your");
-    var id = Workspace.create();
-    Workspace.switchTo(id);
-    restoreBackup();
-    History.reset(snapshotJSON());
-    draw();
-    updateTitle();
+    if (!saveBackup(true)) return;
+    try {
+      var id = Workspace.create();
+      selectedFsmIds.clear();
+      setSidebarTab("your");
+      Workspace.switchTo(id);
+      restoreBackup();
+      History.reset(snapshotJSON());
+      draw();
+      updateTitle();
+    } catch (error) {
+      showToast(error.message, "error", 10000);
+    }
+  };
+
+  compactWorkspaceBtn.onclick = function () {
+    if (!confirm("Back up your workspace first and close other tabs of this site. Reduce storage use without deleting FSMs?")) return;
+    try {
+      var result = Workspace.compact();
+      showToast("Reduced storage use for " + result.count + " FSMs.", "", 10000);
+    } catch (error) {
+      console.error("Could not reduce workspace storage:", error);
+      showToast("Storage reduction stopped. FSMs already reduced remain reduced; none were deleted. " + error.message, "error", 10000);
+    }
   };
 
   yourFsmsTab.onclick = function () {
@@ -10846,7 +11090,7 @@ function wireUI() {
 // Workspace: manages multiple FSMs persisted in localStorage.
 // Storage layout:
 //   fsm_workspace = { version, activeId, fsms: [{id, name, createdAt, updatedAt}] }
-//   fsm_data_<id> = { nodes: [...], links: [...] }
+//   fsm_data_<id> = plain JSON or a versioned, compressed JSON snapshot
 // Migrates legacy `fsm` key (single-FSM) into the new format on first load.
 
 var Workspace = (function () {
@@ -10854,9 +11098,41 @@ var Workspace = (function () {
   var DATA_PREFIX = "fsm_data_";
   var LEGACY_KEY = "fsm";
   var VERSION = 2;
+  var COMPRESSED_PREFIX = "fsm-deflate-v1:";
 
   var meta = null;
   var listeners = [];
+  var cachedJson = null;
+  var cachedSnapshot = null;
+
+  function encodeSnapshot(json) {
+    if (json.length < 512) return json;
+    if (json === cachedJson) return cachedSnapshot;
+    if (typeof pako === "undefined") throw new Error("Storage compression is unavailable. Reload the app before saving.");
+    var bytes = pako.deflate(json, { level: 1 });
+    var binary = "";
+    for (var i = 0; i < bytes.length; i += 8192) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    }
+    var compressed = COMPRESSED_PREFIX + btoa(binary);
+    cachedJson = json;
+    cachedSnapshot = compressed.length < json.length ? compressed : json;
+    return cachedSnapshot;
+  }
+
+  function decodeSnapshot(raw) {
+    if (raw.indexOf(COMPRESSED_PREFIX) !== 0) return raw;
+    if (typeof pako === "undefined") throw new Error("Storage decompression is unavailable. Reload the app before opening saved FSMs.");
+    try {
+      var binary = atob(raw.slice(COMPRESSED_PREFIX.length));
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return pako.inflate(bytes, { to: "string" });
+    } catch (error) {
+      console.error("Could not decompress a saved FSM:", error);
+      throw new Error("A saved FSM could not be decompressed. Its stored data was not changed.");
+    }
+  }
 
   function uuid() {
     if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -10894,6 +11170,21 @@ var Workspace = (function () {
     return false;
   }
 
+  function setRequired(key, val) {
+    try {
+      localStorage.setItem(key, val);
+    } catch (error) {
+      console.error("Could not save FSM workspace data:", error);
+      if (error && (error.name === "QuotaExceededError" || error.name === "NS_ERROR_DOM_QUOTA_REACHED")) {
+        throw new Error("Browser storage is full. Back up your workspace, then use Reduce storage use and retry.");
+      }
+      if (error && error.name === "SecurityError") {
+        throw new Error("Browser storage is blocked. Allow site storage in your browser settings and try again.");
+      }
+      throw new Error("Browser storage rejected the save. Check the browser console for details.");
+    }
+  }
+
   function safeRemove(key) {
     try {
       localStorage.removeItem(key);
@@ -10917,15 +11208,18 @@ var Workspace = (function () {
   function readData(id) {
     var raw = safeGet(dataKey(id));
     if (!raw) return { nodes: [], links: [] };
+    var json = decodeSnapshot(raw);
     try {
-      var obj = JSON.parse(raw);
+      var obj = JSON.parse(json);
       if (obj && obj.nodes && obj.links) return obj;
-    } catch (e) {}
-    return { nodes: [], links: [] };
+    } catch (error) {
+      console.error("Could not read a saved FSM:", error);
+    }
+    throw new Error("A saved FSM is invalid. Its stored data was not changed.");
   }
 
   function writeData(id, data) {
-    return safeSet(dataKey(id), JSON.stringify(data));
+    return safeSet(dataKey(id), encodeSnapshot(JSON.stringify(data)));
   }
 
   function dataProblem(data) {
@@ -11055,27 +11349,16 @@ var Workspace = (function () {
       return readData(meta.activeId);
     },
     saveActive: function (data) {
-      writeData(meta.activeId, data);
+      if (!writeData(meta.activeId, data)) return false;
       var active = findFsm(meta.activeId);
       if (active) {
         active.updatedAt = Date.now();
         saveMeta();
       }
+      return true;
     },
     create: function (name) {
-      var id = uuid();
-      var now = Date.now();
-      var fsm = {
-        id: id,
-        name: name || "FSM " + (meta.fsms.length + 1),
-        createdAt: now,
-        updatedAt: now,
-      };
-      meta.fsms.push(fsm);
-      writeData(id, { nodes: [], links: [] });
-      saveMeta();
-      notify();
-      return id;
+      return this.createWithData(name, { nodes: [], links: [] });
     },
     createWithData: function (name, data) {
       var problem = dataProblem(data);
@@ -11088,15 +11371,37 @@ var Workspace = (function () {
         createdAt: now,
         updatedAt: now,
       };
-      if (!writeData(id, data)) throw new Error("Could not save the FSM in browser storage.");
+      setRequired(dataKey(id), encodeSnapshot(JSON.stringify(data)));
       meta.fsms.push(fsm);
-      if (!saveMeta()) {
+      try {
+        setRequired(WORKSPACE_KEY, JSON.stringify(meta));
+      } catch (error) {
         meta.fsms.pop();
         safeRemove(dataKey(id));
-        throw new Error("Could not update the workspace in browser storage.");
+        throw error;
       }
       notify();
       return id;
+    },
+    compact: function () {
+      var count = 0, saved = 0;
+      for (var i = 0; i < meta.fsms.length; i++) {
+        var key = dataKey(meta.fsms[i].id);
+        var raw = localStorage.getItem(key);
+        if (!raw || raw.indexOf(COMPRESSED_PREFIX) === 0) continue;
+        var json = decodeSnapshot(raw);
+        var data = JSON.parse(json);
+        var problem = dataProblem(data);
+        if (problem) throw new Error("Storage reduction stopped: " + problem);
+        var compressed = encodeSnapshot(json);
+        if (compressed.length >= raw.length) continue;
+        if (decodeSnapshot(compressed) !== json) throw new Error("Storage reduction verification failed; the FSM was not changed.");
+        if (localStorage.getItem(key) !== raw) throw new Error("An FSM changed in another tab; storage reduction stopped.");
+        localStorage.setItem(key, compressed);
+        count++;
+        saved += raw.length - compressed.length;
+      }
+      return { count: count, saved: saved };
     },
     exportAll: function () {
       return {
@@ -11138,12 +11443,14 @@ var Workspace = (function () {
         return { id: entry.id, name: entry.name, createdAt: now, updatedAt: now };
       });
       var writtenIds = [];
-      for (var i = 0; i < imported.length; i++) {
-        if (!writeData(imported[i].id, imported[i].data)) {
-          writtenIds.forEach(function (id) { safeRemove(dataKey(id)); });
-          throw new Error("Could not save the imported FSMs in browser storage.");
+      try {
+        for (var i = 0; i < imported.length; i++) {
+          setRequired(dataKey(imported[i].id), encodeSnapshot(JSON.stringify(imported[i].data)));
+          writtenIds.push(imported[i].id);
         }
-        writtenIds.push(imported[i].id);
+      } catch (error) {
+        writtenIds.forEach(function (id) { safeRemove(dataKey(id)); });
+        throw error;
       }
       meta.fsms = (mode === "replace" ? [] : previousFsms).concat(records);
       if (mode === "replace") meta.activeId = records[0].id;

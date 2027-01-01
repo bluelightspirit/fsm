@@ -197,8 +197,8 @@ function labelUnwrapMath(text, mode) {
     });
   }
   if (mode === "typst" && typeof LABEL_SYMBOL_CATALOG === "object" && LABEL_SYMBOL_CATALOG.typst) {
-    value = value.replace(/[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/g, function (name) {
-      return LABEL_SYMBOL_CATALOG.typst[name] || name;
+    value = value.replace(/[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*/g, function (name, offset) {
+      return value.charAt(offset - 1) === "\\" ? name : (LABEL_SYMBOL_CATALOG.typst[name] || name);
     });
   }
   return value;

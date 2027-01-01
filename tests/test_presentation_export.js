@@ -125,4 +125,65 @@ test("IEEE-sized labels export at 28 pt in Beamer and Touying", () => {
   assert.ok(typstSizes.length >= 4 && typstSizes.every((size) => size === 28));
 });
 
+test("tagged LaTeX requires supported layout and explicit, valid metadata", () => {
+  const c = {
+    document: { getElementById: () => null }, nodes: [], links: [],
+    styleStateColor: "", styleArrowColor: "", styleFontName: "Latin Modern Roman",
+    fixed: (number, digits) => Number(number).toFixed(digits),
+  };
+  c.window = c;
+  for (const file of ["main/pages.js", "export_as/latex.js"]) {
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src", file), "utf8"), c, { filename: file });
+  }
+  const options = { title: "Test", description: "Two states connected by a.", language: "en-US" };
+  const margins = c.pageMarginsForExport();
+  assert.equal(c.latexAccessibilityError(options, true, 1, margins, false), "");
+  assert.match(c.latexAccessibilityError({ ...options, description: " " }, true, 1, margins, false), /description/);
+  assert.match(c.latexAccessibilityError(options, true, 2, margins, false), /each editor page/);
+  const multi = { ...options, pageDescriptions: ["First page.", "Second page."] };
+  assert.equal(c.latexAccessibilityError(multi, true, 2, margins, false), "");
+  assert.match(c.latexAccessibilityError({ ...multi, pageDescriptions: ["First page.", " "] }, true, 2, margins, false), /page 2/);
+  assert.match(c.latexAccessibilityError({ ...multi, pageDescriptions: ["First page.", "bad\0"] }, true, 2, margins, false), /control characters/);
+  assert.match(c.latexAccessibilityError({ ...options, title: "" }, true, 1, margins, false), /title/);
+  assert.match(c.latexAccessibilityError({ ...options, title: "Test\0" }, true, 1, margins, false), /control characters/);
+  assert.match(c.latexAccessibilityError({ ...options, language: "en_US" }, true, 1, margins, false), /language/);
+  for (const [full, pages, columns, presentation] of [
+    [false, 1, 1, false], [true, 1, 1, true],
+  ]) {
+    assert.match(c.latexAccessibilityError(options, full, pages, { columns }, presentation), /full document/);
+  }
+  const twoColumns = { ...options, columnDescriptions: [["Left page 1", "Right page 1"], ["Left page 2", "Right page 2"]] };
+  assert.equal(c.latexAccessibilityError(twoColumns, true, 2, { columns: 2 }, false), "");
+  assert.match(c.latexAccessibilityError({ ...twoColumns, columnDescriptions: [["Left", "Right"], ["Left", ""]] }, true, 2, { columns: 2 }, false), /page 2, right column/);
+  assert.match(c.latexAccessibilityError({ ...twoColumns, columnDescriptions: [["Left", "Right"]] }, true, 2, { columns: 2 }, false), /each page and column/);
+  assert.match(c.latexAccessibilityError({ ...twoColumns, columnDescriptions: [["Left", "Right"], ["Left", "bad\0"]] }, true, 2, { columns: 2 }, false), /control characters/);
+  const exporter = new c.ExportAsLaTeX();
+  const tagged = exporter.toLaTeX(null, true, 1, margins, false, "flow", "", null, "", false, options);
+  assert.match(tagged, /^\\DocumentMetadata\{lang=en-US,pdfstandard=ua-2,tagging=on/);
+  assert.match(tagged, /\\hypersetup\{pdftitle=\{Test\},pdfdisplaydoctitle\}/);
+  assert.match(tagged, /alt=\{Two states connected by a\.\}/);
+  c.pageCount = 2;
+  const multiTagged = exporter.toLaTeX(null, true, 2, margins, false, "flow", "", null, "", false, multi);
+  assert.match(multiTagged, /alt=\{First page\.\}[\s\S]*\\newpage[\s\S]*alt=\{Second page\.\}/);
+  c.setPageMargins({ preset: "custom2", top: 1, bottom: 1, left: 1, right: 1 }, false);
+  const taggedColumns = exporter.toLaTeX(null, true, 2, c.pageMarginsForExport(), false, "flow", "", null, "", false, twoColumns);
+  assert.match(taggedColumns, /alt=\{Left page 1\}[\s\S]*alt=\{Right page 1\}[\s\S]*alt=\{Left page 2\}[\s\S]*alt=\{Right page 2\}/);
+  assert.throws(() => exporter.toLaTeX(null, true, 1, margins, false, true, "", null, "", false, options), /fit-to-content/);
+  assert.doesNotMatch(exporter.toLaTeX(null, true, 1, margins, false, "flow"), /\\DocumentMetadata/);
+});
+
+test("large LaTeX snapshots round-trip in bounded comment lines", () => {
+  const c = { document: { getElementById: () => null }, nodes: [], links: [], styleStateColor: "", styleArrowColor: "" };
+  c.window = c;
+  for (const file of ["main/pages.js", "main/import_ui.js", "export_as/latex.js"]) {
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src", file), "utf8"), c, { filename: file });
+  }
+  const json = JSON.stringify({ nodes: [{ text: "😀  ".repeat(12000) }], links: [] });
+  const latex = new c.ExportAsLaTeX().toLaTeX(json, true, 1, c.pageMarginsForExport(), false, true);
+  assert.ok(latex.split("\n").filter((line) => line.startsWith("% fsm-data")).every((line) => Buffer.byteLength(line) < 20000));
+  assert.equal(c.extractFsmData(latex), json);
+  assert.equal(c.extractFsmData(latex.replaceAll("\n", "\r\n")), json);
+  assert.equal(c.extractFsmData('% fsm-data: {"nodes":[],"links":[]}\n'), '{"nodes":[],"links":[]}');
+});
+
 module.exports = { presentationExports };

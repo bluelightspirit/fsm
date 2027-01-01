@@ -841,13 +841,8 @@ function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) 
     if (generatedLink.type === "Link") autoCurveBidirectionalLink(generatedLink, generatedLinks, radius);
     generatedLinks.push(generatedLink);
   });
-  flushHistory(); saveBackup();
-  var newId = Workspace.create(name);
-  try {
-    localStorage.setItem("fsm-automata-type-" + newId, generatedType);
-    localStorage.setItem("fsm-automata-alphabet-" + newId, generatedAlphabet.join(", "));
-  } catch (e) { }
-  Workspace.switchTo(newId);
+  flushHistory();
+  if (!saveBackup(true)) throw new Error("The current FSM could not be saved; the new FSM was not created.");
   var data = {
     nodes: generatedNodes,
     links: generatedLinks,
@@ -859,12 +854,16 @@ function automataCreateWorkspace(name, generated, alphabet, generatedLabelMode) 
     marginSettings: typeof pageMarginSettingsForSave === "function" ? pageMarginSettingsForSave() : null,
     constrainToMargins: constrainToMargins,
     labelModeDefault: generatedLabelMode || "latex",
+    automataType: generatedType,
+    automataAlphabet: generatedAlphabet.join(", "),
   };
   if (generated.sourceRegex) {
     data.sourceRegex = generated.sourceRegex;
     data.sourceRegexSyntax = generated.sourceRegexSyntax || "";
   }
-  Workspace.saveActive(data); deserializeState(data);
+  var newId = Workspace.createWithData(name, data);
+  Workspace.switchTo(newId);
+  deserializeState(data);
   if (generated && generated.sourceRegex) {
     captionLanguageText = generated.sourceRegex;
     if (typeof syncCaptionUI === "function") syncCaptionUI();

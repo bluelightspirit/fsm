@@ -1882,6 +1882,10 @@ async function saveAsLaTeX() {
   if (presentation && (String(exportBeforeText() || "").trim() || String(exportFollowingText() || "").trim())) {
     showToast("Clear the surrounding text before exporting a Beamer presentation", "error"); return;
   }
+  var accessibility = exportLatexAccessibility();
+  var accessibilityError = latexAccessibilityError(accessibility, exportStandalone(), pageCount,
+    pageMarginsForExport(), presentation);
+  if (accessibilityError) { showToast(accessibilityError, "error"); return; }
   if (hasTypstLabelsForLatexExport()) {
     showToast("Loading Typst-to-LaTeX converter…");
     try {
@@ -1897,13 +1901,13 @@ async function saveAsLaTeX() {
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
-  var latexFlow = !presentation && (exportFlow() || twoColumnExport);
+  var latexFlow = !presentation && (exportFlow() || twoColumnExport || !!accessibility);
   var wasLocked = constrainToMargins; constrainToMargins = (presentation || exportPaged() || latexFlow) && wasLocked;
   drawUsing(exporter, getExportColors());
   constrainToMargins = wasLocked;
   selectedObject = oldSelectedObject;
   var texFlowOptions = latexFlow ? flowExportOptions(exportBeforeText(), exportFollowingText(), 96) : null;
-  var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, latexFlow ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText(), presentation);
+  var texData = exporter.toLaTeX(snapshotJSON(), exportStandalone(), pageCount, pageMarginsForExport(), constrainToMargins, latexFlow ? "flow" : exportPaged(), exportFollowingText(), texFlowOptions, exportBeforeText(), presentation, accessibility);
   var downloaded = !shouldDownload || downloadBlob(activeFSMFileName("tex"), texData, "text/plain;charset=utf-8");
   Promise.resolve(shouldCopy ? copyToClipboard(texData) : false).then(function (copied) {
     if (shouldDownload && downloaded && shouldCopy && copied) showToast("LaTeX downloaded and copied");

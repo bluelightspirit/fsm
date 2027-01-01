@@ -232,10 +232,27 @@ function loadSnapshotJSON(json) {
   } catch (e) {}
 }
 
-function saveBackup() {
-  if (typeof localStorage === "undefined" || !JSON) return;
-  if (!Workspace.getActiveId()) return;
-  Workspace.saveActive(serializeState());
+var backupFailureReported = false;
+function saveBackup(reportFailure) {
+  if (typeof localStorage === "undefined" || !JSON || !Workspace.getActiveId()) return true;
+  var saved = false;
+  var failure = null;
+  try {
+    saved = Workspace.saveActive(serializeState());
+  } catch (error) {
+    failure = error;
+  }
+  if (!saved && (reportFailure || !backupFailureReported)) {
+    backupFailureReported = true;
+    console.error("Could not save the active FSM in browser storage.", failure || "");
+    if (typeof showToast === "function") {
+      showToast("Changes could not be saved. Export the current diagram. " +
+        (failure ? failure.message : "Then reduce storage use."), "error", 10000);
+    }
+  } else if (saved) {
+    backupFailureReported = false;
+  }
+  return saved;
 }
 
 function restoreBackup() {

@@ -109,3 +109,33 @@ test("arbitrary transducer outputs are preserved, but only accept marks an accep
     assert.deepEqual(result, target === "moore" ? ["∅", "y", "x"] : ["y", "x"]);
   }
 });
+
+test("generated machines are stored completely before switching, and failed saves abort", () => {
+  let canSave = false, stored = null, switched = false;
+  const fields = { "automata-type": {}, "automata-alphabet": {} };
+  const ctx = {
+    pageWidthPx: () => 800, pageHeightPx: () => 600, MAX_PAGES: 10,
+    nodeRadius: 30, styleStateFontSize: 16, pageMargins: { left: 0, right: 0, top: 0, bottom: 0 },
+    PX_PER_INCH: 96, flushHistory() {}, saveBackup: () => canSave,
+    getStyle: () => ({}), pageSizeKey: "letter", pagesLayOutHorizontally: () => false,
+    pageMarginsForExport: () => ({}), constrainToMargins: false,
+    Workspace: {
+      createWithData: (name, data) => { stored = { name, data }; return "new"; },
+      switchTo: () => { switched = true; },
+    },
+    deserializeState() {}, History: { reset() {} }, snapshotJSON: () => "{}", draw() {},
+    document: { getElementById: (id) => fields[id] }, refreshAutomataPanel() {},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/main/automata.js"), "utf8"), ctx);
+  const generated = { type: "dfa", nodes: [{ name: "q0" }], starts: [0], edges: [] };
+  assert.throws(() => ctx.automataCreateWorkspace("Generated", generated, ["a"]), /could not be saved/);
+  assert.equal(stored, null);
+  assert.equal(switched, false);
+  canSave = true;
+  ctx.automataCreateWorkspace("Generated", generated, ["a"]);
+  assert.equal(stored.data.nodes.length, 1);
+  assert.equal(stored.data.links.length, 1);
+  assert.equal(stored.data.automataType, "dfa");
+  assert.equal(stored.data.automataAlphabet, "a");
+  assert.equal(switched, true);
+});

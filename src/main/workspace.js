@@ -1,7 +1,7 @@
 // Workspace: manages multiple FSMs persisted in localStorage.
 // Storage layout:
 //   fsm_workspace = { version, activeId, fsms: [{id, name, createdAt, updatedAt}] }
-//   fsm_data_<id> = { nodes: [...], links: [...] }
+//   fsm_data_<id> = plain JSON or a versioned, compressed JSON snapshot
 // Migrates legacy `fsm` key (single-FSM) into the new format on first load.
 
 var Workspace = (function () {
@@ -9,9 +9,41 @@ var Workspace = (function () {
   var DATA_PREFIX = "fsm_data_";
   var LEGACY_KEY = "fsm";
   var VERSION = 2;
+  var COMPRESSED_PREFIX = "fsm-deflate-v1:";
 
   var meta = null;
   var listeners = [];
+  var cachedJson = null;
+  var cachedSnapshot = null;
+
+  function encodeSnapshot(json) {
+    if (json.length < 512) return json;
+    if (json === cachedJson) return cachedSnapshot;
+    if (typeof pako === "undefined") throw new Error("Storage compression is unavailable. Reload the app before saving.");
+    var bytes = pako.deflate(json, { level: 1 });
+    var binary = "";
+    for (var i = 0; i < bytes.length; i += 8192) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    }
+    var compressed = COMPRESSED_PREFIX + btoa(binary);
+    cachedJson = json;
+    cachedSnapshot = compressed.length < json.length ? compressed : json;
+    return cachedSnapshot;
+  }
+
+  function decodeSnapshot(raw) {
+    if (raw.indexOf(COMPRESSED_PREFIX) !== 0) return raw;
+    if (typeof pako === "undefined") throw new Error("Storage decompression is unavailable. Reload the app before opening saved FSMs.");
+    try {
+      var binary = atob(raw.slice(COMPRESSED_PREFIX.length));
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return pako.inflate(bytes, { to: "string" });
+    } catch (error) {
+      console.error("Could not decompress a saved FSM:", error);
+      throw new Error("A saved FSM could not be decompressed. Its stored data was not changed.");
+    }
+  }
 
   function uuid() {
     if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -49,6 +81,21 @@ var Workspace = (function () {
     return false;
   }
 
+  function setRequired(key, val) {
+    try {
+      localStorage.setItem(key, val);
+    } catch (error) {
+      console.error("Could not save FSM workspace data:", error);
+      if (error && (error.name === "QuotaExceededError" || error.name === "NS_ERROR_DOM_QUOTA_REACHED")) {
+        throw new Error("Browser storage is full. Back up your workspace, then use Reduce storage use and retry.");
+      }
+      if (error && error.name === "SecurityError") {
+        throw new Error("Browser storage is blocked. Allow site storage in your browser settings and try again.");
+      }
+      throw new Error("Browser storage rejected the save. Check the browser console for details.");
+    }
+  }
+
   function safeRemove(key) {
     try {
       localStorage.removeItem(key);
@@ -72,15 +119,18 @@ var Workspace = (function () {
   function readData(id) {
     var raw = safeGet(dataKey(id));
     if (!raw) return { nodes: [], links: [] };
+    var json = decodeSnapshot(raw);
     try {
-      var obj = JSON.parse(raw);
+      var obj = JSON.parse(json);
       if (obj && obj.nodes && obj.links) return obj;
-    } catch (e) {}
-    return { nodes: [], links: [] };
+    } catch (error) {
+      console.error("Could not read a saved FSM:", error);
+    }
+    throw new Error("A saved FSM is invalid. Its stored data was not changed.");
   }
 
   function writeData(id, data) {
-    return safeSet(dataKey(id), JSON.stringify(data));
+    return safeSet(dataKey(id), encodeSnapshot(JSON.stringify(data)));
   }
 
   function dataProblem(data) {
@@ -210,27 +260,16 @@ var Workspace = (function () {
       return readData(meta.activeId);
     },
     saveActive: function (data) {
-      writeData(meta.activeId, data);
+      if (!writeData(meta.activeId, data)) return false;
       var active = findFsm(meta.activeId);
       if (active) {
         active.updatedAt = Date.now();
         saveMeta();
       }
+      return true;
     },
     create: function (name) {
-      var id = uuid();
-      var now = Date.now();
-      var fsm = {
-        id: id,
-        name: name || "FSM " + (meta.fsms.length + 1),
-        createdAt: now,
-        updatedAt: now,
-      };
-      meta.fsms.push(fsm);
-      writeData(id, { nodes: [], links: [] });
-      saveMeta();
-      notify();
-      return id;
+      return this.createWithData(name, { nodes: [], links: [] });
     },
     createWithData: function (name, data) {
       var problem = dataProblem(data);
@@ -243,15 +282,37 @@ var Workspace = (function () {
         createdAt: now,
         updatedAt: now,
       };
-      if (!writeData(id, data)) throw new Error("Could not save the FSM in browser storage.");
+      setRequired(dataKey(id), encodeSnapshot(JSON.stringify(data)));
       meta.fsms.push(fsm);
-      if (!saveMeta()) {
+      try {
+        setRequired(WORKSPACE_KEY, JSON.stringify(meta));
+      } catch (error) {
         meta.fsms.pop();
         safeRemove(dataKey(id));
-        throw new Error("Could not update the workspace in browser storage.");
+        throw error;
       }
       notify();
       return id;
+    },
+    compact: function () {
+      var count = 0, saved = 0;
+      for (var i = 0; i < meta.fsms.length; i++) {
+        var key = dataKey(meta.fsms[i].id);
+        var raw = localStorage.getItem(key);
+        if (!raw || raw.indexOf(COMPRESSED_PREFIX) === 0) continue;
+        var json = decodeSnapshot(raw);
+        var data = JSON.parse(json);
+        var problem = dataProblem(data);
+        if (problem) throw new Error("Storage reduction stopped: " + problem);
+        var compressed = encodeSnapshot(json);
+        if (compressed.length >= raw.length) continue;
+        if (decodeSnapshot(compressed) !== json) throw new Error("Storage reduction verification failed; the FSM was not changed.");
+        if (localStorage.getItem(key) !== raw) throw new Error("An FSM changed in another tab; storage reduction stopped.");
+        localStorage.setItem(key, compressed);
+        count++;
+        saved += raw.length - compressed.length;
+      }
+      return { count: count, saved: saved };
     },
     exportAll: function () {
       return {
@@ -293,12 +354,14 @@ var Workspace = (function () {
         return { id: entry.id, name: entry.name, createdAt: now, updatedAt: now };
       });
       var writtenIds = [];
-      for (var i = 0; i < imported.length; i++) {
-        if (!writeData(imported[i].id, imported[i].data)) {
-          writtenIds.forEach(function (id) { safeRemove(dataKey(id)); });
-          throw new Error("Could not save the imported FSMs in browser storage.");
+      try {
+        for (var i = 0; i < imported.length; i++) {
+          setRequired(dataKey(imported[i].id), encodeSnapshot(JSON.stringify(imported[i].data)));
+          writtenIds.push(imported[i].id);
         }
-        writtenIds.push(imported[i].id);
+      } catch (error) {
+        writtenIds.forEach(function (id) { safeRemove(dataKey(id)); });
+        throw error;
       }
       meta.fsms = (mode === "replace" ? [] : previousFsms).concat(records);
       if (mode === "replace") meta.activeId = records[0].id;

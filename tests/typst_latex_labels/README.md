@@ -1,8 +1,7 @@
 # Typst / LaTeX label fixtures
 
-These compile-ready fixtures document and smoke-check common math label syntax
-used by the FSM exporters. They are a small manual regression set, not an
-automated test suite.
+These fixtures document and check common math label syntax used by the FSM
+exporters. They are representative cases, not a complete converter test suite.
 
 ## Fixtures
 
@@ -10,12 +9,35 @@ automated test suite.
 - `typst_native_labels.typ` compiles the native Typst forms used by labels.
 - `typst_mitex_labels.typ` compiles LaTeX label source through MiTeX, matching
   the LaTeX-label path used by the Typst exporter.
+- `label_roundtrip.mjs` exercises the real label parser, Tylax converter, and
+  LaTeX/Typst exporters with single-line and multiline state/transition labels.
+  It checks subscripts and symbols in LaTeX, Typst, and Unicode modes, compiles
+  both exports, and checks extracted PDF text. The parser round trip compares
+  labels via LaTeX, ignoring whitespace; MiTeX renders rather than producing
+  editable Typst source, so this is not a general bidirectional equivalence test.
 - `www/tests/tylax-smoke-test.html` exercises the Tylax WebAssembly converter on
   representative Typst math labels after the app's WASM build has run.
 
 Run `pdflatex latex_labels.tex`, `typst compile typst_native_labels.typ`, and
 `typst compile typst_mitex_labels.typ` from this directory. Typst may need
 network access the first time to fetch the CeTZ and MiTeX packages.
+
+For the automated checks, install XeLaTeX, Typst, and `pdftotext`, and make the
+Tylax WASM files available as described below. Then run from the repository root:
+
+```bash
+node tests/typst_latex_labels/label_roundtrip.mjs
+```
+
+The script requires CeTZ 0.4.2 and MiTeX 0.2.8 in Typst's package cache, and
+reports the following observed limitations rather than treating them as successful
+round trips:
+
+- Unicode-mode `α` exported to Typst currently becomes MiTeX `\mupalpha`,
+  which MiTeX 0.2.8 rejects.
+- Tylax converts Typst `vec(a,b)` to `\vec{a}{b}`, not a two-element vector.
+- The canvas parser treats Typst `frac(a,b)` as text; multiline Typst exports
+  use that parser and do not preserve the fraction structure.
 
 ## Local Tylax setup
 

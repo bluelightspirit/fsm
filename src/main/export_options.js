@@ -179,6 +179,64 @@ function exportDiagramGapInches() { return exportDiagramGap; }
 function exportCopyEnabled() { var el = document.getElementById("export-copy"); return el ? el.checked : true; }
 function exportDownloadEnabled() { var el = document.getElementById("export-download"); return el ? el.checked : true; }
 function exportPresentation() { var el = document.getElementById("export-presentation"); return !!(el && el.checked); }
+function syncTaggedPageDescriptions() {
+  var container = document.getElementById("export-latex-page-descriptions");
+  var first = document.getElementById("export-latex-description");
+  if (!container || !first) return;
+  var columns = pageColumnCount();
+  first.parentNode.firstChild.nodeValue = "Diagram description for editor page 1" +
+    (columns === 2 ? ", left column" : "") + " (include the machine's overall meaning)";
+  function addDescription(p, column) {
+    var id = "export-latex-description-" + p + (column ? "-right" : "");
+    if (document.getElementById(id)) return;
+    var label = document.createElement("label");
+    label.style.cssText = "display:flex;flex-direction:column;gap:4px;max-width:760px;";
+    label.dataset.page = String(p);
+    label.dataset.column = String(column);
+    label.appendChild(document.createTextNode(""));
+    var field = document.createElement("textarea");
+    field.id = id;
+    field.rows = 3;
+    field.style.resize = "vertical";
+    label.appendChild(field);
+    var next = document.getElementById("export-latex-description-" + (p + 1));
+    container.insertBefore(label, next ? next.parentNode : null);
+  }
+  for (var p = 0; p < pageCount; p++) {
+    if (p) addDescription(p, 0);
+    if (columns === 2) addDescription(p, 1);
+  }
+  for (var i = 0; i < container.children.length; i++) {
+    var label = container.children[i];
+    var page = Number(label.dataset.page), column = Number(label.dataset.column);
+    label.firstChild.nodeValue = "Diagram description for editor page " + (page + 1) +
+      (columns === 2 ? ", " + (column ? "right" : "left") + " column" : "");
+    var hidden = page >= pageCount || (column && columns !== 2);
+    label.hidden = hidden;
+    label.style.display = hidden ? "none" : "flex";
+  }
+}
+function exportLatexAccessibility() {
+  var enabled = document.getElementById("export-latex-tagged");
+  if (!enabled || !enabled.checked) return null;
+  syncTaggedPageDescriptions();
+  var descriptions = [document.getElementById("export-latex-description").value];
+  for (var p = 1; p < pageCount; p++) {
+    descriptions.push(document.getElementById("export-latex-description-" + p).value);
+  }
+  var result = {
+    title: document.getElementById("export-latex-title").value,
+    language: document.getElementById("export-latex-language").value,
+    description: descriptions[0],
+    pageDescriptions: descriptions,
+  };
+  if (pageColumnCount() === 2) {
+    result.columnDescriptions = descriptions.map(function (description, page) {
+      return [description, document.getElementById("export-latex-description-" + page + "-right").value];
+    });
+  }
+  return result;
+}
 
 // true: full page-sized LaTeX document / Typst document.
 // false: only the drawing code, ready to paste into your own file.
@@ -345,6 +403,44 @@ function wireExportOptionsUI() {
   presentationHelp.style.cssText = "font-size:0.85rem;opacity:0.8;flex-basis:100%;";
   presentationHelp.textContent = "Presentation documents override document layout and standalone settings. Clear surrounding text first; Touying presentations currently require a one-column margin profile.";
   documentSettingsRow.appendChild(presentationHelp);
+
+  var taggedLabel = document.createElement("label");
+  taggedLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;cursor:pointer;";
+  var taggedBox = document.createElement("input");
+  taggedBox.type = "checkbox";
+  taggedBox.id = "export-latex-tagged";
+  taggedLabel.appendChild(taggedBox);
+  taggedLabel.appendChild(document.createTextNode("Tagged LaTeX (PDF/UA-2)"));
+  documentSettingsRow.appendChild(taggedLabel);
+  var taggedFields = document.createElement("div");
+  taggedFields.hidden = true;
+  taggedFields.style.cssText = "width:100%;";
+  var taggedHelp = document.createElement("div");
+  taggedHelp.textContent = "LaTeX only: requires current LuaLaTeX and a full document. Describe each page and, for two-column layouts, each column, including transitions crossing boundaries. Two-column output clips to printable columns, puts diagrams on separate pages, and requires at least two LuaLaTeX runs. Validate the PDF and review accessibility manually.";
+  taggedFields.appendChild(taggedHelp);
+  [["export-latex-title", "Document title", "input", "Finite state machine"],
+    ["export-latex-language", "Document language tag", "input", "en-US"],
+    ["export-latex-description", "Diagram description for editor page 1 (include the machine's overall meaning)", "textarea", ""]]
+    .forEach(function (item) {
+      var fieldLabel = document.createElement("label");
+      fieldLabel.style.cssText = "display:flex;flex-direction:column;gap:4px;max-width:760px;";
+      fieldLabel.appendChild(document.createTextNode(item[1]));
+      var field = document.createElement(item[2]);
+      field.id = item[0];
+      field.value = item[3];
+      if (item[2] === "textarea") { field.rows = 3; field.style.resize = "vertical"; }
+      fieldLabel.appendChild(field);
+      taggedFields.appendChild(fieldLabel);
+    });
+  var taggedPages = document.createElement("div");
+  taggedPages.id = "export-latex-page-descriptions";
+  taggedFields.appendChild(taggedPages);
+  taggedBox.addEventListener("change", function () {
+    taggedFields.hidden = !taggedBox.checked;
+    syncTaggedPageDescriptions();
+  });
+  documentSettingsRow.appendChild(taggedFields);
+  syncTaggedPageDescriptions();
 
   var imageModeLabel = document.createElement("label");
   imageModeLabel.style.cssText = "display:inline-flex;align-items:center;gap:6px;";

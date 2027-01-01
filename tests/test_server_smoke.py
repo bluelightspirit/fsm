@@ -156,6 +156,49 @@ regex_worker.main()
                 )
                 self.assertIn("memory", json.loads(process.stdout)["error"])
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows job memory limit")
+    def test_windows_worker_enforces_job_memory_limit_and_reports_failure(self):
+        code = """
+import io, sys
+sys.path.insert(0, "src/python")
+import regex_worker
+def allocate(_payload):
+    return bytearray(regex_worker.WINDOWS_JOB_MEMORY_LIMIT * 2)
+regex_worker.regex_to_automaton = allocate
+sys.stdin = io.StringIO("{}")
+regex_worker.main()
+"""
+        process = subprocess.run(
+            [sys.executable, "-c", code], cwd=ROOT, capture_output=True,
+            text=True, timeout=5, check=True,
+        )
+        self.assertIn("memory", json.loads(process.stdout)["error"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows job process cleanup")
+    def test_windows_timeout_stops_worker_descendants(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = os.path.join(directory, "parent.py")
+            started = os.path.join(directory, "started")
+            finished = os.path.join(directory, "finished")
+            child_code = f"import pathlib,time; time.sleep(2); pathlib.Path({finished!r}).touch()"
+            with open(worker, "w", encoding="utf-8") as file:
+                file.write(
+                    "import pathlib, subprocess, sys, time\n"
+                    f"sys.path.insert(0, {os.path.join(ROOT, 'src', 'python')!r})\n"
+                    "from regex_worker import limit_windows_job\n"
+                    "limit_windows_job()\n"
+                    f"subprocess.Popen([sys.executable, '-c', {child_code!r}])\n"
+                    f"pathlib.Path({started!r}).touch()\n"
+                    "time.sleep(10)\n"
+                )
+            with patch.object(server, "REGEX_WORKER", worker), \
+                 patch.object(server, "REGEX_TIMEOUT_SECONDS", 1):
+                with self.assertRaises(server.RegexWorkerTimeout):
+                    server.run_regex_worker({"regex": "a"})
+                self.assertTrue(os.path.exists(started))
+                time.sleep(2)
+                self.assertFalse(os.path.exists(finished))
+
     def test_timeout_stops_worker_and_releases_capacity(self):
         with tempfile.TemporaryDirectory() as directory:
             worker = os.path.join(directory, "slow_worker.py")

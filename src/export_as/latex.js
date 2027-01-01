@@ -1,3 +1,35 @@
+function latexAccessibilityError(options, standalone, pages, margins, presentation) {
+  if (!options) return "";
+  if (!standalone || presentation) {
+    return "Tagged LaTeX requires a full document, not a presentation.";
+  }
+  if (!String(options.title || "").trim()) return "Enter a document title for tagged LaTeX.";
+  var columns = margins && margins.columns === 2 ? 2 : 1;
+  var descriptions = columns === 2 ? options.columnDescriptions
+    : (pages > 1 ? options.pageDescriptions : [options.description]);
+  if (!Array.isArray(descriptions) || descriptions.length !== pages ||
+      (columns === 2 && descriptions.some(function (row) { return !Array.isArray(row) || row.length !== 2; }))) {
+    return columns === 2 ? "Enter a diagram description for each page and column." : "Enter a diagram description for each editor page.";
+  }
+  for (var p = 0; p < descriptions.length; p++) {
+    for (var c = 0; c < columns; c++) {
+      var description = columns === 2 ? descriptions[p][c] : descriptions[p];
+      if (typeof description !== "string" || !description.trim()) {
+        return "Enter a diagram description for editor page " + (p + 1) +
+          (columns === 2 ? ", " + (c ? "right" : "left") + " column." : ".");
+      }
+    }
+  }
+  var allDescriptions = columns === 2 ? descriptions.map(function (row) { return row.join(""); }).join("") : descriptions.join("");
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(options.title + allDescriptions)) {
+    return "Remove control characters from the title and diagram description.";
+  }
+  if (!/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(String(options.language || "").trim())) {
+    return "Enter a language tag such as en-US for tagged LaTeX.";
+  }
+  return "";
+}
+
 // draw using this instead of a canvas and call toLaTeX() afterward
 function ExportAsLaTeX() {
   this._points = [];
@@ -98,6 +130,11 @@ function ExportAsLaTeX() {
     var replacements = { "\\": "\\textbackslash{}", "{": "\\{", "}": "\\}", "$": "\\$", "&": "\\&", "#": "\\#", "%": "\\%", "_": "\\_", "^": "\\textasciicircum{}", "~": "\\textasciitilde{}" };
     return String(text || "").replace(/[\\{}$&#%_^~]/g, function (ch) { return replacements[ch]; });
   }
+  function escapeTaggedText(text) {
+    return escapePlainText(text).replace(/\\textbackslash\{\}/g, "\\FSMBackslash{}")
+      .replace(/\\textasciicircum\{\}/g, "\\FSMCaret{}")
+      .replace(/\\textasciitilde\{\}/g, "\\FSMTilde{}");
+  }
   function flowTextLatex(text, preserveParagraphStyle) {
     return String(text || "").trim().split(/\n\s*\n/).filter(Boolean).map(function (paragraph) {
       return (preserveParagraphStyle ? "" : "\\noindent ") + escapePlainText(paragraph.replace(/\s*\n\s*/g, " "));
@@ -126,8 +163,14 @@ function ExportAsLaTeX() {
     return textFontLine + mathFontLine +
       "% Selected text font: " + fontName + " (OpenType math companion: " + preferredMath + ", fallback: Latin Modern Math).\n";
   }
-  this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText, presentation) {
-    var data = json ? "% fsm-data: " + String(json).replace(/[\r\n]+/g, " ") + "\n" : "";
+  this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText, presentation, accessibility) {
+    var data = "";
+    if (json) {
+      var chars = Array.from(String(json).replace(/[\r\n]+/g, " "));
+      for (var start = 0; start < chars.length; start += 4096) {
+        data += (start ? "% fsm-data+: " : "% fsm-data: ") + chars.slice(start, start + 4096).join("") + "\n";
+      }
+    }
     var pageColors = this.darkPage ? "\\pagecolor{black}\n\\color{white}\n" : "\\pagecolor{white}\n\\color{black}\n";
     pages = Math.max(1, Math.min(20, Math.round(pages || 1)));
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
@@ -137,6 +180,10 @@ function ExportAsLaTeX() {
     var ieeeTwoColumn = exportProfile === "ieee2" && !!pageSize.paper;
     var customTwoColumn = exportProfile === "custom2" || (exportProfile === "ieee2" && !pageSize.paper);
     var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
+    var accessibilityError = latexAccessibilityError(accessibility, standalone, pages,
+      { columns: twoColumnProfile ? 2 : 1 }, presentation);
+    if (accessibilityError) throw new Error(accessibilityError);
+    if (accessibility && pageMode !== "flow") throw new Error("Tagged LaTeX requires fit-to-content layout.");
     function marginFor(p) {
       return typeof marginsAt === "function" ? marginsAt(margins, p) : (margins && margins.pages && margins.pages.length ? margins.pages[Math.max(0, Math.min(margins.pages.length - 1, p))] : margins);
     }
@@ -160,7 +207,7 @@ function ExportAsLaTeX() {
       });
       return isFinite(minX) ? { minX: minX, maxX: maxX, minY: minY, maxY: maxY } : null;
     }
-    function flowPagePicture(pageData, pm, pwPx, phPx, constrain, hasBeforeOnPage, pageInk) {
+    function flowPagePicture(pageData, pm, pwPx, phPx, constrain, hasBeforeOnPage, pageInk, pageIndex, columnIndex) {
       var boxLeft, boxRight, boxTop, boxBottom, clipLeft, clipRight, clipTop, clipBottom;
       if (constrain) {
         var leftPx = pm.left * 96, rightPx = pwPx - pm.right * 96;
@@ -203,7 +250,10 @@ function ExportAsLaTeX() {
         if (boxTop <= boxBottom + 0.1) { boxTop = 0; boxBottom = -phPx * 0.1; }
         clipLeft = boxLeft; clipRight = boxRight; clipTop = boxTop; clipBottom = boxBottom;
       }
-      return "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm]\n" +
+      var description = accessibility && (twoColumnProfile ? accessibility.columnDescriptions[pageIndex][columnIndex]
+        : pages > 1 ? accessibility.pageDescriptions[pageIndex] : accessibility.description);
+      var alt = description ? ",alt={" + escapeTaggedText(description.trim().replace(/\s+/g, " ")) + "}" : "";
+      return "\\begin{tikzpicture}[x=0.264583cm,y=0.264583cm" + alt + "]\n" +
         latexColorDefinitions() +
         "\\path[use as bounding box] (" + boxLeft.toFixed(4) + "," + boxTop.toFixed(4) + ") rectangle (" + boxRight.toFixed(4) + "," + boxBottom.toFixed(4) + ");\n" +
         "\\clip (" + clipLeft.toFixed(4) + "," + clipTop.toFixed(4) + ") rectangle (" + clipRight.toFixed(4) + "," + clipBottom.toFixed(4) + ");\n" +
@@ -266,20 +316,33 @@ function ExportAsLaTeX() {
           return "(" + fixed(Number(x) - rectLeft * 0.1, 4) + "," + fixed(Number(y) + rectTop * 0.1, 4) + ")";
         });
         return flowPagePicture(pageData, { left: 0, right: 0, top: 0, bottom: 0 },
-          Math.max(1, rect.width), Math.max(1, rect.height), constrainMargins, false, null);
+          Math.max(1, rect.width), Math.max(1, rect.height), accessibility ? true : constrainMargins, false, null, page, column);
       }
       function twoColumnFigure(page, hostScope) {
         var width = "\\dimexpr(\\textwidth-\\columnsep)/2\\relax";
-        var figure = hostScope ? "\\clearpage\n" : "";
-        figure += "\\begin{figure*}[p]\n\\centering\n";
+        var figure = accessibility ? "\\noindent\n" : (hostScope ? "\\clearpage\n" : "") + "\\begin{figure*}[p]\n\\centering\n";
         for (var column = 0; column < 2; column++) {
-          if (column) figure += "\\hfill\n";
-          figure += "\\begin{minipage}[t][\\textheight][t]{" + width + "}\n\\centering\n";
-          figure += wrapFittedBox(flowColumnPicture.call(this, page, column), false);
-          figure += "\\end{minipage}\n";
+          if (accessibility) {
+            var rect = pageColumnRectsForExport(page, margins)[column];
+            var origin = pageOrigin(page);
+            var left = (rect.x - origin.x) / 96, top = (rect.y - origin.y) / 96;
+            figure += "\\makebox[0pt][l]{\\hspace*{\\dimexpr " + left.toFixed(5) +
+              "in-1in-\\hoffset-\\ifodd\\value{page}\\oddsidemargin\\else\\evensidemargin\\fi\\relax}" +
+              "\\raisebox{\\dimexpr-\\height+\\baselineskip-" + top.toFixed(5) +
+              "in+1in+\\voffset+\\topmargin+\\headheight+\\headsep\\relax}[0pt][0pt]{";
+            figure += flowColumnPicture.call(this, page, column) + "}}%\n";
+          } else {
+            if (column) figure += "\\hfill\n";
+            figure += "\\begin{minipage}[t][\\textheight][t]{" + width + "}\n\\centering\n";
+            figure += wrapFittedBox(flowColumnPicture.call(this, page, column), false);
+            figure += "\\end{minipage}\n";
+          }
         }
-        figure += "\\end{figure*}\n";
-        if (hostScope) figure += "\\clearpage\n";
+        if (accessibility) figure += "\\par\n";
+        else {
+          figure += "\\end{figure*}\n";
+          if (hostScope) figure += "\\clearpage\n";
+        }
         return figure;
       }
       if (!standalone) {
@@ -313,9 +376,12 @@ function ExportAsLaTeX() {
       var flowBody = "";
       if (beforeBody) flowBody += flowTextBlock(beforeBody) + flowGapBox;
       if (twoColumnProfile) {
+        if (accessibility) flowBody += "\\onecolumn\n";
         for (var twoColPage = 0; twoColPage < pages; twoColPage++) {
+          if (accessibility && twoColPage) flowBody += "\\newpage\n";
           flowBody += twoColumnFigure.call(this, twoColPage, true);
         }
+        if (accessibility && textBody) flowBody += "\\twocolumn\n";
       } else {
         for (var p = 0; p < pages; p++) {
           var pm = marginFor(p);
@@ -327,7 +393,7 @@ function ExportAsLaTeX() {
             }
             prevPm = pm;
           }
-          var flowPic = flowPagePicture(shiftPageData(this._texData, p), pm, pwPx, phPx, constrainMargins, p === 0 && !!beforeBody, pageBounds[p]);
+          var flowPic = flowPagePicture(shiftPageData(this._texData, p), pm, pwPx, phPx, constrainMargins, p === 0 && !!beforeBody, pageBounds[p], p);
           if ((p === 0 && beforeBody) || !constrainMargins) flowBody += wrapFittedBox(flowPic, false);
           else flowBody += "\\noindent " + flowPic + "\\par\n";
         }
@@ -344,11 +410,19 @@ function ExportAsLaTeX() {
         ? "\\setlength{\\columnsep}{" + pageColumnGapInches(exportProfile) + "in}\n"
         : "";
       var nativePackages = "\\usepackage{amsmath,amssymb,tikz,graphicx}\n";
-      var fontPackages = ieeeTwoColumn ? "" : "\\usepackage{fontspec}\n\\usepackage{unicode-math}\n" + latexFontPreamble();
+      var fontPackages = ieeeTwoColumn && !accessibility ? "" : "\\usepackage{fontspec}\n\\usepackage{unicode-math}\n" + latexFontPreamble();
       var paragraphSetup = ieeeTwoColumn ? "" : "\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n";
-      return data + documentClass + pageSetup + columnSetup +
+      var taggedMetadata = accessibility
+        ? "\\DocumentMetadata{lang=" + accessibility.language.trim() + ",pdfstandard=ua-2,tagging=on,tagging-setup={math/setup={mathml-SE}}}\n"
+        : "";
+      var taggedTitle = accessibility
+        ? "\\ExplSyntaxOn\n\\cs_new:Npn \\FSMBackslash { \\char_generate:nn {92}{12} }\n" +
+          "\\cs_new:Npn \\FSMCaret { \\char_generate:nn {94}{12} }\n\\cs_new:Npn \\FSMTilde { \\char_generate:nn {126}{12} }\n\\ExplSyntaxOff\n" +
+          "\\usepackage{hyperref}\n\\hypersetup{pdftitle={" + escapeTaggedText(accessibility.title.trim().replace(/\s+/g, " ")) + "},pdfdisplaydoctitle}\n"
+        : "";
+      return data + taggedMetadata + documentClass + pageSetup + columnSetup +
         nativePackages + fontPackages +
-        "\\pagestyle{empty}\n" + paragraphSetup +
+        taggedTitle + "\\pagestyle{empty}\n" + paragraphSetup +
         "\\begin{document}\n" + pageColors + flowBody + "\\end{document}\n";
     }
     var width = pageSize.w * 9.6, height = pageSize.h * 9.6;

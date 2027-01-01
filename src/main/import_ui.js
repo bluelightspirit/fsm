@@ -1,8 +1,17 @@
 // Import a diagram from a .typ / .tex / .py / .lean export (or pasted text).
-// The exporters write the whole diagram as one comment line:
+// The exporters write the diagram as a comment:
 //   // fsm-data: {...} (Typst)  % fsm-data: {...} (LaTeX)  # fsm-data: {...} (Python)  -- fsm-data: {...} (Lean 4)
+// Large LaTeX exports continue on adjacent % fsm-data+: lines.
 
 function extractFsmData(text) {
+  var chunks = /^[ \t]*%[ \t]*fsm-data: ([^\r\n]*)\r?\n((?:[ \t]*%[ \t]*fsm-data\+: [^\r\n]*(?:\r?\n|$))+)/m.exec(text);
+  if (chunks) {
+    var parts = [chunks[1]];
+    var line = /^[ \t]*%[ \t]*fsm-data\+: ([^\r\n]*)/gm;
+    var part;
+    while ((part = line.exec(chunks[2]))) parts.push(part[1]);
+    return parts.join("");
+  }
   var m = /^[ \t]*(?:\/\/|%|#|--|;|<!--)[ \t]*fsm-data:[ \t]*(\{.*\})(?:[ \t]*-->)?[ \t]*$/m.exec(text);
   return m ? m[1] : null;
 }

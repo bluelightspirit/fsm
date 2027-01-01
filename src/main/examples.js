@@ -115,6 +115,34 @@ var FSM_EXAMPLES = [
       exampleLink("SelfLink", 0, 0, "α, β", { anchorAngle: -Math.PI / 2 }),
     ]),
   },
+  {
+    name: "Moore: parity of 1s",
+    description: "Reports even or odd parity of 1s. Input 101 produces even, odd, odd, even, including the initial output.",
+    data: exampleData("moore", ["0", "1"], [
+      exampleNode("q₀ / even", 240, 280, false),
+      exampleNode("q₁ / odd", 460, 280, false),
+    ], [
+      exampleStart(0),
+      exampleLink("SelfLink", 0, 0, "0", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "1", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "1", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "0", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "Mealy: detect 01",
+    description: "Outputs 1 when the current 1 follows a 0, otherwise 0. Input 0011 produces 0010.",
+    data: exampleData("mealy", ["0", "1"], [
+      exampleNode("q₀", 240, 280, false),
+      exampleNode("q₁", 460, 280, false),
+    ], [
+      exampleStart(0),
+      exampleLink("SelfLink", 0, 0, "1/0", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "0/0", { perpendicularPart: 36 }),
+      exampleLink("Link", 1, 0, "1/1", { perpendicularPart: 36 }),
+      exampleLink("SelfLink", 1, 1, "0/0", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
 ];
 
 var FSM_REGEX_EXAMPLES = [

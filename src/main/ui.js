@@ -18,6 +18,7 @@ function wireUI() {
   var deleteSelectedBtn = document.getElementById("btn-delete-selected-fsms");
   var exportWorkspaceBtn = document.getElementById("btn-export-workspace");
   var importWorkspaceBtn = document.getElementById("btn-import-workspace");
+  var compactWorkspaceBtn = document.getElementById("btn-compact-workspace");
   var importWorkspaceFile = document.getElementById("workspace-import-file");
   var undoBtn = document.getElementById("btn-undo");
   var redoBtn = document.getElementById("btn-redo");
@@ -40,7 +41,7 @@ function wireUI() {
       return;
     }
     flushHistory();
-    saveBackup();
+    if (!saveBackup(true)) return;
     Workspace.switchTo(id);
     restoreBackup();
     History.reset(snapshotJSON());
@@ -128,7 +129,7 @@ function wireUI() {
 
   function createExample(example) {
     flushHistory();
-    saveBackup();
+    if (!saveBackup(true)) return;
     try {
       var data = fsmExampleDataWithLabelMode(example, exampleLabelMode ? exampleLabelMode.value : "lean4");
       var id = Workspace.createWithData(example.name, data);
@@ -141,7 +142,7 @@ function wireUI() {
       updateTitle();
       showToast("Added example: " + example.name);
     } catch (error) {
-      showToast(error.message, "error");
+      showToast(error.message, "error", 10000);
     }
   }
 
@@ -425,15 +426,30 @@ function wireUI() {
 
   newBtn.onclick = function () {
     flushHistory();
-    saveBackup();
-    selectedFsmIds.clear();
-    setSidebarTab("your");
-    var id = Workspace.create();
-    Workspace.switchTo(id);
-    restoreBackup();
-    History.reset(snapshotJSON());
-    draw();
-    updateTitle();
+    if (!saveBackup(true)) return;
+    try {
+      var id = Workspace.create();
+      selectedFsmIds.clear();
+      setSidebarTab("your");
+      Workspace.switchTo(id);
+      restoreBackup();
+      History.reset(snapshotJSON());
+      draw();
+      updateTitle();
+    } catch (error) {
+      showToast(error.message, "error", 10000);
+    }
+  };
+
+  compactWorkspaceBtn.onclick = function () {
+    if (!confirm("Back up your workspace first and close other tabs of this site. Reduce storage use without deleting FSMs?")) return;
+    try {
+      var result = Workspace.compact();
+      showToast("Reduced storage use for " + result.count + " FSMs.", "", 10000);
+    } catch (error) {
+      console.error("Could not reduce workspace storage:", error);
+      showToast("Storage reduction stopped. FSMs already reduced remain reduced; none were deleted. " + error.message, "error", 10000);
+    }
   };
 
   yourFsmsTab.onclick = function () {

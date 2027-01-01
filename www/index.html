@@ -1207,6 +1207,7 @@
       }
     }
   </style>
+  <script src="vendor/pako/pako.min.js"></script>
   <script src="fsm.js"></script>
   <script>
     /*
@@ -1274,6 +1275,7 @@
         <div class="workspace-actions">
           <button id="btn-export-workspace" type="button">Export all (.json)</button>
           <button id="btn-import-workspace" type="button">Import JSON</button>
+          <button id="btn-compact-workspace" type="button">Reduce storage use</button>
           <input id="workspace-import-file" type="file" accept=".json,application/json" hidden />
         </div>
         <div class="sidebar-note">Workspace JSON includes all your FSMs and is separate from per-diagram exports. Import appends by default; replacing requires confirmation.</div>
@@ -1296,7 +1298,7 @@
               <option value="dfa">DFA</option>
             </select>
           </label>
-          <p class="example-setup-help">Label style applies to every example. Regex output applies to regex examples; classic FSM examples keep their designed NFA or DFA type. “Suggested” uses ε-NFA for your own regex. Curated regexes use PythonRegex syntax.</p>
+          <p class="example-setup-help">Label style applies to every example. Regex output applies to regex examples; built-in machines keep their designed type. “Suggested” uses ε-NFA for your own regex. Curated regexes use PythonRegex syntax.</p>
           <label>Your regex
             <input id="example-regex-input" type="text" placeholder="e.g. (a|b)*abb" autocomplete="off" />
           </label>
@@ -1317,6 +1319,8 @@
               <li><b>PyFoma:</b> single-tape acceptor syntax; enter patterns without surrounding slashes.</li>
               <li><b>Formal theory:</b> experimental; each character is its own symbol.</li>
               <li><b>Labels:</b> Lean 4 / Unicode shows glyphs such as <code>q₀</code>; Typst and LaTeX use math markup.</li>
+              <li><b>Moore parity:</b> input <code>101</code> produces <code>even, odd, odd, even</code>, including the initial output.</li>
+              <li><b>Mealy 01 detector:</b> input <code>0011</code> produces <code>0010</code>; outputs are on the arrows.</li>
             </ul>
           </details>
         </section>
@@ -1646,7 +1650,16 @@
                 text.</li>
               <li><b>Text and clipping:</b> Use the document export text-before/text-after fields to place prose around
                 the FSM. States crossing a column gutter continue at both column edges, like at page breaks; states and
-                transitions are clipped to printable areas.</li>
+                transitions are clipped to printable areas. In standalone one-column Typst, prose enables fit-content
+                flow, which combines a multi-page diagram into one potentially tall page. For separate paper pages,
+                clear the prose fields, use paged export, and add text in the host document.</li>
+              <li><b>PDF accessibility:</b> The optional tagged LaTeX setting uses current LuaLaTeX and requires a
+                title, language, and accurate descriptions of each editor page and, for two-column layouts, each
+                column, including transitions across boundaries. Full documents support multiple pages; snippets
+                and presentations do not. Two-column output clips to printable columns and places diagrams on
+                separate pages from prose; compile at least twice.
+                Validate the finished PDF and review its reading order and contrast; tagging alone does not guarantee
+                accessibility.</li>
               <li><b>Other open formats:</b> Pandoc and ConTeXt exports are not available yet. Both are open-source
                 projects and are potential future export targets.</li>
             </ul>
@@ -1782,8 +1795,9 @@
               and can exceed the 2,048-transition limit. For lowercase suffixes, use <code>dog[a-z]*</code>.
               DFA subset construction and sink completion stop when these limits would be exceeded. The local server
               allows two regex workers at a time and stops each after 10 seconds. Linux workers have a 512 MiB
-              virtual-address-space limit; other platforms have no worker memory limit yet. Use trusted, reasonably
-              sized expressions. Lean checks have separate limits.</li>
+              virtual-address-space limit; Windows jobs have a 512 MiB committed-memory limit. Other platforms
+              have no worker memory limit yet. Use trusted, reasonably sized expressions. Lean checks have
+              separate limits.</li>
             <li><b>Moore/Mealy and Lean:</b> Generated outputs are <code>accept</code> or <code>reject</code> based on
               the DFA state after each input. Lean checks formal-syntax NFA/DFA output and Moore/Mealy labels and
               transitions.</li>

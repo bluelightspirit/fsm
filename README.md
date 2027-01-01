@@ -13,7 +13,7 @@ For prerequisites and step-by-step local setup, see [Running the FSM Designer](R
 
 ## Major notes
 
-Above all updates found in this README that are not organized well, as of Dec 27, 2026, progress updates are better found at [priority_list.md](https://github.com/bluelightspirit/fsm/blob/my-main/priority_list.md)
+For current progress and remaining work, see [priority_list.md](priority_list.md). Dated development notes below describe their time, not necessarily the current implementation.
 
 Validation and library bridging are still being checked. **Validate** runs structural checks in the browser; **Check with Lean** is an optional additional structural check, not a proof of language or transducer equivalence. Pyformlang and PyFoma are used for their respective conversions and exports, not as independent validators for every diagram. See [Lean checking](#lean-checking-optional) for the scope and limits.
 
@@ -24,13 +24,13 @@ The easiest thing I can do from the backend side without handling mass amounts o
 
 Pyformlang Regex to DFA/NFA/Mealy/Moore has issues also - it creates too many states vs [PyFoma](https://fomafst.github.io/pyfomajs/) or [CyberZHG](https://cyberzhg.github.io/toolbox/nfa2dfa). PyFoma regex on localhost works now.
 
-Generating NFAs off regex generates epsilon NFAs instead of plain NFAs like https://cstaleem.com/epsilon-nfa-%E2%88%88-nfa talks about.
+Regex NFA output can contain epsilon transitions; PyFoma's backend instead produces a minimized partial DFA for its NFA output. An explicit epsilon-free NFA option is not implemented.
 
-I also haven't tested if the LaTeX export engine is LuaLaTeX or not which supports UA-2 while Typst doesn't. https://www.math.utah.edu/accessibility/latex-generated-pdfs.php I will use eventually and test? Yes I did tell LLMs to use that engine before I think but IDK if it did that or not.
+LaTeX source can be compiled with LuaLaTeX. An optional tagged export and its limitations are described in [LaTeX PDF accessibility](#latex-pdf-accessibility).
 
 Page 209-267 of https://ctan.csail.mit.edu/macros/context/base/doc/mathincontext-paper.pdf to get ConTeXt integrated has not been done yet either. https://wiki.contextgarden.net/FAQ says "since LuaMetaTeX, ConTeXt is even usually much faster than LaTeX" >_> - also https://www.pragma-ade.nl/documents/general/manuals/mkxl/evenmore.pdf bashes on ConTeXt having too many features and stuff like at page 59 of the PDF starting at "10 Numbers" XD. The very last page shows ConTeXt is very slightly faster than LuaLaTeX at pragma in some cases. Well, ConTeXt export is still like, in the bottom of priorities. If someone else wants to add this export they can.
 
-However, I really want the validating / generating base of FST/FSM/regex/CFG done in Pyformlang/PyFoma/Lean 4 first. Second would be testing out labels for Typst/LaTeX converting. Third would be adding examples for sample regex/dfa/nfa/mealy/moore machines users can see on left side if they click examples button maybe? Fourth would be supporting 2 column IEEE format margins (this is NOT EASY to think about). Fifth would be Pandoc support as that can export to ConTeXt/Typst/LaTeX/Word/more. I would probably say even trying to mess with type 2/1/0 grammars would be a higher priority than ConTeXt exporting. Perhaps if it was more popular I'd prioritize it. 
+Examples, Typst/LaTeX labels, IEEE two-column layouts, and several Pyformlang/PyFoma/Lean conversions are now available. General CFG and higher-grammar support and Pandoc export remain possible future work; see the tracker for their scope.
 
 
 
@@ -50,7 +50,7 @@ MATLAB at https://www.mathworks.com/help/hdlcoder/ug/model-a-state-machine-for-h
 
 I also have no idea why https://vlsiverify.com/verilog/fsm-and-sequence-detector/ says only mealy machine and moore machines are ways to design FSMs... I guess Verilog is something else.
 
-LaTeX shortcuts at https://formalsketch.github.io/ probably would work for this project, but I don't know where the code by Iman Mohammadi is at.
+The [FormalSketch](https://formalsketch.github.io/) Greek-command and `_digit` shortcuts were compared with the editor; representative cases are covered by shortcut tests.
 
 ## What does it look like and how do you use this?
 
@@ -58,7 +58,9 @@ LaTeX shortcuts at https://formalsketch.github.io/ probably would work for this 
 
 As for steps to make it work, that is in the how to use section below the page(s).
 
-## Things working on currently as of Nov 3, 2026
+## Historical development notes (Nov–Dec 2026)
+
+The following is a dated development log, not a current status or verified defect list. For current paper-layout behavior, see [paper checks](#checking-exported-margins-optional); for conversion scope, see [regular grammar exports](#automaton--type-3-grammar--regex) and the [priority list](priority_list.md).
 
 Finite state automaton via the CFG generated to regex converting is a WIP by Claude free messages delay. How fun it is to code without paying a penny to Claude... Moore and mealy machines also would make sense to make as part of type 3 designs. However, the first priority is converting CFG to regex. This is a a 2nd WIP. A 3rd WIP may be to try to attempt converting CFGs to regular languages, but that is easier said than done IMO because I'd have to do proofs in Lean 4 and/or Python to even be certain it is a type 3 language being converted instead of a type 2... The 4th WIP most likely will be unit tests / proofs by hand / seeing if Lean 4 and Python match human-made proofs. The 5th WIP (may change order later - this sounds vital tbh) would be to give examples and do proofs on trying to integrate FSMs for pages while also incorporating text right after the FSM ends instead of waiting for the page to end entirely. Oh for that one I'd want custom inch margin boundaries for the edges.
 
@@ -67,8 +69,7 @@ Status:
 2nd WIP now 1st WIP. Well - moore and mealy machines are added. Trying to make proofs to convert between them and DFAs/NFAs require brain power in my head though versus NFA/DFA I was taught at UMW... >_>
 Now I will go after the 5th WIP. I will say FSTs are in Pyformlang's docs at https://pyformlang.readthedocs.io/en/latest/usage.html#finite-state-transducer and I doubt Claude and Codex even used that for the FSTs also...
 
-Update:
-Going after the 5th WIP to try to have text merge with the FSM on the top and bottom is not as simple as it seems to do... It used up way too many Codex tokens so now I am stuck on the waiting for Claude loop! Currently, the export does not separate the FSM into separate pages. The main way to make this work I'd assume is to integrate text into the canvas itself... perhaps the 3rd/4th WIPS would have been more achievable... oh well. Not gonna back out. Time to wait probably a whole nother month.
+Historical update: placing prose around multi-page diagrams was difficult. Current exports support before/after prose with layout-specific limitations described in [paper checks](#paper-checks).
 
 Update 1 expanded:
 
@@ -86,14 +87,9 @@ update 5: latex/typst multi page export with custom margins seem good. text inse
 
 https://bluelightspirit.github.io/fsm/ doesn't work the best since GitHub Pages doesn't run Python servers, but this exists as some sort of preview i suppose.
 
-## another note
+## Paper examples
 
-you can find sample text before FSMs in `tests/fixtures/paper-margins/margintesting3_ieee_sample.tex` and
-`tests/fixtures/paper-margins/margintesting3_ieee_sample.typ`, alongside compiled PDFs in `output/pdf/`. Trying to
-generate text through the FSM designer itself appears to take up room based on the first-page top margin (tested as
-2.6in) instead of the regular page margin (0.75in) in IEEE conference tests.
-
-as for trying to get this into a proper IEEE 2 column paper while not crossing through the column in the middle, that is one of the proposed features - PRs are welcome! ideally i would want test cases with it, but i could manually try to look at the PDF outputs and measure inches that way also. it also takes up quite a bit of tokens to set up test cases so i wouldn't blame you for not having them. yes i would want a sample .tex or .typ file though at the minimum. also examples don't have to be 100% generated by the FSM designer as making this an all-in-one is not the most feasible as that's what native typst/latex editors are ultimately for. this is intended to basically just merge FSMs into a paper measured by margins while keeping text intact.
+Sample IEEE files with prose are in [the LaTeX fixture](tests/fixtures/paper-margins/margintesting3_ieee_sample.tex) and [the Typst fixture](tests/fixtures/paper-margins/margintesting3_ieee_sample.typ). Two-column exports and margin checks are available; see [paper checks](#checking-exported-margins-optional) for tested behavior and limitations.
 
 ## another random note
 
@@ -105,7 +101,7 @@ MIT. Original copyright © 2010 Evan Wallace. See the header in `src/_license.js
 
 ## Note for more export options
 
-A .dot file from a NetworkX graph at https://pyformlang.readthedocs.io/en/latest/usage.html#finite-state-transducer and https://networkx.org/documentation/networkx-2.5/auto_examples/pygraphviz/plot_write_dotfile.html may exist. I do not have all the time in the world, so feel free to make a PR for this.
+PyFoma- and Pyformlang-style DOT exports are available. They are separate from a coordinate-preserving NetworkX interchange.
 
 Image downloads include PNG, SVG, WebP, AVIF, JPEG, GIF, ICO, BMP, JPEG XL, TIFF, and APNG.
 GIF and APNG contain a single still frame; ICO fits the diagram into a 256×256 icon.
@@ -117,7 +113,7 @@ PDF is another export option commonly used in the web - for this one, I'd want a
 
 ## Note for mealy and moore machines
 
-These are deterministic FSTs per page 75 at https://www.cs.utexas.edu/~ear/cs341/automatabook/AutomataTheoryBook.pdf (go to page 89 in PDF viewer). Efforts were made to convert between determinstic FSTs (mealy machine/moore machine) and FSMs (DFA/NFA), however, they simply are different as they are 2-tape based, so the converting probably will break in many cases... if you can find out how to fix it, feel free to make a PR! 
+Moore and Mealy machines are deterministic transducers; see page 75 of [Automata Theory](https://www.cs.utexas.edu/~ear/cs341/automatabook/AutomataTheoryBook.pdf) (PDF page 89). Conversions to and from acceptors use explicit acceptance conventions and can discard outputs or change initial-output behavior; see [machine conversion](#features). Representative cases were tested, not proven for all machines.
 
 ## more proposed features
 
@@ -139,17 +135,15 @@ go to page 2 of https://pure.mpg.de/rest/items/item_3286205/component/file_34934
 
 i may test pynini for openfst since it's python-based. jflap i don't see much of a point as the news of https://www.jflap.org/ don't say any significant changes since 2021 - just that a book was made in 2023? thus i assume jflap can't compute the intersection of CFG and regex. Automatarium at https://github.com/automatarium/automatarium/wiki/Guide%3A-Creating-a-Finite-Automaton seems to be FSA rather than FST based. Page 9 in the PDF itself (figure 2) of the technical report at https://github.com/automatarium/automatarium/wiki makes it seem like it can test if automata is valid, alongside page 17 of the PDF itself (figure 12), but i don't see any significant features in the paper i'd want to implement. 
 
-authentication for example - maybe at some point i'd want some wrapper around LLMs to read natural language variant of regular languages such as L={w | w contains 001}, but https://github.com/whitemech/LTLf2DFA or https://github.com/realChrisHahn2/nl2spec may be closer to solving that problem. maybe at some point i can also add an export all option of all FSMs generated and multi-select for deleting as the left side isn't very HCI friendly as it is currently. setting up authentication i'd rather use SQLPage to store data alongside azure/gcp/aws authentication methods or something, but even then, i don't see much of a point for this type of project to make accounts for. yes other companies could in theory just use a dockerfile then host it on the local network then everyone can have their own FSMs, but i would rather prioritize trying to visualize type 3/2/1/0 and verify them in paper sizes and presentation sizes using whatever open source software there is out there alongside LLMs, myself to verify and test code alongside code myself sometimes.
+Natural-language input and authentication remain ideas rather than implemented features. Workspace JSON export/import and multi-select deletion are available in the sidebar; searching the FSM list remains a possible improvement.
 
 i have no idea why online i can't find mainstream paper-size or presentation-sized type 3/2/1/0 designers, sooo here's me trying to do that.
 
-multi-select is theoretically found at https://github.com/Cjumamil/fsm/commits/master but I haven't tested that yet. Also that's of objects within the FSM designer, not necessarily managing the FSMs on the left side to mass-delete with ctrl+click or something. This isn't out of scope though to use, it seems useful.
+Canvas multi-select and sidebar bulk deletion are available. Further canvas selection and arrow-movement HCI work remains in the [priority list](priority_list.md), with [Cjumamil/fsm](https://github.com/Cjumamil/fsm/commits/master) as a reference.
 
 ## regex issues
 
-For creating FSMs (DFA/NFA/mealy machine/moore machine) from regex, Pyformlang regex is oftentimes more states/transitions than PyFoma regex. Pynini and [Caleb531 Automata](https://github.com/caleb531/automata) have not been tested in these regards. Caleb531 Automata converts to GNFA to set up for regex it explicitly says, which matches https://ianfinlayson.net/class/cpsc326/notes/07-regex2 so may be better. Testing all of https://cs.lmu.edu/~ray/notes/regex/ is planned for DFAs and NFAs, though I probably will hit state/transition limits on localhost so will just put it in the experiments folder.
-
-Also, PyFoma regex creating FSMs is just outright broken for some reason on localhost currently.
+Pyformlang and PyFoma can generate graphs of different sizes for equivalent expressions. Representative comparisons, including optional Pynini and automata-lib checks, are described in [regex graph size](#regex-graph-size). PyFoma regex generation is implemented; its supported syntax and limits are listed below.
 
 ## how about add a side panel to code pyfoma or pyformlang or pynini or caleb531 automata or lean 4 in?
 
@@ -159,7 +153,7 @@ a nice goal would be to basically let u do whatever u want on pyfoma.js and just
 
 ## weight implementation?
 
-broken. honestly i prob need a toggle for weighted or not. pyfoma integration is scuffed from this. maybe a toggle for pure pyfoma too with " as epsilon to match https://verbs.colorado.edu/~mahu0110/fsmdesign/ also. 
+Weighted PyFoma machine export is available as an opt-in; weights are entered separately from labels. Unweighted exporters and machine conversions reject active non-zero weights. Weighted PyFoma regex input is not supported.
 
 ## ConTeXt export? Dot file export (Graphviz)? Pynini export? Pandoc export? Jupyter export? PowerPoint export? Word export? Lean 4 export?
 
@@ -167,7 +161,7 @@ Honestly, it seems like it'd be me going down a rabbit hole to try to support al
 
 Pandoc may have export options to ConTeXt, Typst, Word, and LaTeX, but I am much more focused on Typst/LaTeX currently. ConTeXt/Word/Pandoc may be in scope later as they are widely used also. Jupyter is out of scope IMO since PNGs/SVGs can cover that, and Jupyter notebook files aren't exactly paper-sized. There are other editors out there that don't care about canvas sizes such as PyFoma.js at https://fomafst.github.io/pyfomajs/ as much.
 
-Lean 4 export via whatever PyPantograph sends over or Lean 4 sends back is in scope since I don't think blindly trusting localhost:8000 is the greatest idea for checking it with Lean 4.
+Lean 4 export is available; optional Lean checks have the separate scope described in [Lean checking](#lean-checking-optional).
 
 ## Custom canvas sizes?
 
@@ -191,11 +185,7 @@ I do declare this as vibecoded instead of just "Permissive AI Policy" per https:
 
 ## Note for design issues and missing features
 
-Also, it should be noted that IEEE Conference is 2 column limited. Respecting the 2 column rule while maintaining all margins for US Letter and A4 for DFAs and NFAs probably would take another entire month or so of prompting as Claude takes eternity to develop things for free. Generic ChatGPT or the likes with less limitations would probably not get me anywhere.
-
-Typst labels for DFAs/NFAs as an alternative option to LaTeX also would probably take another week of prompting and waiting by Claude. 
-
-Having a bulk select and delete option on the left side to manage FSMs or a search bar of them also would be nice, but would probably take another week of prompting and waiting by Claude as well.
+IEEE two-column layouts, Typst labels, and sidebar bulk selection and deletion are implemented. Search for FSMs remains a potential improvement. Export and label-converter limitations are described in [paper checks](#checking-exported-margins-optional) and [the label fixtures](tests/typst_latex_labels/README.md).
 
 A JavaScript or TypeScript library probably would've been more wise to use over vanilla JS for purposes of having to write less code while having more features available, but that is a hindsight problem. At least vanilla JS you don't have to deal with the plethora of vulnerabilities React, Node.js, and others get all the time. Although that doesn't matter TOO MUCH if code is run locally, it may be problematic for servers that may want to host this online in the future.
 
@@ -235,34 +225,36 @@ Typst-mode state and arrow labels can be converted to LaTeX with the optional Ty
 ## Features
 
 **Editor**
-- Canvas editor — states, transitions, accept states, self‑loops, start arrows, and three draggable curve handles per arrow.
+- Canvas editor — states, transitions, accept states, self‑loops, start arrows, and adjustable route handles.
 - **Multiple FSMs** per browser, each stored separately in `localStorage`; create, rename, switch, delete from the sidebar.
 - **Undo / redo** (up to 100 steps per FSM), **auto‑save**, light / dark / auto theme.
-- LaTeX‑style text: `\beta` → β, subscripts `q_0` and `q_{12}`.
-- Style panel: synchronized pixel and point text sizes (choose a suggested point size or enter a custom value), state radius, outlines, line width, arrowhead size, fonts. Point sizes reflect diagram scale; view zoom affects only the editor. Alt‑drag moves a label.
+- Labels support LaTeX, Typst, and direct Unicode, including multiline text; input mode affects how text is interpreted.
+- Style panel: synchronized pixel and point text sizes (choose a suggested point size or enter a custom value), state radius, outlines, line width, arrowhead size, fonts. Point sizes reflect diagram scale; view zoom affects only the editor. Alt‑drag moves an arrow label.
 
 **Paged output**
 - US Letter or A4 pages with margin presets (IEEE conference, Chicago, MLA, APA, custom), page zoom, and an option to keep states and labels inside the margins.
 - The collapsible standards guide beside the page settings links to paper-format references and the IEEE EIPATD 2024 presentation guidelines.
 - Export to **PNG** (per page), **SVG**, **LaTeX (TikZ)** and **Typst (CeTZ)**, either as paper pages or one full diagram; optional standalone, compile‑ready files. Diagram exports default to light (dark lines on white); choose dark for light lines on black independently of the editor theme. Explicit state and arrow colors are preserved; use **Auto** beside each color to follow the theme again. LaTeX/Typst exports set the entire page background and text color, including in snippets pasted into another document. Validated machine exports are unaffected.
 - Export a validated **NFA, DFA, Moore, or Mealy machine** as weighted or unweighted PyFoma, or as unweighted Pyformlang Python source. Both transducer exports include all output paths, including outputs other than `accept`. Enable **Weighted PyFoma export** to enter transition and final-state weights in the States & arrows list; weights are separate from labels, so Mealy `input/output` notation is unchanged. Weighted diagram labels render in PyFoma style (`input:output/weight`, final state `name/weight`); the stored labels remain unchanged. For Moore/Mealy machines, editable final weights apply only when the final output is `accept`; other stopping points have zero final weight. Active non-zero weights block unweighted machine exports and machine conversions rather than being silently discarded. Each Python file includes an importable diagram snapshot comment; importing reads the comment only and never executes Python. See the [PyFoma Getting Started guide](https://mhulden.github.io/pyfoma/get_started.html), the [visual designer format](https://verbs.colorado.edu/~mahu0110/fsmdesign/), and our [export test notes](./tests/pyfoma-pyformlang/README.md).
-- **Flowing document export** for LaTeX and Typst places the FSM as a sized figure and lets following prose continue immediately after it. Choose **FSM then flowing text**, enter paragraphs in the text box, and use the full-document checkbox for a compile-ready file or turn it off for an embeddable snippet.
+- **Flowing document export** supports prose before and after the FSM in LaTeX and Typst. Layout varies by profile: for example, tagged two-column diagrams use separate pages from prose. See [paper checks](#checking-exported-margins-optional) and [LaTeX PDF accessibility](#latex-pdf-accessibility).
 - A `.typ`, `.tex`, or `.py` file the tool exported can be **imported back** (the diagram is stored in a comment).
 
-### Flowing text after an FSM
+### Flowing text around an FSM
 
-Choose **FSM then flowing text** under **Export layout**. Add plain text in the box that appears; blank lines start new paragraphs. Download or copy LaTeX or Typst. With **Full document** checked, the export sets the selected page size and all four margins. With it unchecked, it emits an embeddable snippet and a comment listing the margin values to apply in the host document. The custom top, bottom, left, and right fields are in inches, like the existing page controls.
+In **Document exports**, choose **Fit to content (FSM + text)** under **Document layout**. Enter plain text in the before and/or after fields; blank lines start new paragraphs. Download or copy LaTeX or Typst. With **Full document** checked, the export sets the selected page size and margins; with it unchecked, it emits an embeddable snippet and a comment listing margin values for the host document. Margin fields use inches.
 
-Example: for US Letter with top and bottom margins of `0.75 in`, a left margin of `1 in`, and a right margin of `0.75 in`, the printable box is `6.75 × 9.5 in` (`8.5 − 1 − 0.75` wide and `11 − 0.75 − 0.75` high). For the `(a|b)*abb` example FSM, following text could be: “This DFA accepts strings over `{a,b}` that end in `abb`.” The standalone LaTeX export constrains the figure to that printable box; Typst scales it to the available text width. Both place the paragraph after the figure in normal page flow. If there is not enough room below the figure, the paragraph continues on the next page. This gives a direct check of the selected page bounds and expected flow.
+Example: for US Letter with top and bottom margins of `0.75 in`, a left margin of `1 in`, and a right margin of `0.75 in`, the printable box is `6.75 × 9.5 in` (`8.5 − 1 − 0.75` wide and `11 − 0.75 − 0.75` high). For the `(a|b)*abb` example FSM, following text could be: “This DFA accepts strings over `{a,b}` that end in `abb`.” Layout and page breaks depend on the profile and format; see [paper checks](#checking-exported-margins-optional) and [tagged LaTeX limitations](#latex-pdf-accessibility).
 
 **Machine properties panel** (right side)
 - Validation for DFA / NFA: determinism, completeness, reachability, dead states, missing transitions, ε‑transitions.
 - NFA → DFA subset construction (creates a separate DFA in the workspace).
-- **Regex → automaton** — Pyformlang-style, PyFoma-style, and formal-theory syntaxes each generate ε-NFA, DFA, Moore, or Mealy output.
+- **Regex → automaton** — Pyformlang `PythonRegex`, textbook `Regex`, PyFoma-style, and formal-theory syntaxes each offer NFA, DFA, Moore, or Mealy output.
 - Right‑linear grammar display and conversion back to an equivalent regular expression in Python-style or formal-theory notation.
 - **Check with Lean** and **Verify with Lean** — see below.
 
 Machine conversion interprets the exact output `accept` as acceptance. Acceptor → Moore/Mealy produces `accept` or `reject` for each input prefix; Moore emits an initial output, while Mealy cannot emit one and cannot preserve acceptance of the empty word. Moore → Mealy drops the initial output; Mealy → Moore adds an initial `∅` placeholder. Transducer → DFA/NFA discards output traces and uses the final output as the acceptance decision (Mealy rejects empty input). These are acceptance conventions, not general FST equivalences.
+
+The Examples tab includes editable transducers: **Moore: parity of 1s** outputs `even, odd, odd, even` for input `101` (including its initial output), and **Mealy: detect 01** outputs `0010` for input `0011`. Their outputs are not `accept`, so converting them to acceptors under the convention above produces no accepting states.
 
 ---
 
@@ -271,46 +263,47 @@ Machine conversion interprets the exact output `accept` as acceptance. Acceptor 
 | Action | How |
 |---|---|
 | Add a state | Double‑click the canvas |
-| Add an arrow | Shift‑drag from one state to another |
+| Add an arrow | Shift‑drag from one state to another, or Shift‑click the source then click the destination |
 | Move a state or arrow | Click and drag it |
 | Make accept state | Double‑click an existing state |
-| Edit label | Click an object and type (Enter toggles typing, Shift+Enter adds a line) |
-| Select a thin line | Ctrl/Cmd‑click near it (a click inside a state always picks the state) |
-| Greek letter | `\` then the name (`\alpha`, `\Sigma`) |
-| Subscript | `_` then a digit or `{…}` (`q_0`, `q_{12}`) |
+| Edit label | Click an object and type; Enter toggles typing, and Shift+Enter adds a line. Enter also adds a line in a States & arrows text box. |
+| Multi-select | Drag a marquee around states, or Ctrl/Cmd‑click states and arrows to toggle them. Drag a selected state to move selected states together. |
+| Select a thin line | Ctrl/Cmd‑click near it to toggle its selection with a wider hit area |
+| Adjust an arrow | Drag a route handle; with handles shown, Ctrl/Cmd‑double-click the path to add a handle or a handle to remove it. Alt‑drag its label; Alt‑double-click resets the label position. |
+| Greek letter / subscript | In LaTeX mode, use `\alpha`, `q_0` or `q_{12}`. In Typst math, use `$alpha$`, `$q_0$` or `$q_(12)$`. In Unicode mode, use `α`, `q₀` or `q_0`; `q_{0}` is literal text. |
 
 | Shortcut | Action |
 |---|---|
-| <kbd>Delete</kbd> / <kbd>Cmd</kbd>+<kbd>Backspace</kbd> | Delete selected node/link |
+| <kbd>Delete</kbd> / <kbd>Cmd</kbd>/<kbd>Ctrl</kbd>+<kbd>Backspace</kbd> | Delete the selection, including while editing a canvas label. On many Macs, forward Delete is <kbd>Fn</kbd>+<kbd>Delete</kbd>. |
 | <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Z</kbd> | Undo |
 | <kbd>Shift</kbd> + <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Z</kbd>, or <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Redo |
-| <kbd>Backspace</kbd> | Delete the last character of the selected label |
-| <kbd>Esc</kbd> | Clear the selection |
+| <kbd>Backspace</kbd> | With the canvas focused, remove the last label character while typing; otherwise delete the selection. It also deletes a selection when a States & arrows selection checkbox has focus. |
+| <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>A</kbd> | Select all states when the canvas has focus |
+| <kbd>Esc</kbd> | Clear the selection when not editing a text field |
+
+Each label's mode button selects LaTeX, Typst, or Lean 4 / direct Unicode; changing modes does not convert the existing text. The adjacent line-break toggle interprets LaTeX `\\`, Typst `\`, or Unicode `\n` as newlines by default. Turn it off to leave those sequences literal.
 
 ---
 
 ## Regex → automaton
 
-Type a regular expression in the right panel, pick an output mode and syntax, and generate. The result opens as a new diagram you can arrange yourself. The three syntax choices share the same four output modes while keeping their own parsers.
+Type a regular expression in the right panel, pick an output mode and syntax, and generate. The result opens as a new diagram you can arrange yourself. All four syntax choices offer NFA, DFA, Moore, and Mealy output, but use different parsers.
 
-| | Pyformlang‑style (default) | PyFoma‑style | Formal / theory (**experimental / untested**) |
-|---|---|---|---|
-| **Symbols & classes** | Character symbols, `\d`, `\w`, `\s`, `.`, `[...]` classes, and `[^...]` negated classes via `PythonRegex` (note: `pyformlang.regular_expression.Regex` treats multi-char tokens like `abc` as a single symbol unless spaced) | Character symbols, `[...]` classes, and `[^...]` negated classes via `FST.re` (single-tape acceptors only) | **Every character is its own symbol** — `abb` is `a`, `b`, `b` (untested in this converter) |
-| **Union** | `\|` (also `+` in textbook `Regex`) | `\|` | `+` or `\|` (untested) |
-| **Repetition & optionality** | `*`, `+`, `?`, and finite `{m}` / `{m,n}` bounds with `m ≥ 1` via `PythonRegex` | `*`, `+`, `?`, finite bounds, and grouping `(...)` via `FST.re` | `*` only (untested) |
-| **Empty string** | `$` in `PythonRegex` (also `epsilon` or `$` in textbook `Regex`) | `''` (empty single quotes) in `FST.re` | `ε`, `epsilon`, or `$` (untested) |
-| **Concatenation** | Adjacency (or space / `.` in textbook `Regex`) | Adjacency or whitespace (`ab` or `a b`) | Adjacency, `.`, or space (untested) |
-| **Grouping & escaping** | `(...)` grouping; `\` escapes in `PythonRegex` / textbook `Regex` | `(...)` grouping; `\` escapes (`\+`, `\*`) or `'...'` single quotes for literals | `(...)` grouping (untested) |
-| **Output** | ε‑NFA, DFA, Moore, or Mealy | ε‑NFA, DFA, Moore, or Mealy | ε‑NFA, DFA, Moore, or Mealy |
-| **Method** | Pyformlang `PythonRegex` to ε‑NFA; project subset construction and completion for DFA/Moore/Mealy | `FST.re` acceptor path, then project subset construction and completion | Project's Thompson ε‑NFA, then project subset construction and completion (untested) |
+| Syntax | Input and construction |
+|---|---|
+| Pyformlang `PythonRegex` (default) | Python-like character symbols, classes, `\d`, `\w`, `\s`, `.`, `\|`, `*`, `+`, `?`, and supported finite repetitions. Native `PythonRegex` constructs an ε-NFA. |
+| Pyformlang textbook `Regex` | Native `Regex` uses `+` or `\|` for union, `*` for repetition, `.` or spaces for concatenation, and `epsilon` or `$` for the empty string. Adjacent characters such as `abc` can be a single symbol. |
+| PyFoma-style | Native `FST.re` handles single-tape acceptors with classes, `\|`, `*`, `+`, `?`, finite bounds, and quoted literals. Its NFA output is a minimized partial DFA. |
+| Formal / theory (experimental) | Each character is a symbol; `+` or `\|` is union, `*` is repetition, adjacency, `.` or space is concatenation, and `ε`, `epsilon` or `$` is the empty string. The project builds a Thompson ε-NFA. |
 
-Examples: `(a|b)*abb` (Pyformlang‑style or PyFoma) and `(a+b)*abb` (formal) all match strings over `{a, b}` ending in `abb`.
+Deterministic outputs use project subset construction and completion. Examples: `(a|b)*abb` (PythonRegex or PyFoma), `(a+b)*.a.b.b` (textbook Regex), and `(a+b)*abb` (formal) match strings over `{a, b}` ending in `abb`.
 
 ### Caveats, unsupported features, and limits
 * **Pyformlang-style (`PythonRegex`):** Supports character classes (`[...]`, `[^...]`), shortcuts (`\d`, `\w`, `\s`), `.`, `+`, `?`, `*`, and finite repetitions with a positive lower bound. Zero or open bounds such as `{0}`, `{0,2}`, and `{2,}` are rejected because the native implementation gives incorrect results; use `$`, `?`, or `*` as appropriate. Anchors, backreferences, and lookaround are not supported; `^` is literal and `$` means epsilon, not an end anchor.
+* **Pyformlang textbook `Regex`:** This is a separate native class, not Python syntax; use explicit separators when a sequence of individual symbols is intended.
 * **PyFoma-style (`FST.re`):** Supports basic concatenation, whitespace, `|`, `*`, `+`, `?`, finite repetition bounds, `(...)`, `[...]`, `[^...]`, backslash escapes, and `'...'` quoting for single-tape acceptors. Unlike PythonRegex, `\d` means a literal `d`, not a digit class; use `[0-9]`. Because this converter runs an unweighted acceptor path, `.` wildcards, cross-product/transducer `:` arcs, composition `@`, `$var` variables, `$^...` / `$^rewrite(...)` functions, and non-zero `<weight>` annotations are not supported.
-* **Formal / theory:** Marked as **experimental / untested**—verify generated automata before relying on them.
-* **Size limits:** Up to 512 input characters, 512 output states, and 2,048 output transitions. Project DFA subset construction and sink completion stop as soon as these output limits would be exceeded. The local server runs at most two regex conversions in separate workers, each with a 10-second wall-time limit; additional requests fail with a busy message. On Linux, each worker is also limited to 512 MiB of virtual address space (or a lower inherited limit). Other platforms do not yet have a worker memory limit, and the Lean regex check is separate. Use trusted, reasonably sized expressions.
+* **Formal / theory:** Marked **experimental**. Representative cases have been tested, but do not prove correctness for all expressions; verify generated automata before relying on them.
+* **Size limits:** Up to 512 input characters, 512 output states, and 2,048 output transitions. Project DFA subset construction and sink completion stop as soon as these output limits would be exceeded. The local server runs at most two regex conversions in separate workers, each with a 10-second wall-time limit; additional requests fail with a busy message. Linux workers have a 512 MiB virtual-address-space limit (or a lower inherited limit); Windows workers use a 512 MiB job committed-memory limit. Other platforms do not yet have a worker memory limit, and the Lean regex check is separate. Use trusted, reasonably sized expressions.
 * **Cross-checking:** If a result looks off, compare against [CyberZHG's nfa2dfa](https://cyberzhg.github.io/toolbox/nfa2dfa).
 
 The [regex comparison harness](tests/pynini-pyfoma-pyformlang-lean4-automata_lib/regex_matrix_harness.py) can report sample acceptance and state/transition counts with `python3 tests/pynini-pyfoma-pyformlang-lean4-automata_lib/regex_matrix_harness.py --project-matrix`. The automated matrix also checks installed optional Pynini and automata-lib backends; `FSM_TEST_LEAN=1 python3 -m unittest tests.test_lean_optional.LeanChecks.test_regex_matrix_membership_in_lean` checks sample words with Lean. Equivalent languages need not produce the same graph size; these finite samples are not a general equivalence proof.
@@ -321,9 +314,9 @@ Output limits alone do not bound backend work. In a one-off Linux test, each req
 
 Project subset construction now stops when it would create state 513 or transition 2,049, and sink completion checks the same limits as it adds edges. The separate Lean regex check also stops its Python subset construction at its smaller 128-state limit, before launching Lean. This is safe for the current unminimized deterministic outputs because these steps only add states and transitions. No such output-limit shortcut should be applied before optional minimization, which can shrink a larger intermediate DFA.
 
-The local server starts a separate worker for each regex conversion, permits two conversions at once, and terminates a worker that exceeds 10 seconds of wall time (including startup). Excess requests receive an explicit busy error rather than queuing. On Linux, each worker sets `RLIMIT_AS` to at most 512 MiB before backend compilation and uses single-threaded numerical-library settings to avoid large thread-related virtual reservations. A lower inherited limit is preserved. Python memory allocation failures are reported explicitly. All 20 curated regex examples succeeded under this limit in one Linux test.
+The local server starts a separate worker for each regex conversion, permits two conversions at once, and terminates a worker that exceeds 10 seconds of wall time (including startup). Excess requests receive an explicit busy error rather than queuing. On Linux, each worker sets `RLIMIT_AS` to at most 512 MiB before backend compilation; a lower inherited limit is preserved. On Windows, each worker joins a job with a 512 MiB total committed-memory limit; closing the job when the worker exits terminates its job descendants. If the Windows job cannot be configured, the request fails explicitly. Both platforms use single-threaded numerical-library settings. Python memory allocation failures are reported explicitly. All 20 curated PythonRegex examples succeeded under these limits in Linux and native Windows tests; Windows PyFoma was not installed for the test.
 
-This is a per-process **virtual address-space** limit, not a resident-memory or aggregate process-tree guarantee. Other platforms have no worker memory limit yet; direct Python calls, subprocess descendants, and the separate Lean regex-check endpoint are not covered by the worker controls. Windows/macOS behavior needs testing; Windows would require an appropriate process/job limit, rather than silently treating a wall timeout as a memory bound. Syntax-aware preflight estimates may help reject obvious blowups, but a generic repetition-text scan cannot safely account for escapes, character classes, nested expressions, or all four different dialects.
+The Linux limit is per-process **virtual address space**, not a resident-memory or aggregate process-tree guarantee; Linux descendant cleanup is not yet implemented. Windows job limits measure committed memory across the job, not virtual address space. Other platforms, including macOS, have no worker memory limit yet. Direct Python calls and the separate Lean regex-check endpoint are not covered by the worker controls. Syntax-aware preflight estimates may help reject obvious blowups, but a generic repetition-text scan cannot safely account for escapes, character classes, nested expressions, or all four different dialects.
 
 ### Regex graph size
 
@@ -414,13 +407,24 @@ python3 scripts/measure_margins.py export.pdf        # 300 dpi; 96.00 = one inch
 
 Standalone LaTeX exports use XeLaTeX or LuaLaTeX with `fontspec` and `unicode-math` for Unicode/OpenType math; an OpenType math font must contain the requested glyph. Compile with `xelatex` or `lualatex`. Typst exports compile with `typst`. Neither compiler is needed to use the editor.
 
+For the optional rendered paper checks, run `node tests/fixtures/paper-margins/check_exports.mjs`. It requires XeLaTeX (including IEEEtran, TikZ, and the fonts used by the fixtures), Typst with CeTZ and Charged IEEE, and Poppler. The checks compile existing two-page fixtures, measure generated first/last page clipping, and inspect sample prose and IEEE two-column output. These samples do not establish layout correctness for every document.
+
+Entering before/after text enables flow layout. In a standalone one-column Typst export, flow with text combines a multi-page diagram into one automatically sized, potentially tall page; it does not preserve Letter/A4 page breaks. For separate physical pages, clear the prose fields and use paged export, then add prose in the host document. The tested IEEE LaTeX layout placed its two diagram pages on separate float pages; the Typst sample flowed them across two pages with prose. PDF text extraction may report clipped diagram labels more than once, so extracted text alone does not establish what is visibly rendered.
+
+### LaTeX PDF accessibility
+
+In **Document exports**, enable **Tagged LaTeX (PDF/UA-2)** and enter a title, language tag, and an accurate plain-text description for each editor page. For two-column layouts, describe each page's left and right columns separately, in reading order. Describe the overall machine on page 1 and explain its states, transitions, and connections across page and column boundaries. This option requires a full document, not a snippet or presentation. One-column output uses fit-to-content layout; two-column output clips to printable columns even if margin locking is off, with diagram pages separate from surrounding prose. Compile its `.tex` file with a current LuaLaTeX distribution (the checked samples used TeX Live 2026); compile two-column documents at least twice. Large LaTeX snapshots are split into consecutive `% fsm-data+:` comment lines for re-import without exceeding LuaLaTeX's line buffer. The app exports source, not a PDF, and does not check the compiler or resulting PDF.
+
+The previous untagged sample failed PDF/UA-2 checks. Tagged single-page samples, including a DFA exported through the browser, passed machine-checkable PDF/UA-2 checks in [`pdfa11y` 0.0.16](https://github.com/speedata/pdfa11y) and veraPDF 1.30.4. A six-page browser-generated DFA and custom and IEEE two-column samples also passed `pdfa11y`; the dense, overlapping arrows in the six-page example remain visually difficult to read. These checks do **not** establish that every generated PDF is accessible: verify each PDF, review reading order and visual contrast, and make sure every description correctly communicates the machine. See the [University of Utah guidance](https://www.math.utah.edu/accessibility/latex-generated-pdfs.php).
+
+To reproduce the sample check, put LuaLaTeX, Poppler, MuPDF's `mutool`, and `pdfa11y` on `PATH` and run `node tests/fixtures/paper-margins/check_accessibility.mjs`. Add `--pages=6`, `--clip`, `--no-prose`, `--columns=custom` or `--columns=ieee`, `--paper=a4`, `--offset-margins`, or `--verapdf` (also requires veraPDF on `PATH`) to test those cases. The script checks figure descriptions, reading order, and page associations, and returns a nonzero status for a failed validation; `--untagged` checks the old untagged baseline.
+
 ---
 
 ## Known limitations
 
 - The formal‑syntax converter is marked **experimental**.
-- In Pyformlang‑style mode `\d` and the literal letter `d` get the same edge label, so a pattern that mixes them draws an ambiguous diagram.
-- The LaTeX page size and margin fixes were measured with pdfTeX 1.40.22; another TeX distribution could differ by a hundredth of a point.
+- LaTeX/Typst placement and label conversions have distribution- and content-dependent limitations; see [paper checks](#checking-exported-margins-optional) and [the label fixtures](tests/typst_latex_labels/README.md).
 - Lean verification is limited to 256‑state ε‑NFAs and 128‑state DFAs.
 
 ---
@@ -467,7 +471,7 @@ fsm_theme     = "system" | "light" | "dark"
 - Multi‑FSM workspaces, undo/redo, theming, refreshed UI: [Moeein Aali](https://github.com/MoeeinAali)
 - The automaton property checklist and conversion workflow were informed by [Automata Studio](https://github.com/ReyEscarlata0/automata-studio) (MIT‑licensed); this project uses its own implementation.
 - Lean checking uses [PyPantograph](https://github.com/stanford-centaur/PyPantograph) from Stanford Centaur (Apache‑2.0).
-- Pyformlang-style regex conversion uses [Pyformlang](https://github.com/Aunsiels/pyformlang)'s `PythonRegex` parser and automaton constructors (MIT).
+- Pyformlang regex conversion uses [Pyformlang](https://github.com/Aunsiels/pyformlang)'s native `PythonRegex` and textbook `Regex` parsers and automaton constructors (MIT).
 - PyFoma regex conversion uses [PyFoma](https://github.com/mhulden/pyfoma)'s `FST.re` compiler (Apache-2.0); single-tape acceptors are converted to NFA, DFA, Moore, or Mealy machines. Pyformlang exports use its finite-automaton and FST APIs (MIT).
 - [CyberZHG's toolbox](https://cyberzhg.github.io/toolbox/) was used only as an external reference for expected automata; no code from it is used.
-- Constructions: Pyformlang `PythonRegex` for Pyformlang-style regex, Thompson (1968) for the formal syntax.
+- Constructions: Pyformlang `PythonRegex` and `Regex` for their respective syntaxes, Thompson (1968) for the formal syntax.

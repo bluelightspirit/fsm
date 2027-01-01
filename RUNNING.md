@@ -55,6 +55,12 @@ Rebuild the codecs after updating the npm dependencies or their worker source.
 The editor and its saved diagrams run in your browser; diagrams are stored in that browser's local storage. Keep the
 server running for regex conversion and the optional Lean buttons.
 
+Saved FSMs are compressed losslessly where it saves space; workspace JSON exports remain uncompressed and portable.
+If browser storage is full, first back up with **Your FSMs → Export all (.json)**, close other tabs of this site, then
+choose **Reduce storage use** in Your FSMs. It compresses older stored diagrams without deleting them. Older versions
+of the app cannot read compressed browser records; use the JSON backup if returning to an older version. If storage is
+blocked, allow site storage in the browser settings. Do not clear site data without a backup: it deletes saved diagrams.
+
 ## Server options
 
 Choose another port by passing it as an argument:

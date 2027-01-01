@@ -10,6 +10,7 @@ not legal advice.
 |---|---|---|
 | **FSM Designer** by Evan Wallace | MIT | Copyright © 2010 Evan Wallace. This project is a fork; the original notice is kept in `src/_license.js`. |
 | Multi-FSM workspaces, undo/redo, theming, refreshed UI by Moeein Aali | MIT | From the fork this repository builds on ([MoeeinAali/fsm](https://github.com/MoeeinAali/fsm)). |
+| pako 1.0.11 | MIT and zlib | Bundled in `www/vendor/pako/` for lossless workspace storage compression; its license is included there. |
 
 ## Browser image encoders (included in built assets)
 

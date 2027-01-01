@@ -1,7 +1,7 @@
 // I/O helpers: toast notifications, clipboard, file downloads.
 
 var __toastTimer = null;
-function showToast(message, kind) {
+function showToast(message, kind, duration) {
 	var el = document.getElementById('toast');
 	if (!el) return;
 	el.textContent = message;
@@ -9,7 +9,7 @@ function showToast(message, kind) {
 	if (__toastTimer) clearTimeout(__toastTimer);
 	__toastTimer = setTimeout(function () {
 		el.className = 'toast' + (kind ? ' toast-' + kind : '');
-	}, 2200);
+	}, duration || 2200);
 }
 
 function copyToClipboard(text) {

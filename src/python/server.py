@@ -41,7 +41,7 @@ def run_regex_worker(payload):
     try:
         try:
             env = os.environ.copy()
-            if sys.platform.startswith("linux"):
+            if sys.platform.startswith("linux") or sys.platform == "win32":
                 env.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1",
                            MKL_NUM_THREADS="1", NUMEXPR_NUM_THREADS="1")
             process = subprocess.run(

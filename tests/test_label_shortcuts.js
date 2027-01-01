@@ -46,6 +46,8 @@ test("the full LaTeX and Typst catalogs render named symbols", () => {
   assert.equal(context.labelSegments("\\nrightarrow", "latex")[0].t, "↛");
   assert.equal(context.labelSegments("$arrow.r$", "typst")[0].t, "→");
   assert.equal(context.labelToLatexMath("$arrow.r$", "typst"), "$→$");
+  assert.equal(context.labelSegments("$epsilon$", "typst")[0].t, "ε");
+  assert.equal(context.labelSegments("$alpha$", "typst")[0].t, "α");
 });
 
 test("Lean aliases and direct Unicode handle literal braces and supplementary symbols", () => {
