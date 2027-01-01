@@ -238,17 +238,17 @@ function ExportAsLaTeX() {
   this.lineWidth = 1; // set by drawUsing()
   this.strokeStyle = "black";
   this.fillStyle = "black";
+  this.darkPage = false;
+  this._colorName = function (color) {
+    return color === styleStateColor && styleStateColor ? "fsmStateColor"
+      : color === styleArrowColor && styleArrowColor ? "fsmArrowColor"
+        : color || "black";
+  };
   this._opts = function () {
-    var color = this.strokeStyle === styleStateColor && styleStateColor ? "fsmStateColor"
-      : this.strokeStyle === styleArrowColor && styleArrowColor ? "fsmArrowColor"
-        : this.strokeStyle || "black";
-    return "draw=" + color + ", line width=" + fixed(this.lineWidth * 0.75, 2) + "pt";
+    return "draw=" + this._colorName(this.strokeStyle) + ", line width=" + fixed(this.lineWidth * 0.75, 2) + "pt";
   };
   this._fillOpts = function () {
-    var color = this.fillStyle === styleStateColor && styleStateColor ? "fsmStateColor"
-      : this.fillStyle === styleArrowColor && styleArrowColor ? "fsmArrowColor"
-        : this.fillStyle || "black";
-    return "fill=" + color;
+    return "fill=" + this._colorName(this.fillStyle);
   };
   // Clip edges are pulled inward by CLIP_INSET picture units (1 unit = 10 px), and in standalone
   // mode the page is trimmed from the top/right by ~1.37e-5 of its size (see patch_latex_trim_final.py).
@@ -360,6 +360,7 @@ function ExportAsLaTeX() {
   }
   this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText, presentation) {
     var data = json ? "% fsm-data: " + String(json).replace(/[\r\n]+/g, " ") + "\n" : "";
+    var pageColors = this.darkPage ? "\\pagecolor{black}\n\\color{white}\n" : "\\pagecolor{white}\n\\color{black}\n";
     pages = Math.max(1, Math.min(20, Math.round(pages || 1)));
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var paged = "";
@@ -458,7 +459,8 @@ function ExportAsLaTeX() {
         "\\geometry{paperwidth=" + pageSize.w.toFixed(5) + "in,paperheight=" + pageSize.h.toFixed(5) + "in}\n" +
         "\\usepackage{amsmath,amssymb}\n\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n" +
         latexFontPreamble() + "\\setbeamertemplate{navigation symbols}{}\n" +
-        "\\begin{document}\n" + frames + "\\end{document}\n";
+        "\\setbeamercolor{background canvas}{bg=" + (this.darkPage ? "black" : "white") + "}\n" +
+        "\\begin{document}\n" + pageColors + frames + "\\end{document}\n";
     }
     if (pageMode === "flow") {
       var pwPx = paperPx(96).w, phPx = paperPx(96).h;
@@ -536,7 +538,7 @@ function ExportAsLaTeX() {
           "% Compile with XeLaTeX or LuaLaTeX. unicode-math requires an OpenType math font containing the requested glyph.\n" +
           hostProfileNote +
           "% Selected paper size: " + pageSize.w.toFixed(4) + "in x " + pageSize.h.toFixed(4) + "in; page 1 margins top=" + pmFirst.top + "in, bottom=" + pmFirst.bottom + "in, left=" + pmFirst.left + "in, right=" + pmFirst.right + "in.\n" +
-          "\\providecommand{\\FSMPageBreak}{\\newpage}\n" +
+          "\\providecommand{\\FSMPageBreak}{\\newpage}\n" + pageColors +
           embeddedBody;
       }
       var pm0 = marginFor(0), prevPm = pm0;
@@ -579,7 +581,7 @@ function ExportAsLaTeX() {
       return data + documentClass + pageSetup + columnSetup +
         nativePackages + fontPackages +
         "\\pagestyle{empty}\n" + paragraphSetup +
-        "\\begin{document}\n" + flowBody + "\\end{document}\n";
+        "\\begin{document}\n" + pageColors + flowBody + "\\end{document}\n";
     }
     var width = pageSize.w * 9.6, height = pageSize.h * 9.6;
     var outputPages = pageMode === false ? 1 : pages;
@@ -622,7 +624,7 @@ function ExportAsLaTeX() {
         "% Needs \\usepackage{fontspec,unicode-math,tikz,amsmath,amssymb}; compile with XeLaTeX or LuaLaTeX. set the host document to the selected paper size.\n" +
         "% unicode-math needs an OpenType math font containing the requested glyph.\n" +
         "% If the host uses the standalone class, add the tikz option to its documentclass in the preamble.\n" +
-        "\\providecommand{\\FSMPageBreak}{\\newpage}\n" + paged;
+        "\\providecommand{\\FSMPageBreak}{\\newpage}\n" + pageColors + paged;
     }
     return (
       data +
@@ -632,6 +634,7 @@ function ExportAsLaTeX() {
       "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
       "\n" +
       "\\begin{document}\n" +
+      pageColors +
       paged +
       "\\end{document}\n"
     );
@@ -780,7 +783,7 @@ function ExportAsLaTeX() {
         "," +
         fixed(-y, 2) +
         ") node " +
-        latexNodeParams(nodeParams, angleOrNull) +
+        latexNodeParams((nodeParams ? nodeParams + "," : "") + "text=" + this._colorName(this.fillStyle), angleOrNull) +
         "{$" +
         labelToLatexMath(originalText, labelMode) +
         "$};\n";
@@ -811,7 +814,7 @@ function ExportAsLaTeX() {
     var body = lines.map(function (line) { return labelToLatexMath(line, labelMode); }).join(" \\\\" + "\n");
     this._texData +=
       "\\draw (" + fixed(x * this._scale, 2) + "," + fixed(-y * this._scale, 2) + ") node " +
-      latexNodeParams(nodeParams, angleOrNull) +
+      latexNodeParams((nodeParams ? nodeParams + "," : "") + "text=" + this._colorName(this.fillStyle), angleOrNull) +
       "{$\\begin{gathered}\n" + body + "\n\\end{gathered}$};\n";
   };
 
@@ -824,7 +827,7 @@ function ExportAsLaTeX() {
       fixed(x * this._scale, 2) +
       "," +
       fixed(-y * this._scale, 2) +
-      ") node [font=\\fontsize{" + pt + "}{" + lead + "}\\selectfont] {" +
+      ") node [text=" + this._colorName(this.fillStyle) + ",font=\\fontsize{" + pt + "}{" + lead + "}\\selectfont] {" +
       escapePlainText(text) +
       "};\n";
   };
@@ -1082,7 +1085,8 @@ function ExportAsPyFoma() {
         return id !== model.starts[0];
       }));
       mooreOrder.forEach(function (nodeId) {
-        mooreIds.set(nodeId, addState("moore:" + nodeId, model.nodes[nodeId].output === "accept", model.nodes[nodeId].finalWeight));
+        var node = model.nodes[nodeId];
+        mooreIds.set(nodeId, addState("moore:" + nodeId, true, node.output === "accept" ? node.finalWeight : "0"));
       });
       transitions.push({ from: rootId, to: mooreIds.get(model.starts[0]), input: "", output: model.nodes[model.starts[0]].output, weight: "0" });
       model.edges.forEach(function (edge) {
@@ -1093,7 +1097,7 @@ function ExportAsPyFoma() {
       var start = model.starts[0], queue = [];
       function addMealyState(stateId, accepted) {
         var key = "mealy:" + stateId + ":" + (accepted ? "1" : "0");
-        var id = addState(key, accepted, model.nodes[stateId].finalWeight);
+        var id = addState(key, true, accepted ? model.nodes[stateId].finalWeight : "0");
         var queuedKey = stateId + ":" + (accepted ? "1" : "0");
         if (queue.indexOf(queuedKey) < 0) queue.push(queuedKey);
         return id;
@@ -1125,9 +1129,13 @@ function ExportAsPyFoma() {
       "# The initial state is states[0]; arcs use PyFoma's one- or two-tape label tuples.",
     ];
     if (json) lines.push("# fsm-data: " + String(json).replace(/[\r\n]+/g, " "));
+    if (type === "moore" || type === "mealy") {
+      lines.push("# All input/output paths are exported, not only paths ending in an 'accept' output.");
+      lines.push("# Final weights apply to 'accept' outputs; other stopping points have zero final weight.");
+    }
     lines.push(includeWeights
       ? "# Weighted PyFoma export: transition and final-state weights are included."
-      : "# Unweighted PyFoma export: all transition and final-state weights are omitted.");
+      : "# Unweighted PyFoma export: transition weights default to zero; final weights are set to zero.");
     lines.push(
       "from pyfoma import FST, State",
       "",
@@ -1137,7 +1145,8 @@ function ExportAsPyFoma() {
       "myfst.initialstate = states[" + initial + "]",
     );
     finalIds.forEach(function (finalState) {
-      if (includeWeights) lines.push("states[" + finalState.id + "].finalweight = " + weightLiteral(finalState.weight, "Final-state"));
+      lines.push("states[" + finalState.id + "].finalweight = " +
+        (includeWeights ? weightLiteral(finalState.weight, "Final-state") : "0"));
       lines.push("myfst.finalstates.add(states[" + finalState.id + "])");
     });
     transitions.forEach(function (transition) {
@@ -1455,6 +1464,8 @@ function ExportAsSmt2() {
 function ExportAsSVG() {
   this.fillStyle = "black";
   this.strokeStyle = "black";
+  this.backgroundColor = "white";
+  this.textColor = "black";
   this.lineWidth = 1;
   this.font = '20px "Times New Roman", serif';
   this._points = [];
@@ -1513,11 +1524,11 @@ function ExportAsSVG() {
       var cw = contentOptions.width, ch = contentOptions.height;
       var shiftX = contentOptions.left - contentOptions.bounds.x;
       var shiftY = contentOptions.diagramTop - contentOptions.bounds.y;
-      var bodyFit = '';
+      var bodyFit = '<rect width="100%" height="100%" fill="' + this.backgroundColor + '"/>\n';
       var fontFamily = typeof styleFontName === "string" ? styleFontName : "serif";
       function xml(value) { return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;"); }
       var beforeY = contentOptions.top + 16;
-      bodyFit += '<g fill="black" font-family="' + xml(fontFamily) + '" font-size="16">\n';
+      bodyFit += '<g fill="' + this.textColor + '" font-family="' + xml(fontFamily) + '" font-size="16">\n';
       contentOptions.beforeLines.forEach(function (line, index) {
         if (index && contentOptions.beforeLines[index - 1].paragraphEnd) beforeY += line.lineHeight * 0.5;
         bodyFit += '<text x="' + fixed(contentOptions.left, 3) + '" y="' + fixed(beforeY, 3) + '">' + xml(line.text) + '</text>\n';
@@ -1526,7 +1537,7 @@ function ExportAsSVG() {
       bodyFit += '</g>\n';
       bodyFit += '<g transform="translate(' + fixed(shiftX, 3) + ' ' + fixed(shiftY, 3) + ')">\n' + this._svgData + '</g>\n';
       var textY = contentOptions.diagramHeight + contentOptions.gap + 16;
-      bodyFit += '<g fill="black" font-family="' + xml(fontFamily) + '" font-size="16">\n';
+      bodyFit += '<g fill="' + this.textColor + '" font-family="' + xml(fontFamily) + '" font-size="16">\n';
       contentOptions.afterLines.forEach(function (line, index) {
         if (index && contentOptions.afterLines[index - 1].paragraphEnd) textY += line.lineHeight * 0.5;
         bodyFit += '<text x="' + fixed(contentOptions.left, 3) + '" y="' + fixed(textY, 3) + '">' + xml(line.text) + '</text>\n';
@@ -1565,6 +1576,7 @@ function ExportAsSVG() {
       '<?xml version="1.0" standalone="no"?>\n' +
       '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n\n' +
       '<svg width="' + outW + '" height="' + outH + '" viewBox="0 0 ' + outW + ' ' + outH + '" version="1.1" xmlns="http://www.w3.org/2000/svg">\n' +
+      '<rect width="100%" height="100%" fill="' + this.backgroundColor + '"/>\n' +
       body +
       "</svg>\n"
     );
@@ -1804,6 +1816,7 @@ function ExportAsTypst() {
   this._arrowData = "";
   this._arrowLayer = false;
   this._usesMiTeX = false;
+  this.darkPage = false;
   this.lineWidth = 1; // set by drawUsing()
   this._scale = 2.54 / 96; // true size: 96 px = 1 inch (CeTZ units are cm)
   this._append = function (chunk) {
@@ -1835,6 +1848,8 @@ function ExportAsTypst() {
     var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
     var out = header + '#import "@preview/cetz:0.4.2"\n';
     if (this._usesMiTeX) out += '#import "@preview/mitex:0.2.8": mi\n';
+    out += "#set page(fill: " + (this.darkPage ? "black" : "white") + ")\n" +
+      "#set text(fill: " + (this.darkPage ? "white" : "black") + ")\n";
     if (presentation) {
       out += '#import "@preview/touying:0.8.1": *\n#import themes.simple: *\n';
       out += "#show: simple-theme.with(config-page(width: " + pw.toFixed(4) + "in, height: " + ph.toFixed(4) + "in, margin: 0pt), subslide-preamble: none)\n";
@@ -2243,10 +2258,10 @@ function ExportAsTypst() {
     var labelContent;
     if (labelMode !== "typst") {
       this._usesMiTeX = true;
-      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      labelContent = "text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt)[#mi(" + JSON.stringify(labelToMiTeX(originalText, labelMode)) + ")]";
     } else {
-      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      labelContent = "text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt, $" + stripTypstMathDelimiters(originalText) + "$)";
     }
     this._append(
@@ -2284,13 +2299,13 @@ function ExportAsTypst() {
     var labelContent;
     if (labelMode === "typst") {
       var typstBody = lines.map(function (line) { return labelToTypstMath(line, "typst"); }).join(" \\" + "\n");
-      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      labelContent = "text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt, $" + typstBody + "$)";
     } else {
       var latexRows = lines.map(function (line) {
         return "#mi(" + JSON.stringify(labelToMiTeX(line, labelMode)) + ")";
       }).join(" \\" + "\n");
-      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      labelContent = "text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt)[#align(center)[\n" + latexRows + "\n]]";
     }
     this._append(
@@ -2307,7 +2322,7 @@ function ExportAsTypst() {
     this._append(
       "  content(" +
       this._pt(x * this._scale, y * this._scale, 3) +
-      ", text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      ", text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
       "pt)[" + String(text).replace(/[\\#\[\]$*_`<>@]/g, "\\$&") +
       '], anchor: "center")\n'
     );
@@ -2911,6 +2926,13 @@ function automataConvertMachine() {
   var target = document.getElementById("automata-convert-target").value, alphabet = automataAlphabet(model);
   var report = automataAnalyze(model, source, alphabet);
   if (!report.valid) { automataStatusMessage = "Fix validation errors before converting."; refreshAutomataPanel(true); return; }
+  var weights = automataWeightStatus(model, source);
+  if (!weights.valid || weights.hasNonzero) {
+    automataStatusMessage = !weights.valid
+      ? "Enter finite numeric weights before converting."
+      : "Machine conversion cannot preserve non-zero weights. Set the weights to zero before converting.";
+    refreshAutomataPanel(true); return;
+  }
   var result, emptyWordAccepted = false;
   if (source === "mealy" && target === "moore") result = automataMealyToMoore(model, alphabet);
   else if (source === "moore" && target === "mealy") result = automataMooreToMealy(model, alphabet);
@@ -3375,30 +3397,59 @@ function automataShowRegularGrammar(format) {
       structured[variableIds.get(rule.from)].push({ sym: rule.symbol || "", to: variableIds.get(rule.to) });
     }
   });
-  function qAscii(i) { return "Q" + i; }
+  var variablePrefix = "Q";
+  while (grammar.terminals.some(function (terminal) {
+    return keptStates.some(function (_, i) { return terminal === variablePrefix + i; });
+  })) variablePrefix += "Q";
+  function qAscii(i) { return variablePrefix + i; }
   function escStr(s) { return JSON.stringify(String(s == null ? "" : s)); }
   var formatLabel = "right-linear grammar";
   if (format === "pyformlang") {
     formatLabel = "Pyformlang CFG";
+    var terminalsNeedConstructors = structured.some(function (rules) {
+      return rules.some(function (r) {
+        return r.sym && (/[A-Z\s|]/.test(r.sym.charAt(0)) || /\s|\||->/.test(r.sym));
+      });
+    });
     var pflLines = structured.map(function (rules, i) {
-      if (!rules.length) return "# " + qAscii(i) + " has no generating productions";
+      if (!rules.length) return "";
       var rhs = rules.map(function (r) {
         if (r.to == null) return "epsilon";
-        return (r.sym ? r.sym + " " : "") + qAscii(r.to);
+        return (r.sym ? '"TER:' + r.sym + '" ' : "") + qAscii(r.to);
       });
       return qAscii(i) + " -> " + rhs.join(" | ");
-    });
-    output.textContent =
-      "from pyformlang.cfg import CFG, Variable\n\n" +
-      'cfg = CFG.from_text("""\n' +
-      pflLines.join("\n") +
-      '\n""", start_symbol=Variable("Q0"))\n';
+    }).filter(Boolean);
+    if (terminalsNeedConstructors) {
+      var productions = [];
+      structured.forEach(function (rules, i) {
+        rules.forEach(function (r) {
+          var body = [];
+          if (r.sym) body.push("Terminal(" + escStr(r.sym) + ")");
+          if (r.to != null) body.push("Variable(" + escStr(qAscii(r.to)) + ")");
+          productions.push("    Production(Variable(" + escStr(qAscii(i)) + "), [" + body.join(", ") + "]),");
+        });
+      });
+      output.textContent = "from pyformlang.cfg import CFG, Variable, Terminal, Production\n\n" +
+        "cfg = CFG(start_symbol=Variable(" + escStr(qAscii(0)) + "), productions=[\n" + productions.join("\n") + "\n])\n";
+    } else {
+      output.textContent = "from pyformlang.cfg import CFG, Variable\n\n" +
+        "cfg = CFG.from_text(" + escStr(pflLines.join("\n")) + ", start_symbol=Variable(" + escStr(qAscii(0)) + "))\n";
+    }
   } else if (format === "pyfoma") {
     formatLabel = "PyFoma right-linear grammar (FST.rlg)";
+    if (structured.some(function (rules) {
+      return rules.some(function (rule) { return rule.sym === "\\."; });
+    })) {
+      automataStatusMessage = "PyFoma reserves the symbol \\. for a literal dot, so it cannot represent backslash-dot as one grammar terminal.";
+      output.hidden = true;
+      refreshAutomataPanel(true); return;
+    }
     var dictLines = structured.map(function (rules, i) {
       var entries = rules.map(function (r) {
         if (r.to == null) return '("", "#")';
-        return "(" + escStr(r.sym) + ", " + escStr(qAscii(r.to)) + ")";
+        var symbol = r.sym === "." ? "\\." : r.sym;
+        var terminal = symbol ? "'" + symbol.replace(/'/g, "\\'") + "'" : "";
+        return "(" + escStr(terminal) + ", " + escStr(qAscii(r.to)) + ")";
       });
       return "    " + escStr(qAscii(i)) + ": [" + entries.join(", ") + "],";
     });
@@ -3407,7 +3458,7 @@ function automataShowRegularGrammar(format) {
       "grammar = {\n" +
       dictLines.join("\n") + "\n" +
       "}\n" +
-      'fst = FST.rlg(grammar, "Q0")\n';
+      "fst = FST.rlg(grammar, " + escStr(qAscii(0)) + ")\n";
   } else if (format === "lean4") {
     formatLabel = "Lean 4 right-linear grammar";
     var leanRules = [];
@@ -3424,7 +3475,7 @@ function automataShowRegularGrammar(format) {
       "  | step (lhs : String) (sym : String) (rhs : String)\n" +
       "  | fin (lhs : String)\n" +
       "  deriving Repr, DecidableEq\n\n" +
-      'def startSymbol : String := "Q0"\n' +
+      "def startSymbol : String := " + escStr(qAscii(0)) + "\n" +
       "def rules : List Rule := [\n" +
       leanRules.join(",\n") + (leanRules.length ? "\n" : "") +
       "]\n\n" +
@@ -3493,7 +3544,7 @@ function automataRegexRender(ast, syntax, parent) {
   parent = parent || 0;
   var prec = ast.k === "alt" ? 1 : ast.k === "cat" ? 2 : ast.k === "star" ? 3 : 4, s;
   if (ast.k === "empty") s = "∅";
-  else if (ast.k === "eps") s = syntax === "theory" ? "ε" : syntax === "pyfoma" ? "''" : "()";
+  else if (ast.k === "eps") s = syntax === "theory" ? "ε" : syntax === "pyfoma" ? "''" : "$";
   else if (ast.k === "lit") {
     var reserved = syntax === "theory" ? /[\\.|+*()$]/ : syntax === "pyfoma" ? /[\\|&*+()?:@,/_~'<>$\[\]{}.\-\s]/ : /[\\.^$|?*+()[\]{}]/;
     s = reserved.test(ast.s) ? "\\" + ast.s : ast.s;
@@ -3613,6 +3664,7 @@ function automataShowRegex(syntax) {
     alive.forEach(function (i) { R[i][q] = automataRegexEmpty(); R[q][i] = automataRegexEmpty(); });
     alive = alive.filter(function (i) { return i !== q; });
   }
+  var emptyLanguage = R[start][accept].k === "empty";
   var expression = automataRegexRender(R[start][accept], syntax);
   if (expression.length > 20000) {
     automataStatusMessage = "The equivalent regex exceeded 20,000 characters; simplify the FSM and try again.";
@@ -3624,14 +3676,19 @@ function automataShowRegex(syntax) {
     lean4: "Lean 4 Regex (RegexNFA.Regex): ",
     python: "Pyformlang PythonRegex-style regex: ",
   };
-  output.textContent = (labelMap[syntax] || labelMap.python) + expression;
+  output.textContent = emptyLanguage && syntax !== "lean4"
+    ? "Empty language (notation only, not an input regex): ∅"
+    : (labelMap[syntax] || labelMap.python) + expression;
   output.hidden = false;
-  if (syntax !== "lean4") {
+  if (syntax !== "lean4" && !emptyLanguage) {
     captionLanguageText = expression;
     var langInput = document.getElementById("caption-language-text");
     if (langInput) langInput.value = expression;
   }
   automataStatusMessage = "Converted the equivalent right-linear grammar to a regular expression by state elimination.";
+  if (emptyLanguage && syntax !== "lean4") {
+    automataStatusMessage = "The language is empty. ∅ is mathematical notation, not a compatible input regex for this syntax.";
+  }
   refreshAutomataPanel(true);
 }
 
@@ -3697,9 +3754,9 @@ function wireAutomataUI() {
       };
       leanType = type;
     }
-    var pythonErrorCount = report.errors.length;
-    automataStatusMessage = pythonErrorCount
-      ? "Checking with Lean independently of Python validation…"
+    var editorErrorCount = report.errors.length;
+    automataStatusMessage = editorErrorCount
+      ? "Checking with Lean independently of editor validation…"
       : "Checking this graph with PyPantograph…";
     refreshAutomataPanel(true); lean.disabled = true;
     fetch("/api/lean/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ automaton: leanModel, alphabet: leanAlphabet, type: leanType }) })
@@ -3712,8 +3769,8 @@ function wireAutomataUI() {
             ? "Lean verified the Mealy machine directly: every transition has an output and the input transition table is deterministic and complete."
             : "PyPantograph verified the Lean model's structural invariants.";
         else message = (body.lean && body.lean.message) || "PyPantograph could not verify this graph.";
-        automataStatusMessage = pythonErrorCount
-          ? message + " Python validation still reports " + pythonErrorCount + " error(s); see the validation details above."
+        automataStatusMessage = editorErrorCount
+          ? message + " Editor validation still reports " + editorErrorCount + " error(s); see the validation details above."
           : message;
         refreshAutomataPanel(true);
       })
@@ -4774,16 +4831,39 @@ function getDrawColors() {
     var fg = (s.getPropertyValue("--canvas-fg") || "").trim();
     var sel = (s.getPropertyValue("--canvas-selected") || "").trim();
     var state = styleStateColor || fg || "black";
-    return { fg: state, state: state, arrow: styleArrowColor || state, selected: sel || "blue" };
+    return { fg: state, state: state, arrow: styleArrowColor || fg || "black", selected: sel || "blue" };
   } catch (e) {
     var fallback = styleStateColor || "black";
-    return { fg: fallback, state: fallback, arrow: styleArrowColor || fallback, selected: "blue" };
+    return { fg: fallback, state: fallback, arrow: styleArrowColor || "black", selected: "blue" };
   }
 }
 
+function exportColorTheme() {
+  var input = document.getElementById("export-color-theme");
+  return input && input.value === "dark" ? "dark" : "light";
+}
+
+function exportBackgroundColor() {
+  return exportColorTheme() === "dark" ? "black" : "white";
+}
+
+function exportTextColor() {
+  return exportColorTheme() === "dark" ? "white" : "black";
+}
+
 function getExportColors() {
-  var state = styleStateColor || "black";
-  return { fg: state, state: state, arrow: styleArrowColor || state, selected: "black" };
+  var state = styleStateColor || exportTextColor();
+  return { fg: state, state: state, arrow: styleArrowColor || exportTextColor(), selected: exportTextColor() };
+}
+
+function fillExportBackground(imageCanvas) {
+  var ctx = imageCanvas.getContext("2d");
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.fillStyle = exportBackgroundColor();
+  ctx.fillRect(0, 0, imageCanvas.width, imageCanvas.height);
+  ctx.restore();
 }
 
 function diagramScalePoint(x, y, factor) {
@@ -5185,7 +5265,7 @@ function flowExportOptions(beforeText, afterText, ppi) {
 }
 
 function drawFlowText(ctx, options, lines, y) {
-  ctx.fillStyle = "black";
+  ctx.fillStyle = exportTextColor();
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.font = styleFontCSS(16);
@@ -6054,6 +6134,8 @@ function prepareRasterCanvas(imageCanvas, format) {
   var prepared = document.createElement("canvas");
   if (format === "ico") {
     prepared.width = prepared.height = 256;
+    prepared.getContext("2d").fillStyle = exportBackgroundColor();
+    prepared.getContext("2d").fillRect(0, 0, 256, 256);
     var scale = Math.min(256 / imageCanvas.width, 256 / imageCanvas.height);
     var width = imageCanvas.width * scale, height = imageCanvas.height * scale;
     prepared.getContext("2d").drawImage(imageCanvas, (256 - width) / 2, (256 - height) / 2, width, height);
@@ -6115,6 +6197,7 @@ async function saveAsAdditionalRaster(format) {
   try {
     for (var page = 0; page < count; page++) {
       var rendered = renderAdditionalRasterImage(mode, ppi / 96, page, format);
+      fillExportBackground(rendered.canvas);
       var outputCanvas = prepareRasterCanvas(rendered.canvas, format);
       if (page === 0 && shouldCopy) copyPromise = copyPNGCanvasToClipboard(outputCanvas);
       if (shouldDownload) {
@@ -6150,6 +6233,7 @@ function saveAsPNG() {
   var imageMode = selectedImageExportMode();
   if (imageMode === "region") {
     var region = renderSelectedImageRegion(exportScale);
+    fillExportBackground(region.canvas);
     selectedObject = oldSelectedObject;
     draw();
     var regionOk = !shouldDownload || downloadDataURL(selectedImageRegionFileName("png", region), region.canvas.toDataURL("image/png"));
@@ -6164,6 +6248,7 @@ function saveAsPNG() {
   }
   if (imageMode === "flow") {
     var flowCanvas = renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96));
+    fillExportBackground(flowCanvas);
     selectedObject = oldSelectedObject;
     draw();
     var flowOk = !shouldDownload || downloadDataURL(activeFSMFileName("png"), flowCanvas.toDataURL("image/png"));
@@ -6182,6 +6267,7 @@ function saveAsPNG() {
     var wasLocked = constrainToMargins; constrainToMargins = false;
     var fullCtx = fullCanvas.getContext("2d"); fullCtx.scale(exportScale, exportScale);
     drawUsing(fullCtx, getExportColors(), true);
+    fillExportBackground(fullCanvas);
     constrainToMargins = wasLocked;
     selectedObject = oldSelectedObject;
     draw();
@@ -6206,6 +6292,7 @@ function saveAsPNG() {
     ctx.translate(-origin.x, -origin.y);
     // The page export uses the same per-column clips as the editor preview.
     drawUsing(ctx, getExportColors(), false);
+    fillExportBackground(pageCanvas);
     var suffix = pageCount > 1 ? "-" + (p + 1) : "";
     if (p === 0) firstPageCanvas = pageCanvas;
     if (shouldDownload) ok = downloadDataURL(activeFSMFileName("png").replace(/\.png$/i, suffix + ".png"), pageCanvas.toDataURL("image/png")) && ok;
@@ -6234,6 +6321,7 @@ function saveAsWebP() {
   var imageMode = selectedImageExportMode();
   if (imageMode === "region") {
     var region = renderSelectedImageRegion(exportScale);
+    fillExportBackground(region.canvas);
     selectedObject = oldSelectedObject;
     draw();
     var regionOk = !shouldDownload || downloadDataURL(selectedImageRegionFileName("webp", region), region.canvas.toDataURL("image/webp", 0.95));
@@ -6248,6 +6336,7 @@ function saveAsWebP() {
   }
   if (imageMode === "flow") {
     var flowCanvas = renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96));
+    fillExportBackground(flowCanvas);
     selectedObject = oldSelectedObject;
     draw();
     var flowOk = !shouldDownload || downloadDataURL(activeFSMFileName("webp"), flowCanvas.toDataURL("image/webp", 0.95));
@@ -6266,6 +6355,7 @@ function saveAsWebP() {
     var wasLocked = constrainToMargins; constrainToMargins = false;
     var fullCtx = fullCanvas.getContext("2d"); fullCtx.scale(exportScale, exportScale);
     drawUsing(fullCtx, getExportColors(), true);
+    fillExportBackground(fullCanvas);
     constrainToMargins = wasLocked;
     selectedObject = oldSelectedObject;
     draw();
@@ -6290,6 +6380,7 @@ function saveAsWebP() {
     ctx.translate(-origin.x, -origin.y);
     // The page export uses the same per-column clips as the editor preview.
     drawUsing(ctx, getExportColors(), false);
+    fillExportBackground(pageCanvas);
     var suffix = pageCount > 1 ? "-" + (p + 1) : "";
     if (p === 0) firstPageCanvas = pageCanvas;
     if (shouldDownload) ok = downloadDataURL(activeFSMFileName("webp").replace(/\.webp$/i, suffix + ".webp"), pageCanvas.toDataURL("image/webp", 0.95)) && ok;
@@ -6310,6 +6401,8 @@ function saveAsSVG() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
   if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
   var exporter = new ExportAsSVG();
+  exporter.backgroundColor = exportBackgroundColor();
+  exporter.textColor = exportTextColor();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   var imageMode = selectedImageExportMode();
@@ -6387,6 +6480,7 @@ async function saveAsLaTeX() {
     }
   }
   var exporter = new ExportAsLaTeX();
+  exporter.darkPage = exportColorTheme() === "dark";
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
@@ -6737,6 +6831,7 @@ function saveAsTypst() {
     showToast("Touying presentations require a one-column margin profile", "error"); return;
   }
   var exporter = new ExportAsTypst();
+  exporter.darkPage = exportColorTheme() === "dark";
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   var wasLocked = constrainToMargins;
@@ -9789,7 +9884,7 @@ function syncStyleInputs() {
   syncStylePointHint();
 }
 
-function readStyleInputs() {
+function readStyleInputs(changedInput) {
   var s = {};
   for (var i = 0; i < STYLE_FIELDS.length; i++) {
     var el = document.getElementById("style-" + STYLE_FIELDS[i][0]);
@@ -9798,9 +9893,9 @@ function readStyleInputs() {
   var sel = document.getElementById("style-fontName");
   if (sel) s.fontName = sel.value;
   var stateColor = document.getElementById("style-stateColor");
-  if (stateColor) s.stateColor = stateColor.value;
+  if (stateColor && changedInput === stateColor) s.stateColor = stateColor.value;
   var arrowColor = document.getElementById("style-arrowColor");
-  if (arrowColor) s.arrowColor = arrowColor.value;
+  if (arrowColor && changedInput === arrowColor) s.arrowColor = arrowColor.value;
   return s;
 }
 
@@ -9840,14 +9935,14 @@ function wireStyleUI() {
   var transitionControls = styleGroup("Transitions");
   var generalControls = styleGroup("General");
 
-  function onLive() {
-    applyStyle(readStyleInputs(), true);
+  function onLive(event) {
+    applyStyle(readStyleInputs(event && event.target), true);
     syncStylePointInputs();
     syncStylePointHint();
     draw();
   }
-  function onCommit() {
-    applyStyle(readStyleInputs(), true);
+  function onCommit(event) {
+    applyStyle(readStyleInputs(event && event.target), true);
     syncStyleInputs(); // show the clamped values
     draw();
     commitHistory();
@@ -9877,6 +9972,19 @@ function wireStyleUI() {
     input.id = "style-" + field[0];
     input.addEventListener("change", onCommit);
     label.appendChild(input);
+    var auto = document.createElement("button");
+    auto.type = "button";
+    auto.textContent = "Auto";
+    auto.title = "Follow the editor and export themes for " + field[1].toLowerCase();
+    auto.addEventListener("click", function () {
+      var update = {};
+      update[field[0]] = "";
+      applyStyle(update, true);
+      syncStyleInputs();
+      draw();
+      commitHistory();
+    });
+    label.appendChild(auto);
     (field[0] === "stateColor" ? stateControls : transitionControls).appendChild(label);
   });
 
@@ -10717,6 +10825,7 @@ function wireUI() {
     };
     Theme.onChange(function () {
       updateThemeButton();
+      if (typeof syncStyleInputs === "function") syncStyleInputs();
       draw(); // re-render canvas with new theme colors
     });
     updateThemeButton();

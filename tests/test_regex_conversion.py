@@ -149,6 +149,14 @@ class ErrorsAndValidation(unittest.TestCase):
             with self.assertRaises(ValueError, msg=str(payload)[:60]):
                 regex_to_automaton(payload)
 
+    def test_python_regex_rejects_unsupported_repetition_bounds(self):
+        for pattern in ("a{0}", "a{0,0}", "a{0,2}", "a{2,}", "a{,2}"):
+            with self.subTest(pattern=pattern), self.assertRaisesRegex(ValueError, "zero or open repetition"):
+                build(pattern, "nfa", "python")
+        for pattern, word in ((r"\{0\}", "{0}"), ("[{]0[}]", "{0}"), ("a{1,2}", "aa")):
+            with self.subTest(pattern=pattern):
+                self.assertTrue(accepts(build(pattern, "nfa", "python"), word))
+
 
 class AgreesBetweenRegexBackends(unittest.TestCase):
     CASES = [("(a|b)*abb", "ab"), ("a(b|c)*", "abc")]

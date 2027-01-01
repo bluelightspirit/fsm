@@ -593,6 +593,13 @@ function automataConvertMachine() {
   var target = document.getElementById("automata-convert-target").value, alphabet = automataAlphabet(model);
   var report = automataAnalyze(model, source, alphabet);
   if (!report.valid) { automataStatusMessage = "Fix validation errors before converting."; refreshAutomataPanel(true); return; }
+  var weights = automataWeightStatus(model, source);
+  if (!weights.valid || weights.hasNonzero) {
+    automataStatusMessage = !weights.valid
+      ? "Enter finite numeric weights before converting."
+      : "Machine conversion cannot preserve non-zero weights. Set the weights to zero before converting.";
+    refreshAutomataPanel(true); return;
+  }
   var result, emptyWordAccepted = false;
   if (source === "mealy" && target === "moore") result = automataMealyToMoore(model, alphabet);
   else if (source === "moore" && target === "mealy") result = automataMooreToMealy(model, alphabet);
@@ -1057,30 +1064,59 @@ function automataShowRegularGrammar(format) {
       structured[variableIds.get(rule.from)].push({ sym: rule.symbol || "", to: variableIds.get(rule.to) });
     }
   });
-  function qAscii(i) { return "Q" + i; }
+  var variablePrefix = "Q";
+  while (grammar.terminals.some(function (terminal) {
+    return keptStates.some(function (_, i) { return terminal === variablePrefix + i; });
+  })) variablePrefix += "Q";
+  function qAscii(i) { return variablePrefix + i; }
   function escStr(s) { return JSON.stringify(String(s == null ? "" : s)); }
   var formatLabel = "right-linear grammar";
   if (format === "pyformlang") {
     formatLabel = "Pyformlang CFG";
+    var terminalsNeedConstructors = structured.some(function (rules) {
+      return rules.some(function (r) {
+        return r.sym && (/[A-Z\s|]/.test(r.sym.charAt(0)) || /\s|\||->/.test(r.sym));
+      });
+    });
     var pflLines = structured.map(function (rules, i) {
-      if (!rules.length) return "# " + qAscii(i) + " has no generating productions";
+      if (!rules.length) return "";
       var rhs = rules.map(function (r) {
         if (r.to == null) return "epsilon";
-        return (r.sym ? r.sym + " " : "") + qAscii(r.to);
+        return (r.sym ? '"TER:' + r.sym + '" ' : "") + qAscii(r.to);
       });
       return qAscii(i) + " -> " + rhs.join(" | ");
-    });
-    output.textContent =
-      "from pyformlang.cfg import CFG, Variable\n\n" +
-      'cfg = CFG.from_text("""\n' +
-      pflLines.join("\n") +
-      '\n""", start_symbol=Variable("Q0"))\n';
+    }).filter(Boolean);
+    if (terminalsNeedConstructors) {
+      var productions = [];
+      structured.forEach(function (rules, i) {
+        rules.forEach(function (r) {
+          var body = [];
+          if (r.sym) body.push("Terminal(" + escStr(r.sym) + ")");
+          if (r.to != null) body.push("Variable(" + escStr(qAscii(r.to)) + ")");
+          productions.push("    Production(Variable(" + escStr(qAscii(i)) + "), [" + body.join(", ") + "]),");
+        });
+      });
+      output.textContent = "from pyformlang.cfg import CFG, Variable, Terminal, Production\n\n" +
+        "cfg = CFG(start_symbol=Variable(" + escStr(qAscii(0)) + "), productions=[\n" + productions.join("\n") + "\n])\n";
+    } else {
+      output.textContent = "from pyformlang.cfg import CFG, Variable\n\n" +
+        "cfg = CFG.from_text(" + escStr(pflLines.join("\n")) + ", start_symbol=Variable(" + escStr(qAscii(0)) + "))\n";
+    }
   } else if (format === "pyfoma") {
     formatLabel = "PyFoma right-linear grammar (FST.rlg)";
+    if (structured.some(function (rules) {
+      return rules.some(function (rule) { return rule.sym === "\\."; });
+    })) {
+      automataStatusMessage = "PyFoma reserves the symbol \\. for a literal dot, so it cannot represent backslash-dot as one grammar terminal.";
+      output.hidden = true;
+      refreshAutomataPanel(true); return;
+    }
     var dictLines = structured.map(function (rules, i) {
       var entries = rules.map(function (r) {
         if (r.to == null) return '("", "#")';
-        return "(" + escStr(r.sym) + ", " + escStr(qAscii(r.to)) + ")";
+        var symbol = r.sym === "." ? "\\." : r.sym;
+        var terminal = symbol ? "'" + symbol.replace(/'/g, "\\'") + "'" : "";
+        return "(" + escStr(terminal) + ", " + escStr(qAscii(r.to)) + ")";
       });
       return "    " + escStr(qAscii(i)) + ": [" + entries.join(", ") + "],";
     });
@@ -1089,7 +1125,7 @@ function automataShowRegularGrammar(format) {
       "grammar = {\n" +
       dictLines.join("\n") + "\n" +
       "}\n" +
-      'fst = FST.rlg(grammar, "Q0")\n';
+      "fst = FST.rlg(grammar, " + escStr(qAscii(0)) + ")\n";
   } else if (format === "lean4") {
     formatLabel = "Lean 4 right-linear grammar";
     var leanRules = [];
@@ -1106,7 +1142,7 @@ function automataShowRegularGrammar(format) {
       "  | step (lhs : String) (sym : String) (rhs : String)\n" +
       "  | fin (lhs : String)\n" +
       "  deriving Repr, DecidableEq\n\n" +
-      'def startSymbol : String := "Q0"\n' +
+      "def startSymbol : String := " + escStr(qAscii(0)) + "\n" +
       "def rules : List Rule := [\n" +
       leanRules.join(",\n") + (leanRules.length ? "\n" : "") +
       "]\n\n" +
@@ -1175,7 +1211,7 @@ function automataRegexRender(ast, syntax, parent) {
   parent = parent || 0;
   var prec = ast.k === "alt" ? 1 : ast.k === "cat" ? 2 : ast.k === "star" ? 3 : 4, s;
   if (ast.k === "empty") s = "∅";
-  else if (ast.k === "eps") s = syntax === "theory" ? "ε" : syntax === "pyfoma" ? "''" : "()";
+  else if (ast.k === "eps") s = syntax === "theory" ? "ε" : syntax === "pyfoma" ? "''" : "$";
   else if (ast.k === "lit") {
     var reserved = syntax === "theory" ? /[\\.|+*()$]/ : syntax === "pyfoma" ? /[\\|&*+()?:@,/_~'<>$\[\]{}.\-\s]/ : /[\\.^$|?*+()[\]{}]/;
     s = reserved.test(ast.s) ? "\\" + ast.s : ast.s;
@@ -1295,6 +1331,7 @@ function automataShowRegex(syntax) {
     alive.forEach(function (i) { R[i][q] = automataRegexEmpty(); R[q][i] = automataRegexEmpty(); });
     alive = alive.filter(function (i) { return i !== q; });
   }
+  var emptyLanguage = R[start][accept].k === "empty";
   var expression = automataRegexRender(R[start][accept], syntax);
   if (expression.length > 20000) {
     automataStatusMessage = "The equivalent regex exceeded 20,000 characters; simplify the FSM and try again.";
@@ -1306,14 +1343,19 @@ function automataShowRegex(syntax) {
     lean4: "Lean 4 Regex (RegexNFA.Regex): ",
     python: "Pyformlang PythonRegex-style regex: ",
   };
-  output.textContent = (labelMap[syntax] || labelMap.python) + expression;
+  output.textContent = emptyLanguage && syntax !== "lean4"
+    ? "Empty language (notation only, not an input regex): ∅"
+    : (labelMap[syntax] || labelMap.python) + expression;
   output.hidden = false;
-  if (syntax !== "lean4") {
+  if (syntax !== "lean4" && !emptyLanguage) {
     captionLanguageText = expression;
     var langInput = document.getElementById("caption-language-text");
     if (langInput) langInput.value = expression;
   }
   automataStatusMessage = "Converted the equivalent right-linear grammar to a regular expression by state elimination.";
+  if (emptyLanguage && syntax !== "lean4") {
+    automataStatusMessage = "The language is empty. ∅ is mathematical notation, not a compatible input regex for this syntax.";
+  }
   refreshAutomataPanel(true);
 }
 
@@ -1379,9 +1421,9 @@ function wireAutomataUI() {
       };
       leanType = type;
     }
-    var pythonErrorCount = report.errors.length;
-    automataStatusMessage = pythonErrorCount
-      ? "Checking with Lean independently of Python validation…"
+    var editorErrorCount = report.errors.length;
+    automataStatusMessage = editorErrorCount
+      ? "Checking with Lean independently of editor validation…"
       : "Checking this graph with PyPantograph…";
     refreshAutomataPanel(true); lean.disabled = true;
     fetch("/api/lean/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ automaton: leanModel, alphabet: leanAlphabet, type: leanType }) })
@@ -1394,8 +1436,8 @@ function wireAutomataUI() {
             ? "Lean verified the Mealy machine directly: every transition has an output and the input transition table is deterministic and complete."
             : "PyPantograph verified the Lean model's structural invariants.";
         else message = (body.lean && body.lean.message) || "PyPantograph could not verify this graph.";
-        automataStatusMessage = pythonErrorCount
-          ? message + " Python validation still reports " + pythonErrorCount + " error(s); see the validation details above."
+        automataStatusMessage = editorErrorCount
+          ? message + " Editor validation still reports " + editorErrorCount + " error(s); see the validation details above."
           : message;
         refreshAutomataPanel(true);
       })

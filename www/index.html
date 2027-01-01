@@ -64,7 +64,7 @@
         --kbd-text: #dddddd;
         --textarea-bg: #161616;
         --error: #ff6b6b;
-        --canvas-bg: #161616;
+        --canvas-bg: #000000;
         --canvas-fg: #e6e6e6;
         --canvas-selected: #5fa9ff;
         --icon-hover-bg: rgba(255, 255, 255, 0.1);
@@ -91,7 +91,7 @@
       --kbd-text: #dddddd;
       --textarea-bg: #161616;
       --error: #ff6b6b;
-      --canvas-bg: #161616;
+      --canvas-bg: #000000;
       --canvas-fg: #e6e6e6;
       --canvas-selected: #5fa9ff;
       --icon-hover-bg: rgba(255, 255, 255, 0.1);
@@ -1406,6 +1406,14 @@
             title="PyFoma supports numeric transition and final-state weights; Pyformlang export is unweighted. Weights are edited separately from labels."><input
               id="pyfoma-include-weights" type="checkbox" /> Weighted PyFoma export</label>
           <span id="pyfoma-weight-help" style="font-size:0.85rem;opacity:0.75;">Unchecked = unweighted PyFoma; checked = weighted PyFoma. Canvas labels show weights only when this is checked, and update as you edit them. Set transition and final-state weights in States &amp; arrows; an arrow's weight applies to every symbol on it. Weighted labels render like PyFoma (for example, <code>a:x/1.0</code>). Pyformlang and other machine backends are unweighted and reject non-zero weights.</span>
+          <span style="flex-basis: 100%; height: 2px;"></span>
+          <label for="export-color-theme">Diagram export theme
+            <select id="export-color-theme">
+              <option value="light" selected>Light (default)</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <span style="font-size:0.85rem;opacity:0.75;">Light uses a white background; dark uses black. Custom state and arrow colors are preserved. LaTeX/Typst changes the page background and text color, including in pasted snippets. Machine exports are unaffected.</span>
         </div>
       </section>
 
@@ -1429,7 +1437,7 @@
             <li><b>Clear selection:</b> press Escape</li>
             <li><b>Manage FSMs:</b> use the Your FSMs and Examples tabs. Ctrl/Cmd-click FSMs to select several, or use Select all below the scrollable FSM list; Delete selected asks for confirmation and keeps one empty FSM if you remove everything.</li>
             <li><b>Import/export a workspace:</b> use the JSON buttons below Your FSMs. Export all saves one JSON file; import appends by default, or replace the current workspace after a separate confirmation. This is separate from per-diagram exports.</li>
-            <li><b>Appearance and scale:</b> set state radius, state/arrow colors, arrowhead size, and saved diagram scale below the canvas. View zoom changes only the editor view. Presentation sizes (4:3, 16:9, 16:10, and landscape Letter/A4) arrange slides side-by-side; use the scrollbar or arrows above the canvas to move across them. Portrait paper pages remain vertically stacked.</li>
+            <li><b>Appearance and scale:</b> set state radius, state/arrow colors, arrowhead size, and saved diagram scale below the canvas. Each color's Auto button restores theme-following colors. Diagram exports default to light and have an independent light/dark selector; custom colors are preserved. View zoom changes only the editor view. Presentation sizes (4:3, 16:9, 16:10, and landscape Letter/A4) arrange slides side-by-side; use the scrollbar or arrows above the canvas to move across them. Portrait paper pages remain vertically stacked.</li>
           </ul>
           <ul>
             <li><b>Create a new FSM from a regex:</b> in <i>Machine properties</i>, enter a regex under <i>Regex →
@@ -1607,8 +1615,8 @@
               commas.</p>
           </div>
         </div>
-        <p><b>Output and acceptance:</b> For Moore/Mealy machines, the exact lowercase output <code>accept</code> marks
-          acceptance; double-ring markers do not determine acceptance.</p>
+        <p><b>Output and acceptance:</b> Moore/Mealy exports include all output paths. For conversion to an acceptor,
+          the exact lowercase output <code>accept</code> marks acceptance; double-ring markers do not determine it.</p>
         <p><b>References:</b> <a href="https://dsacl3-2019.github.io/slides/fst.pdf#page=28" target="_blank"
             rel="noopener">FSA vs. FST (slide 28)</a> · <a href="https://jn.inf.ethz.ch/education/script/chapter3.pdf"
             target="_blank" rel="noopener">DFA, NFA, and ε transitions (ETH Zürich)</a> · <a
@@ -1659,7 +1667,7 @@
         <p><b>Image format references:</b>
           <a href="https://w3techs.com/technologies/overview/image_format" target="_blank" rel="noopener noreferrer">W3Techs usage statistics</a> ·
           <a href="https://www.hawkview.co/guides/avif-vs-webp" target="_blank" rel="noopener noreferrer">AVIF, WebP and JPEG XL comparison</a>.
-          GIF and APNG export one still frame; ICO fits the image into 256×256. JPEG and BMP use a white background; clipboard images are PNG.
+          GIF and APNG export one still frame; ICO fits the image into 256×256. Images use the selected diagram export background; clipboard images are PNG.
           <a href="vendor/image-codecs/licenses/index.html" target="_blank" rel="noopener noreferrer">Codec licenses</a>.
         </p>
         <p><b>Export format links:</b>
@@ -1756,19 +1764,23 @@
             <li><b>Generated labels:</b> LaTeX uses <code>$q_{0}$</code>, Typst uses <code>$q_0$</code>, and Lean 4 /
               Unicode uses <code>q₀</code>. LaTeX and Typst math-only labels are dollar-wrapped.</li>
             <li><b>Pyformlang syntax:</b> <code>PythonRegex</code> uses Python regex syntax, including character
-              classes and bounded repetitions such as <code>{m,n}</code>. Textbook <code>Regex</code> uses
+              classes and finite bounded repetitions such as <code>{1,3}</code>. Zero or open bounds like
+              <code>{0,2}</code> and <code>{2,}</code> are rejected because native PythonRegex handles them
+              incorrectly; use <code>?</code>, <code>*</code>, or <code>$</code> as appropriate. Textbook <code>Regex</code> uses
               <code>+</code> for union and <code>.</code> for explicit concatenation, for example
               <code>(a+b)*.a.b.b</code>; adjacent characters may instead be read as one symbol. These are separate
-              native Pyformlang classes. Expressions match whole strings; anchors are not supported, and
-              <code>^</code> is a literal symbol.</li>
+              native Pyformlang classes. Expressions match whole strings; anchors are not supported,
+              <code>^</code> is a literal symbol, and <code>$</code> means epsilon.</li>
             <li><b>Formal-theory syntax:</b> Use <code>+</code> or <code>|</code> for union; each character is its own
               symbol. <code>Σ</code> is not a special token, so explicitly expand the alphabet when needed.</li>
             <li><b>PyFoma regex:</b> Uses <code>FST.re</code> for single-tape acceptors; enter the expression without
               surrounding <code>/.../</code>. Compilation determinizes and minimizes: ε-NFA output is a minimal
               partial DFA, while DFA output adds a sink state if needed. Transducer regex arcs and the
-              <code>.</code> wildcard are unavailable without an explicit finite alphabet.</li>
+              <code>.</code> wildcard are unavailable without an explicit finite alphabet. Unlike PythonRegex,
+              <code>\d</code> is a literal <code>d</code>; use <code>[0-9]</code> for digits.</li>
             <li><b>Output size:</b> Avoid <code>dog.*</code> for DFA output: dot expands to all printable characters
-              and can exceed the 2,048-transition limit. For lowercase suffixes, use <code>dog[a-z]*</code>.</li>
+              and can exceed the 2,048-transition limit. For lowercase suffixes, use <code>dog[a-z]*</code>.
+              Backends can fail before the output-size checks, for example on deeply recursive expressions.</li>
             <li><b>Moore/Mealy and Lean:</b> Generated outputs are <code>accept</code> or <code>reject</code> based on
               the DFA state after each input. Lean checks formal-syntax NFA/DFA output and Moore/Mealy labels and
               transitions.</li>
@@ -1799,13 +1811,19 @@
             DFA conversion determinizes that NFA.</li>
           <li>Moore and Mealy machines are deterministic, so the converted NFA may have the same transitions and states
             as the DFA. Mealy → DFA/NFA keeps the input alphabet and accepts when the final transition outputs
-            <code>accept</code>.</li>
+            <code>accept</code>; it rejects the empty input.</li>
+          <li>Acceptor → Moore/Mealy outputs <code>accept</code> or <code>reject</code> after each input. A Mealy
+            machine cannot emit an initial output, so an accepting empty word cannot be preserved.</li>
+          <li>Moore → Mealy drops the initial Moore output. Mealy → Moore uses <code>∅</code> as an initial placeholder;
+            subsequent outputs match the Mealy machine.</li>
+          <li>Machine conversion does not preserve weights and rejects active non-zero weights. In weighted PyFoma exports,
+            only <code>accept</code> outputs use the editable final-state weight; other stopping points use zero.</li>
         </ul>
       </details>
       <hr class="analysis-separator" />
       <h3>Finite automaton → grammar</h3>
       <div class="analysis-muted">Export an equivalent right-linear grammar (RLG, a regular subset of CFGs). Choose
-        plain notation, Pyformlang <code>CFG.from_text</code>, PyFoma <code>FST.rlg</code>, or Lean 4.</div>
+        plain notation, Pyformlang <code>CFG</code>, PyFoma <code>FST.rlg</code>, or Lean 4.</div>
       <div class="analysis-actions"><button id="automata-to-grammar" type="button">Show plain RLG</button><button
           id="automata-to-grammar-pyformlang" type="button">Pyformlang CFG</button><button
           id="automata-to-grammar-pyfoma" type="button">PyFoma CFG (RLG)</button><button id="automata-to-grammar-lean4"
@@ -1816,6 +1834,13 @@
           <li>These machine exports are right-linear grammars, so they describe regular languages. A right-linear
             grammar can be converted to an equivalent NFA, then a DFA or regular expression; the regex controls above
             apply state elimination to the current equivalent machine.</li>
+          <li>The internal grammar uses <code>A → aB</code>, <code>A → B</code> (epsilon transition), and
+            <code>A → ε</code>. Other right-linear forms may be normalizable; a grammar outside this subset is not
+            necessarily nonregular. General CFG regularity cannot always be decided.</li>
+          <li>Pyformlang uses <code>CFG.from_text</code> when its parser can represent the terminals, and explicit
+            productions otherwise. PyFoma quotes terminals to preserve multi-character symbols, but cannot export
+            a single backslash-dot terminal because that encoding is reserved for literal dot. Mealy terminals are
+            input/output pairs.</li>
           <li>An arbitrary CFG may describe a nonregular language, such as <code>aⁿbⁿ</code>, so it cannot always be
             converted to a finite automaton or regex. The general CFG-to-machine conversion is to a PDA; Pyformlang
             provides <code>CFG.to_pda()</code>. This page currently exports grammars from machines rather than
@@ -1833,9 +1858,10 @@
           regex</button><button id="automata-to-regex-pyfoma" type="button">Show PyFoma-style regex</button><button
           id="automata-to-regex-theory" type="button">Show formal-theory regex</button><button
           id="automata-to-regex-lean4" type="button">Show Lean 4 regex</button></div>
-      <div class="analysis-muted">Pyformlang-style uses <code>|</code> and <code>()</code>; PyFoma-style uses
+      <div class="analysis-muted">Pyformlang-style uses <code>|</code> and <code>$</code> for epsilon; PyFoma-style uses
         <code>|</code> and <code>''</code>; formal-theory uses <code>+</code> and <code>ε</code>; Lean 4 outputs a
-        <code>RegexNFA.Regex</code> term. For Mealy machines, the final transition output <code>accept</code>
+        <code>RegexNFA.Regex</code> term. For an empty language, <code>∅</code> is notation only, not a compatible
+        input regex; Lean outputs <code>Regex.empty</code>. For Mealy machines, the final transition output <code>accept</code>
         determines acceptance.</div>
       <hr class="analysis-separator" />
       <details class="analysis-help">
@@ -1845,6 +1871,11 @@
             states and Mealy transitions must have output labels.</li>
           <li>All machine types are checked for start states and valid transition endpoints. This is a structural
             check, not a proof that a generated machine recognizes its source regex.</li>
+          <li>Validate runs in the browser; Lean first uses a Python input preflight. Neither button independently
+            checks grammar equivalence or compares the diagram with Pyformlang or PyFoma. Lean is optional and does
+            not override editor validation.</li>
+          <li>Lean structural checks allow up to 512 states, 128 alphabet symbols, and 2,048 transitions; deterministic
+            machines are also limited to 2,048 state/symbol pairs.</li>
           <li>Install optional Lean support with <code>python -m pip install -r requirements-lean.txt</code>.</li>
         </ul>
       </details>

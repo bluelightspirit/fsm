@@ -23,6 +23,7 @@ total by routing missing transitions to a shared sink state (not covered by the 
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from classic_regex import parse_classic_regex, ClassicRegexSyntaxError
@@ -119,6 +120,32 @@ def _pyformlang_to_dict(automaton: Any) -> dict[str, Any]:
 
 def _build_python_nfa(expression: str) -> dict[str, Any]:
     """Compile Python-style syntax using Pyformlang's native PythonRegex implementation."""
+    in_class = False
+    class_start = 0
+    index = 0
+    while index < len(expression):
+        char = expression[index]
+        if char == "\\":
+            index += 2
+            continue
+        if in_class:
+            if char == "]" and index > class_start and not (
+                index == class_start + 1 and expression[class_start] == "^"
+            ):
+                in_class = False
+        elif char == "[":
+            in_class = True
+            class_start = index + 1
+        elif char == "{":
+            match = re.match(r"\{(\d*)(,?)(\d*)\}", expression[index:])
+            if match:
+                lower, comma, upper = match.groups()
+                if (comma and (not lower or not upper)) or (lower and int(lower) == 0):
+                    raise ValueError(
+                        "Pyformlang PythonRegex does not correctly handle zero or open repetition bounds. "
+                        "Use $, ?, *, or a finite range starting at 1 instead, as appropriate."
+                    )
+        index += 1
     try:
         from pyformlang.regular_expression import PythonRegex
     except ImportError as exc:
@@ -181,6 +208,8 @@ def _build_pyfoma_nfa(expression: str) -> dict[str, Any]:
             symbol = label[0]
             if symbol == ".":
                 raise ValueError("PyFoma's `.` wildcard needs an explicit finite alphabet, which this regex converter does not provide.")
+            if symbol == r"\.":
+                symbol = "."
             if not symbol:
                 symbol = "\u03b5"
             else:

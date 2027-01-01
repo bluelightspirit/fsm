@@ -187,7 +187,7 @@ function syncStyleInputs() {
   syncStylePointHint();
 }
 
-function readStyleInputs() {
+function readStyleInputs(changedInput) {
   var s = {};
   for (var i = 0; i < STYLE_FIELDS.length; i++) {
     var el = document.getElementById("style-" + STYLE_FIELDS[i][0]);
@@ -196,9 +196,9 @@ function readStyleInputs() {
   var sel = document.getElementById("style-fontName");
   if (sel) s.fontName = sel.value;
   var stateColor = document.getElementById("style-stateColor");
-  if (stateColor) s.stateColor = stateColor.value;
+  if (stateColor && changedInput === stateColor) s.stateColor = stateColor.value;
   var arrowColor = document.getElementById("style-arrowColor");
-  if (arrowColor) s.arrowColor = arrowColor.value;
+  if (arrowColor && changedInput === arrowColor) s.arrowColor = arrowColor.value;
   return s;
 }
 
@@ -238,14 +238,14 @@ function wireStyleUI() {
   var transitionControls = styleGroup("Transitions");
   var generalControls = styleGroup("General");
 
-  function onLive() {
-    applyStyle(readStyleInputs(), true);
+  function onLive(event) {
+    applyStyle(readStyleInputs(event && event.target), true);
     syncStylePointInputs();
     syncStylePointHint();
     draw();
   }
-  function onCommit() {
-    applyStyle(readStyleInputs(), true);
+  function onCommit(event) {
+    applyStyle(readStyleInputs(event && event.target), true);
     syncStyleInputs(); // show the clamped values
     draw();
     commitHistory();
@@ -275,6 +275,19 @@ function wireStyleUI() {
     input.id = "style-" + field[0];
     input.addEventListener("change", onCommit);
     label.appendChild(input);
+    var auto = document.createElement("button");
+    auto.type = "button";
+    auto.textContent = "Auto";
+    auto.title = "Follow the editor and export themes for " + field[1].toLowerCase();
+    auto.addEventListener("click", function () {
+      var update = {};
+      update[field[0]] = "";
+      applyStyle(update, true);
+      syncStyleInputs();
+      draw();
+      commitHistory();
+    });
+    label.appendChild(auto);
     (field[0] === "stateColor" ? stateControls : transitionControls).appendChild(label);
   });
 

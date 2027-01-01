@@ -244,16 +244,39 @@ function getDrawColors() {
     var fg = (s.getPropertyValue("--canvas-fg") || "").trim();
     var sel = (s.getPropertyValue("--canvas-selected") || "").trim();
     var state = styleStateColor || fg || "black";
-    return { fg: state, state: state, arrow: styleArrowColor || state, selected: sel || "blue" };
+    return { fg: state, state: state, arrow: styleArrowColor || fg || "black", selected: sel || "blue" };
   } catch (e) {
     var fallback = styleStateColor || "black";
-    return { fg: fallback, state: fallback, arrow: styleArrowColor || fallback, selected: "blue" };
+    return { fg: fallback, state: fallback, arrow: styleArrowColor || "black", selected: "blue" };
   }
 }
 
+function exportColorTheme() {
+  var input = document.getElementById("export-color-theme");
+  return input && input.value === "dark" ? "dark" : "light";
+}
+
+function exportBackgroundColor() {
+  return exportColorTheme() === "dark" ? "black" : "white";
+}
+
+function exportTextColor() {
+  return exportColorTheme() === "dark" ? "white" : "black";
+}
+
 function getExportColors() {
-  var state = styleStateColor || "black";
-  return { fg: state, state: state, arrow: styleArrowColor || state, selected: "black" };
+  var state = styleStateColor || exportTextColor();
+  return { fg: state, state: state, arrow: styleArrowColor || exportTextColor(), selected: exportTextColor() };
+}
+
+function fillExportBackground(imageCanvas) {
+  var ctx = imageCanvas.getContext("2d");
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.fillStyle = exportBackgroundColor();
+  ctx.fillRect(0, 0, imageCanvas.width, imageCanvas.height);
+  ctx.restore();
 }
 
 function diagramScalePoint(x, y, factor) {
@@ -655,7 +678,7 @@ function flowExportOptions(beforeText, afterText, ppi) {
 }
 
 function drawFlowText(ctx, options, lines, y) {
-  ctx.fillStyle = "black";
+  ctx.fillStyle = exportTextColor();
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.font = styleFontCSS(16);
@@ -1524,6 +1547,8 @@ function prepareRasterCanvas(imageCanvas, format) {
   var prepared = document.createElement("canvas");
   if (format === "ico") {
     prepared.width = prepared.height = 256;
+    prepared.getContext("2d").fillStyle = exportBackgroundColor();
+    prepared.getContext("2d").fillRect(0, 0, 256, 256);
     var scale = Math.min(256 / imageCanvas.width, 256 / imageCanvas.height);
     var width = imageCanvas.width * scale, height = imageCanvas.height * scale;
     prepared.getContext("2d").drawImage(imageCanvas, (256 - width) / 2, (256 - height) / 2, width, height);
@@ -1585,6 +1610,7 @@ async function saveAsAdditionalRaster(format) {
   try {
     for (var page = 0; page < count; page++) {
       var rendered = renderAdditionalRasterImage(mode, ppi / 96, page, format);
+      fillExportBackground(rendered.canvas);
       var outputCanvas = prepareRasterCanvas(rendered.canvas, format);
       if (page === 0 && shouldCopy) copyPromise = copyPNGCanvasToClipboard(outputCanvas);
       if (shouldDownload) {
@@ -1620,6 +1646,7 @@ function saveAsPNG() {
   var imageMode = selectedImageExportMode();
   if (imageMode === "region") {
     var region = renderSelectedImageRegion(exportScale);
+    fillExportBackground(region.canvas);
     selectedObject = oldSelectedObject;
     draw();
     var regionOk = !shouldDownload || downloadDataURL(selectedImageRegionFileName("png", region), region.canvas.toDataURL("image/png"));
@@ -1634,6 +1661,7 @@ function saveAsPNG() {
   }
   if (imageMode === "flow") {
     var flowCanvas = renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96));
+    fillExportBackground(flowCanvas);
     selectedObject = oldSelectedObject;
     draw();
     var flowOk = !shouldDownload || downloadDataURL(activeFSMFileName("png"), flowCanvas.toDataURL("image/png"));
@@ -1652,6 +1680,7 @@ function saveAsPNG() {
     var wasLocked = constrainToMargins; constrainToMargins = false;
     var fullCtx = fullCanvas.getContext("2d"); fullCtx.scale(exportScale, exportScale);
     drawUsing(fullCtx, getExportColors(), true);
+    fillExportBackground(fullCanvas);
     constrainToMargins = wasLocked;
     selectedObject = oldSelectedObject;
     draw();
@@ -1676,6 +1705,7 @@ function saveAsPNG() {
     ctx.translate(-origin.x, -origin.y);
     // The page export uses the same per-column clips as the editor preview.
     drawUsing(ctx, getExportColors(), false);
+    fillExportBackground(pageCanvas);
     var suffix = pageCount > 1 ? "-" + (p + 1) : "";
     if (p === 0) firstPageCanvas = pageCanvas;
     if (shouldDownload) ok = downloadDataURL(activeFSMFileName("png").replace(/\.png$/i, suffix + ".png"), pageCanvas.toDataURL("image/png")) && ok;
@@ -1704,6 +1734,7 @@ function saveAsWebP() {
   var imageMode = selectedImageExportMode();
   if (imageMode === "region") {
     var region = renderSelectedImageRegion(exportScale);
+    fillExportBackground(region.canvas);
     selectedObject = oldSelectedObject;
     draw();
     var regionOk = !shouldDownload || downloadDataURL(selectedImageRegionFileName("webp", region), region.canvas.toDataURL("image/webp", 0.95));
@@ -1718,6 +1749,7 @@ function saveAsWebP() {
   }
   if (imageMode === "flow") {
     var flowCanvas = renderFlowPNG(flowExportOptions(exportBeforeText(), exportFollowingText(), exportScale * 96));
+    fillExportBackground(flowCanvas);
     selectedObject = oldSelectedObject;
     draw();
     var flowOk = !shouldDownload || downloadDataURL(activeFSMFileName("webp"), flowCanvas.toDataURL("image/webp", 0.95));
@@ -1736,6 +1768,7 @@ function saveAsWebP() {
     var wasLocked = constrainToMargins; constrainToMargins = false;
     var fullCtx = fullCanvas.getContext("2d"); fullCtx.scale(exportScale, exportScale);
     drawUsing(fullCtx, getExportColors(), true);
+    fillExportBackground(fullCanvas);
     constrainToMargins = wasLocked;
     selectedObject = oldSelectedObject;
     draw();
@@ -1760,6 +1793,7 @@ function saveAsWebP() {
     ctx.translate(-origin.x, -origin.y);
     // The page export uses the same per-column clips as the editor preview.
     drawUsing(ctx, getExportColors(), false);
+    fillExportBackground(pageCanvas);
     var suffix = pageCount > 1 ? "-" + (p + 1) : "";
     if (p === 0) firstPageCanvas = pageCanvas;
     if (shouldDownload) ok = downloadDataURL(activeFSMFileName("webp").replace(/\.webp$/i, suffix + ".webp"), pageCanvas.toDataURL("image/webp", 0.95)) && ok;
@@ -1780,6 +1814,8 @@ function saveAsSVG() {
   var shouldCopy = exportCopyEnabled(), shouldDownload = exportDownloadEnabled();
   if (!shouldCopy && !shouldDownload) { showToast("Select Copy export, Download export, or both", "error"); return; }
   var exporter = new ExportAsSVG();
+  exporter.backgroundColor = exportBackgroundColor();
+  exporter.textColor = exportTextColor();
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   var imageMode = selectedImageExportMode();
@@ -1857,6 +1893,7 @@ async function saveAsLaTeX() {
     }
   }
   var exporter = new ExportAsLaTeX();
+  exporter.darkPage = exportColorTheme() === "dark";
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   var twoColumnExport = typeof pageColumnCount === "function" && pageColumnCount() === 2;
@@ -2207,6 +2244,7 @@ function saveAsTypst() {
     showToast("Touying presentations require a one-column margin profile", "error"); return;
   }
   var exporter = new ExportAsTypst();
+  exporter.darkPage = exportColorTheme() === "dark";
   var oldSelectedObject = selectedObject;
   selectedObject = null;
   var wasLocked = constrainToMargins;

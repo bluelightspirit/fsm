@@ -58,7 +58,7 @@ test("point and pixel inputs stay synchronized for suggested and custom sizes", 
       return { valid: this.value !== "" && Number.isFinite(value) && value >= Number(this.min) && value <= Number(this.max) };
     }
     reportValidity() { this.reported = true; }
-    dispatch(type) { this.listeners[type](); }
+    dispatch(type) { this.listeners[type]({ target: this }); }
   }
   const root = new Element("div");
   function findId(element, id) {
@@ -85,6 +85,8 @@ test("point and pixel inputs stay synchronized for suggested and custom sizes", 
   const point = c.document.getElementById("style-stateFontSize-pt");
   const pixels = c.document.getElementById("style-stateFontSize");
   const scale = c.document.getElementById("style-diagramScale");
+  const stateColor = c.document.getElementById("style-stateColor");
+  const arrowColor = c.document.getElementById("style-arrowColor");
   function groupOf(id) {
     let element = c.document.getElementById(id);
     while (element && element.tagName !== "fieldset") element = element.parentNode;
@@ -107,6 +109,15 @@ test("point and pixel inputs stay synchronized for suggested and custom sizes", 
   pixels.value = "32";
   pixels.dispatch("input");
   assert.equal(point.value, "24");
+  assert.equal(c.getStyle().stateColor, "");
+  assert.equal(c.getStyle().arrowColor, "");
+  stateColor.value = "#123456";
+  stateColor.dispatch("change");
+  assert.equal(c.getStyle().stateColor, "#123456");
+  assert.equal(c.getStyle().arrowColor, "");
+  stateColor.parentNode.children.find((child) => child.textContent === "Auto").dispatch("click");
+  assert.equal(c.getStyle().stateColor, "");
+  assert.equal(arrowColor.value, "#000000");
   scale.value = "0.5";
   scale.dispatch("change");
   assert.equal(point.value, "12");

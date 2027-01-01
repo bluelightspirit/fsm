@@ -4,6 +4,8 @@
 function ExportAsSVG() {
   this.fillStyle = "black";
   this.strokeStyle = "black";
+  this.backgroundColor = "white";
+  this.textColor = "black";
   this.lineWidth = 1;
   this.font = '20px "Times New Roman", serif';
   this._points = [];
@@ -62,11 +64,11 @@ function ExportAsSVG() {
       var cw = contentOptions.width, ch = contentOptions.height;
       var shiftX = contentOptions.left - contentOptions.bounds.x;
       var shiftY = contentOptions.diagramTop - contentOptions.bounds.y;
-      var bodyFit = '';
+      var bodyFit = '<rect width="100%" height="100%" fill="' + this.backgroundColor + '"/>\n';
       var fontFamily = typeof styleFontName === "string" ? styleFontName : "serif";
       function xml(value) { return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;"); }
       var beforeY = contentOptions.top + 16;
-      bodyFit += '<g fill="black" font-family="' + xml(fontFamily) + '" font-size="16">\n';
+      bodyFit += '<g fill="' + this.textColor + '" font-family="' + xml(fontFamily) + '" font-size="16">\n';
       contentOptions.beforeLines.forEach(function (line, index) {
         if (index && contentOptions.beforeLines[index - 1].paragraphEnd) beforeY += line.lineHeight * 0.5;
         bodyFit += '<text x="' + fixed(contentOptions.left, 3) + '" y="' + fixed(beforeY, 3) + '">' + xml(line.text) + '</text>\n';
@@ -75,7 +77,7 @@ function ExportAsSVG() {
       bodyFit += '</g>\n';
       bodyFit += '<g transform="translate(' + fixed(shiftX, 3) + ' ' + fixed(shiftY, 3) + ')">\n' + this._svgData + '</g>\n';
       var textY = contentOptions.diagramHeight + contentOptions.gap + 16;
-      bodyFit += '<g fill="black" font-family="' + xml(fontFamily) + '" font-size="16">\n';
+      bodyFit += '<g fill="' + this.textColor + '" font-family="' + xml(fontFamily) + '" font-size="16">\n';
       contentOptions.afterLines.forEach(function (line, index) {
         if (index && contentOptions.afterLines[index - 1].paragraphEnd) textY += line.lineHeight * 0.5;
         bodyFit += '<text x="' + fixed(contentOptions.left, 3) + '" y="' + fixed(textY, 3) + '">' + xml(line.text) + '</text>\n';
@@ -114,6 +116,7 @@ function ExportAsSVG() {
       '<?xml version="1.0" standalone="no"?>\n' +
       '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n\n' +
       '<svg width="' + outW + '" height="' + outH + '" viewBox="0 0 ' + outW + ' ' + outH + '" version="1.1" xmlns="http://www.w3.org/2000/svg">\n' +
+      '<rect width="100%" height="100%" fill="' + this.backgroundColor + '"/>\n' +
       body +
       "</svg>\n"
     );

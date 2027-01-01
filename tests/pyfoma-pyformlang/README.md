@@ -24,8 +24,13 @@ Moore exports put the destination state's output on each entry arc. A synthetic
 state at index 0 emits the initial Moore output on an epsilon-input arc. NFA
 exports preserve epsilon-input transitions; DFA, Moore, and Mealy exports use
 the app's corresponding validated transition model. The editor supports two
-PyFoma export modes: **unweighted** omits all weights (PyFoma defaults to zero),
-while **weighted** exports per-transition and final-state numeric weights.
+PyFoma export modes: **unweighted** uses zero weights, while **weighted** exports
+per-transition and final-state numeric weights. PyFoma's `State()` defaults its
+final weight to infinity, so unweighted exports explicitly set final weights to
+zero. Moore and Mealy exports include every output path, as Pyformlang does.
+For weighted exports, only paths ending in an `accept` output use the editable
+final-state weight; other stopping points use zero. A Mealy machine emits no
+output on empty input; a Moore machine emits its initial state's output.
 Weights are separate properties, not part of transition labels, so Mealy
 `input/output` parsing remains unchanged. Pyformlang and the other machine
 backends are unweighted; an export with non-zero weights is rejected rather
@@ -59,7 +64,7 @@ environment for testing.
 
 Generated PyFoma and Pyformlang export scripts were also executed for NFA, DFA,
 Moore, and Mealy models. Weighted PyFoma source preserves transition and final
-weights; unweighted source omits them. Install the project requirements with:
+weights; unweighted source explicitly sets final weights to zero. Install the project requirements with:
 
 ```bash
 python -m pip install -r requirements.txt

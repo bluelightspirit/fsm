@@ -122,6 +122,7 @@ function ExportAsTypst() {
   this._arrowData = "";
   this._arrowLayer = false;
   this._usesMiTeX = false;
+  this.darkPage = false;
   this.lineWidth = 1; // set by drawUsing()
   this._scale = 2.54 / 96; // true size: 96 px = 1 inch (CeTZ units are cm)
   this._append = function (chunk) {
@@ -153,6 +154,8 @@ function ExportAsTypst() {
     var twoColumnProfile = ieeeTwoColumn || customTwoColumn;
     var out = header + '#import "@preview/cetz:0.4.2"\n';
     if (this._usesMiTeX) out += '#import "@preview/mitex:0.2.8": mi\n';
+    out += "#set page(fill: " + (this.darkPage ? "black" : "white") + ")\n" +
+      "#set text(fill: " + (this.darkPage ? "white" : "black") + ")\n";
     if (presentation) {
       out += '#import "@preview/touying:0.8.1": *\n#import themes.simple: *\n';
       out += "#show: simple-theme.with(config-page(width: " + pw.toFixed(4) + "in, height: " + ph.toFixed(4) + "in, margin: 0pt), subslide-preamble: none)\n";
@@ -561,10 +564,10 @@ function ExportAsTypst() {
     var labelContent;
     if (labelMode !== "typst") {
       this._usesMiTeX = true;
-      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      labelContent = "text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt)[#mi(" + JSON.stringify(labelToMiTeX(originalText, labelMode)) + ")]";
     } else {
-      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      labelContent = "text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt, $" + stripTypstMathDelimiters(originalText) + "$)";
     }
     this._append(
@@ -602,13 +605,13 @@ function ExportAsTypst() {
     var labelContent;
     if (labelMode === "typst") {
       var typstBody = lines.map(function (line) { return labelToTypstMath(line, "typst"); }).join(" \\" + "\n");
-      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      labelContent = "text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt, $" + typstBody + "$)";
     } else {
       var latexRows = lines.map(function (line) {
         return "#mi(" + JSON.stringify(labelToMiTeX(line, labelMode)) + ")";
       }).join(" \\" + "\n");
-      labelContent = "text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      labelContent = "text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
         "pt)[#align(center)[\n" + latexRows + "\n]]";
     }
     this._append(
@@ -625,7 +628,7 @@ function ExportAsTypst() {
     this._append(
       "  content(" +
       this._pt(x * this._scale, y * this._scale, 3) +
-      ", text(font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
+      ", text(fill: " + typstColor(this.fillStyle) + ", font: " + JSON.stringify(styleFontName) + ", size: " + textSize +
       "pt)[" + String(text).replace(/[\\#\[\]$*_`<>@]/g, "\\$&") +
       '], anchor: "center")\n'
     );

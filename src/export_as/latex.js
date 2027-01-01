@@ -6,17 +6,17 @@ function ExportAsLaTeX() {
   this.lineWidth = 1; // set by drawUsing()
   this.strokeStyle = "black";
   this.fillStyle = "black";
+  this.darkPage = false;
+  this._colorName = function (color) {
+    return color === styleStateColor && styleStateColor ? "fsmStateColor"
+      : color === styleArrowColor && styleArrowColor ? "fsmArrowColor"
+        : color || "black";
+  };
   this._opts = function () {
-    var color = this.strokeStyle === styleStateColor && styleStateColor ? "fsmStateColor"
-      : this.strokeStyle === styleArrowColor && styleArrowColor ? "fsmArrowColor"
-        : this.strokeStyle || "black";
-    return "draw=" + color + ", line width=" + fixed(this.lineWidth * 0.75, 2) + "pt";
+    return "draw=" + this._colorName(this.strokeStyle) + ", line width=" + fixed(this.lineWidth * 0.75, 2) + "pt";
   };
   this._fillOpts = function () {
-    var color = this.fillStyle === styleStateColor && styleStateColor ? "fsmStateColor"
-      : this.fillStyle === styleArrowColor && styleArrowColor ? "fsmArrowColor"
-        : this.fillStyle || "black";
-    return "fill=" + color;
+    return "fill=" + this._colorName(this.fillStyle);
   };
   // Clip edges are pulled inward by CLIP_INSET picture units (1 unit = 10 px), and in standalone
   // mode the page is trimmed from the top/right by ~1.37e-5 of its size (see patch_latex_trim_final.py).
@@ -128,6 +128,7 @@ function ExportAsLaTeX() {
   }
   this.toLaTeX = function (json, standalone, pages, margins, constrainMargins, pageMode, followingText, flowOptions, precedingText, presentation) {
     var data = json ? "% fsm-data: " + String(json).replace(/[\r\n]+/g, " ") + "\n" : "";
+    var pageColors = this.darkPage ? "\\pagecolor{black}\n\\color{white}\n" : "\\pagecolor{white}\n\\color{black}\n";
     pages = Math.max(1, Math.min(20, Math.round(pages || 1)));
     margins = margins || { top: 1, bottom: 1, left: 1, right: 1 };
     var paged = "";
@@ -226,7 +227,8 @@ function ExportAsLaTeX() {
         "\\geometry{paperwidth=" + pageSize.w.toFixed(5) + "in,paperheight=" + pageSize.h.toFixed(5) + "in}\n" +
         "\\usepackage{amsmath,amssymb}\n\\usepackage{fontspec}\n\\usepackage{unicode-math}\n\\usepackage{tikz}\n" +
         latexFontPreamble() + "\\setbeamertemplate{navigation symbols}{}\n" +
-        "\\begin{document}\n" + frames + "\\end{document}\n";
+        "\\setbeamercolor{background canvas}{bg=" + (this.darkPage ? "black" : "white") + "}\n" +
+        "\\begin{document}\n" + pageColors + frames + "\\end{document}\n";
     }
     if (pageMode === "flow") {
       var pwPx = paperPx(96).w, phPx = paperPx(96).h;
@@ -304,7 +306,7 @@ function ExportAsLaTeX() {
           "% Compile with XeLaTeX or LuaLaTeX. unicode-math requires an OpenType math font containing the requested glyph.\n" +
           hostProfileNote +
           "% Selected paper size: " + pageSize.w.toFixed(4) + "in x " + pageSize.h.toFixed(4) + "in; page 1 margins top=" + pmFirst.top + "in, bottom=" + pmFirst.bottom + "in, left=" + pmFirst.left + "in, right=" + pmFirst.right + "in.\n" +
-          "\\providecommand{\\FSMPageBreak}{\\newpage}\n" +
+          "\\providecommand{\\FSMPageBreak}{\\newpage}\n" + pageColors +
           embeddedBody;
       }
       var pm0 = marginFor(0), prevPm = pm0;
@@ -347,7 +349,7 @@ function ExportAsLaTeX() {
       return data + documentClass + pageSetup + columnSetup +
         nativePackages + fontPackages +
         "\\pagestyle{empty}\n" + paragraphSetup +
-        "\\begin{document}\n" + flowBody + "\\end{document}\n";
+        "\\begin{document}\n" + pageColors + flowBody + "\\end{document}\n";
     }
     var width = pageSize.w * 9.6, height = pageSize.h * 9.6;
     var outputPages = pageMode === false ? 1 : pages;
@@ -390,7 +392,7 @@ function ExportAsLaTeX() {
         "% Needs \\usepackage{fontspec,unicode-math,tikz,amsmath,amssymb}; compile with XeLaTeX or LuaLaTeX. set the host document to the selected paper size.\n" +
         "% unicode-math needs an OpenType math font containing the requested glyph.\n" +
         "% If the host uses the standalone class, add the tikz option to its documentclass in the preamble.\n" +
-        "\\providecommand{\\FSMPageBreak}{\\newpage}\n" + paged;
+        "\\providecommand{\\FSMPageBreak}{\\newpage}\n" + pageColors + paged;
     }
     return (
       data +
@@ -400,6 +402,7 @@ function ExportAsLaTeX() {
       "\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0pt}\n" +
       "\n" +
       "\\begin{document}\n" +
+      pageColors +
       paged +
       "\\end{document}\n"
     );
@@ -548,7 +551,7 @@ function ExportAsLaTeX() {
         "," +
         fixed(-y, 2) +
         ") node " +
-        latexNodeParams(nodeParams, angleOrNull) +
+        latexNodeParams((nodeParams ? nodeParams + "," : "") + "text=" + this._colorName(this.fillStyle), angleOrNull) +
         "{$" +
         labelToLatexMath(originalText, labelMode) +
         "$};\n";
@@ -579,7 +582,7 @@ function ExportAsLaTeX() {
     var body = lines.map(function (line) { return labelToLatexMath(line, labelMode); }).join(" \\\\" + "\n");
     this._texData +=
       "\\draw (" + fixed(x * this._scale, 2) + "," + fixed(-y * this._scale, 2) + ") node " +
-      latexNodeParams(nodeParams, angleOrNull) +
+      latexNodeParams((nodeParams ? nodeParams + "," : "") + "text=" + this._colorName(this.fillStyle), angleOrNull) +
       "{$\\begin{gathered}\n" + body + "\n\\end{gathered}$};\n";
   };
 
@@ -592,7 +595,7 @@ function ExportAsLaTeX() {
       fixed(x * this._scale, 2) +
       "," +
       fixed(-y * this._scale, 2) +
-      ") node [font=\\fontsize{" + pt + "}{" + lead + "}\\selectfont] {" +
+      ") node [text=" + this._colorName(this.fillStyle) + ",font=\\fontsize{" + pt + "}{" + lead + "}\\selectfont] {" +
       escapePlainText(text) +
       "};\n";
   };

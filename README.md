@@ -15,7 +15,7 @@ For prerequisites and step-by-step local setup, see [Running the FSM Designer](R
 
 Above all updates found in this README that are not organized well, as of Dec 27, 2026, progress updates are better found at [priority_list.md](https://github.com/bluelightspirit/fsm/blob/my-main/priority_list.md)
 
-The backend validators of FSTs/FSMs are somewhat screwed up. `Check with Lean` and `Validate` are not guaranteed to be correct yet at this point in time. Pyformlang/PyFoma/Lean 4 bridging for DFA/NFA/Mealy machine/Moore machine/regex isn't set up the best yet to fix this (but are bridged), and is a WIP. Creation of FSMs through CFGs alongside showing PyFoma-generated CFG versus Pyformlang-generated CFGs are not done yet either. 
+Validation and library bridging are still being checked. **Validate** runs structural checks in the browser; **Check with Lean** is an optional additional structural check, not a proof of language or transducer equivalence. Pyformlang and PyFoma are used for their respective conversions and exports, not as independent validators for every diagram. See [Lean checking](#lean-checking-optional) for the scope and limits.
 
 + Merging all of these things together for type 3 grammar validating takes time, even if I use GitHub Copilot, Claude Code, Google Antigravity, and Codex (free limits are not the best). ChatGPT, Microsoft Copilot, Gemini, and Perplexity generally don't get me very far as they're not the greatest for handling mass amounts of code. Grok Build free version did https://github.com/bluelightspirit/fsm/commit/616526ff3921529fd35740a08fc1876381ffc2f3 when I talked about it about regex issues... even though I want Pyformlang regex and PyFoma regex as base and it could've read index.html to find that out. It also was really easy to use up all the free tokens.
 + Essentially, I find GitHub Copilot/Google Antigravity/OpenAI Codex as the big 3 most capable of doing anything for free. Claude Code is ChatGPT/Gemini-like for free, but at least lets me upload files more unrestricted. Grok Build free version appears to be way too weak in tokens...
@@ -108,8 +108,8 @@ MIT. Original copyright © 2010 Evan Wallace. See the header in `src/_license.js
 A .dot file from a NetworkX graph at https://pyformlang.readthedocs.io/en/latest/usage.html#finite-state-transducer and https://networkx.org/documentation/networkx-2.5/auto_examples/pygraphviz/plot_write_dotfile.html may exist. I do not have all the time in the world, so feel free to make a PR for this.
 
 Image downloads include PNG, SVG, WebP, AVIF, JPEG, GIF, ICO, BMP, JPEG XL, TIFF, and APNG.
-GIF and APNG contain a single still frame; ICO fits the diagram into a transparent 256×256 icon.
-JPEG and BMP use a white background, and clipboard image copies are PNG. Some image viewers do not support
+GIF and APNG contain a single still frame; ICO fits the diagram into a 256×256 icon.
+Image backgrounds follow the diagram export theme (white by default, or black); clipboard image copies are PNG. Some image viewers do not support
 every format, especially JPEG XL. The additional browser encoders require a one-time local build; see
 [Running the FSM Designer](RUNNING.md).
 
@@ -244,8 +244,8 @@ Typst-mode state and arrow labels can be converted to LaTeX with the optional Ty
 **Paged output**
 - US Letter or A4 pages with margin presets (IEEE conference, Chicago, MLA, APA, custom), page zoom, and an option to keep states and labels inside the margins.
 - The collapsible standards guide beside the page settings links to paper-format references and the IEEE EIPATD 2024 presentation guidelines.
-- Export to **PNG** (per page), **SVG**, **LaTeX (TikZ)** and **Typst (CeTZ)**, either as paper pages or one full diagram; optional standalone, compile‑ready files. Exports are black on transparent regardless of theme.
-- Export a validated **NFA, DFA, Moore, or Mealy machine** as weighted or unweighted PyFoma, or as unweighted Pyformlang Python source. Enable **Weighted PyFoma export** to enter transition and final-state weights in the States & arrows list; weights are separate from labels, so Mealy `input/output` notation is unchanged. Weighted diagram labels render in PyFoma style (`input:output/weight`, final state `name/weight`); the stored labels remain unchanged. Non-zero weights block unweighted machine exports rather than being silently discarded. Each Python file includes an importable diagram snapshot comment; importing reads the comment only and never executes Python. See the [PyFoma Getting Started guide](https://mhulden.github.io/pyfoma/get_started.html), the [visual designer format](https://verbs.colorado.edu/~mahu0110/fsmdesign/), and our [export test notes](./tests/pyfoma-pyformlang/README.md).
+- Export to **PNG** (per page), **SVG**, **LaTeX (TikZ)** and **Typst (CeTZ)**, either as paper pages or one full diagram; optional standalone, compile‑ready files. Diagram exports default to light (dark lines on white); choose dark for light lines on black independently of the editor theme. Explicit state and arrow colors are preserved; use **Auto** beside each color to follow the theme again. LaTeX/Typst exports set the entire page background and text color, including in snippets pasted into another document. Validated machine exports are unaffected.
+- Export a validated **NFA, DFA, Moore, or Mealy machine** as weighted or unweighted PyFoma, or as unweighted Pyformlang Python source. Both transducer exports include all output paths, including outputs other than `accept`. Enable **Weighted PyFoma export** to enter transition and final-state weights in the States & arrows list; weights are separate from labels, so Mealy `input/output` notation is unchanged. Weighted diagram labels render in PyFoma style (`input:output/weight`, final state `name/weight`); the stored labels remain unchanged. For Moore/Mealy machines, editable final weights apply only when the final output is `accept`; other stopping points have zero final weight. Active non-zero weights block unweighted machine exports and machine conversions rather than being silently discarded. Each Python file includes an importable diagram snapshot comment; importing reads the comment only and never executes Python. See the [PyFoma Getting Started guide](https://mhulden.github.io/pyfoma/get_started.html), the [visual designer format](https://verbs.colorado.edu/~mahu0110/fsmdesign/), and our [export test notes](./tests/pyfoma-pyformlang/README.md).
 - **Flowing document export** for LaTeX and Typst places the FSM as a sized figure and lets following prose continue immediately after it. Choose **FSM then flowing text**, enter paragraphs in the text box, and use the full-document checkbox for a compile-ready file or turn it off for an embeddable snippet.
 - A `.typ`, `.tex`, or `.py` file the tool exported can be **imported back** (the diagram is stored in a comment).
 
@@ -261,6 +261,8 @@ Example: for US Letter with top and bottom margins of `0.75 in`, a left margin o
 - **Regex → automaton** — Pyformlang-style, PyFoma-style, and formal-theory syntaxes each generate ε-NFA, DFA, Moore, or Mealy output.
 - Right‑linear grammar display and conversion back to an equivalent regular expression in Python-style or formal-theory notation.
 - **Check with Lean** and **Verify with Lean** — see below.
+
+Machine conversion interprets the exact output `accept` as acceptance. Acceptor → Moore/Mealy produces `accept` or `reject` for each input prefix; Moore emits an initial output, while Mealy cannot emit one and cannot preserve acceptance of the empty word. Moore → Mealy drops the initial output; Mealy → Moore adds an initial `∅` placeholder. Transducer → DFA/NFA discards output traces and uses the final output as the acceptance decision (Mealy rejects empty input). These are acceptance conventions, not general FST equivalences.
 
 ---
 
@@ -295,30 +297,46 @@ Type a regular expression in the right panel, pick an output mode and syntax, an
 |---|---|---|---|
 | **Symbols & classes** | Character symbols, `\d`, `\w`, `\s`, `.`, `[...]` classes, and `[^...]` negated classes via `PythonRegex` (note: `pyformlang.regular_expression.Regex` treats multi-char tokens like `abc` as a single symbol unless spaced) | Character symbols, `[...]` classes, and `[^...]` negated classes via `FST.re` (single-tape acceptors only) | **Every character is its own symbol** — `abb` is `a`, `b`, `b` (untested in this converter) |
 | **Union** | `\|` (also `+` in textbook `Regex`) | `\|` | `+` or `\|` (untested) |
-| **Repetition & optionality** | `*`, `+`, `?`, and `{m}` / `{n,m}` bounds via `PythonRegex` | `*`, `+`, `?`, and optionality grouping `(...)` via `FST.re` | `*` only (untested) |
-| **Empty string** | `()` (textbook `Regex` uses `epsilon` or `$`) | `''` (empty single quotes) in `FST.re` | `ε`, `epsilon`, or `$` (untested) |
+| **Repetition & optionality** | `*`, `+`, `?`, and finite `{m}` / `{m,n}` bounds with `m ≥ 1` via `PythonRegex` | `*`, `+`, `?`, finite bounds, and grouping `(...)` via `FST.re` | `*` only (untested) |
+| **Empty string** | `$` in `PythonRegex` (also `epsilon` or `$` in textbook `Regex`) | `''` (empty single quotes) in `FST.re` | `ε`, `epsilon`, or `$` (untested) |
 | **Concatenation** | Adjacency (or space / `.` in textbook `Regex`) | Adjacency or whitespace (`ab` or `a b`) | Adjacency, `.`, or space (untested) |
 | **Grouping & escaping** | `(...)` grouping; `\` escapes in `PythonRegex` / textbook `Regex` | `(...)` grouping; `\` escapes (`\+`, `\*`) or `'...'` single quotes for literals | `(...)` grouping (untested) |
 | **Output** | ε‑NFA, DFA, Moore, or Mealy | ε‑NFA, DFA, Moore, or Mealy | ε‑NFA, DFA, Moore, or Mealy |
-| **Method** | Compact project construction for a recognized final-symbol pattern; otherwise Pyformlang `PythonRegex` to ε‑NFA; project subset construction and completion for DFA/Moore/Mealy | `FST.re` acceptor path, then project subset construction and completion | Project's Thompson ε‑NFA, then project subset construction and completion (untested) |
+| **Method** | Pyformlang `PythonRegex` to ε‑NFA; project subset construction and completion for DFA/Moore/Mealy | `FST.re` acceptor path, then project subset construction and completion | Project's Thompson ε‑NFA, then project subset construction and completion (untested) |
 
 Examples: `(a|b)*abb` (Pyformlang‑style or PyFoma) and `(a+b)*abb` (formal) all match strings over `{a, b}` ending in `abb`.
 
 ### Caveats, unsupported features, and limits
-* **Pyformlang-style (`PythonRegex`):** Supports character classes (`[...]`, `[^...]`), shortcuts (`\d`, `\w`, `\s`), `.`, `+`, `?`, `*`, and `{m}` / `{n,m}` repetitions. Anchors, backreferences, and lookaround are not supported.
-* **PyFoma-style (`FST.re`):** Supports basic concatenation, whitespace, `|`, `*`, `+`, `?`, `(...)`, `[...]`, `[^...]`, backslash escapes, and `'...'` quoting for single-tape acceptors. Because this converter runs an unweighted acceptor path, `.` wildcards, cross-product/transducer `:` arcs, composition `@`, `$var` variables, `$^...` / `$^rewrite(...)` functions, and non-zero `<weight>` annotations are not supported.
+* **Pyformlang-style (`PythonRegex`):** Supports character classes (`[...]`, `[^...]`), shortcuts (`\d`, `\w`, `\s`), `.`, `+`, `?`, `*`, and finite repetitions with a positive lower bound. Zero or open bounds such as `{0}`, `{0,2}`, and `{2,}` are rejected because the native implementation gives incorrect results; use `$`, `?`, or `*` as appropriate. Anchors, backreferences, and lookaround are not supported; `^` is literal and `$` means epsilon, not an end anchor.
+* **PyFoma-style (`FST.re`):** Supports basic concatenation, whitespace, `|`, `*`, `+`, `?`, finite repetition bounds, `(...)`, `[...]`, `[^...]`, backslash escapes, and `'...'` quoting for single-tape acceptors. Unlike PythonRegex, `\d` means a literal `d`, not a digit class; use `[0-9]`. Because this converter runs an unweighted acceptor path, `.` wildcards, cross-product/transducer `:` arcs, composition `@`, `$var` variables, `$^...` / `$^rewrite(...)` functions, and non-zero `<weight>` annotations are not supported.
 * **Formal / theory:** Marked as **experimental / untested**—verify generated automata before relying on them.
-* **Size limits:** Up to 512 characters, 512 states, and 2,048 transitions.
+* **Size limits:** Up to 512 input characters, 512 output states, and 2,048 output transitions. Backend parsing can fail earlier (for example, PythonRegex can reach Python's recursion limit); output-size checks do not cap all intermediate construction costs.
 * **Cross-checking:** If a result looks off, compare against [CyberZHG's nfa2dfa](https://cyberzhg.github.io/toolbox/nfa2dfa).
+
+The [regex comparison harness](tests/pynini-pyfoma-pyformlang-lean4-automata_lib/regex_matrix_harness.py) can report sample acceptance and state/transition counts with `python3 tests/pynini-pyfoma-pyformlang-lean4-automata_lib/regex_matrix_harness.py --project-matrix`. The automated matrix also checks installed optional Pynini and automata-lib backends; `FSM_TEST_LEAN=1 python3 -m unittest tests.test_lean_optional.LeanChecks.test_regex_matrix_membership_in_lean` checks sample words with Lean. Equivalent languages need not produce the same graph size; these finite samples are not a general equivalence proof.
+
+### Regex graph size
+
+The same harness's `--size-report` compares current output and a **test-only** Pyformlang DFA minimization prototype. Counts below are states / transitions with Pyformlang 1.0.11 and PyFoma 1.1.1; deterministic outputs include a sink when needed.
+
+| Expression | PythonRegex ε-NFA | PythonRegex DFA | Minimized complete DFA | PyFoma ε-NFA output | PyFoma DFA |
+|---|---:|---:|---:|---:|---:|
+| `[a-z]` | 102 / 126 | 28 / 728 | 3 / 78 | 2 / 26 | 3 / 78 |
+| `(a\|b)*abb` | 14 / 16 | 5 / 10 | 4 / 8 | 4 / 8 | 4 / 8 |
+| `[ab]*a[ab]{5}` | 40 / 47 | 65 / 130 | 64 / 128 | 64 / 128 | 64 / 128 |
+| `z{3,6}` | 24 / 26 | 8 / 8 | 8 / 8 | 7 / 6 | 8 / 8 |
+
+For these and the other report cases, an exhaustive product search checks equivalence of the generated acceptors over their combined token alphabets, including epsilon transitions and missing transitions. This checks the generated machines against one another, not their equivalence to the intended regex in general. PyFoma's ε-NFA output is already a minimized partial DFA; PythonRegex produces an ε-NFA, which can be smaller than its deterministic equivalent.
+
+Minimization is a promising **opt-in** DFA feature, not currently applied to regex-generated diagrams: it changes state identities and structure, can cost time, and would need to remain separate from Lean's current construction-equality check. In one measured case, `[a-z][a-z][a-z]`, the current PythonRegex DFA is rejected at 2,080 transitions; minimizing its already-built intermediate yields 5 states and 130 transitions, equivalent to PyFoma's output. This experiment bypasses the output limit only for measurement; it does not prevent large intermediate constructions. The existing limit and default output remain unchanged.
 
 ## Automaton / Type 3 grammar → regex
 
-In the automaton properties panel, **Show regular CFG** displays the equivalent right-linear Type 3 grammar. **Show Pyformlang-style regex** and **Show formal-theory regex** convert that same grammar into a regular expression using Kleene's state-elimination method:
+In the automaton properties panel, the RLG buttons export a right-linear grammar in plain notation, Pyformlang, PyFoma, or standalone Lean. Pyformlang uses `CFG.from_text` when its parser can represent the terminals, and explicit `Production`/`Terminal` constructors otherwise. PyFoma quotes terminals to preserve multi-character symbols; its reserved literal-dot encoding prevents exporting a single terminal consisting of backslash followed by dot. Mealy grammar terminals represent input/output pairs; Moore accepting states are those outputting `accept`.
 
-* **Pyformlang-style** uses `|` for union.
-* **Formal-theory** uses `+` for union and `ε` for the empty string (experimental / untested).
+Internally, productions have the normalized forms `A → aB`, `A → B` (an epsilon transition), and `A → ε`. These forms are sufficient to recognize this supported right-linear subset as regular; other right-linear forms may be normalizable, and a grammar outside this subset is not necessarily nonregular. General CFG regularity cannot always be decided. The editor exports grammars from machines; it does not import arbitrary grammar text. Pyformlang's `CFG.to_pda()` provides a general CFG-to-PDA conversion outside this editor.
 
-Input symbols must be single characters, and conversion is capped at 48 states to keep generated expressions readable.
+The regex buttons use state elimination on an equivalent machine. Pyformlang `PythonRegex` output uses `|` and `$` for epsilon; PyFoma uses `|` and `''`; formal theory uses `+` and `ε`; Lean uses `RegexNFA.Regex` constructors. For an empty language, Lean outputs `Regex.empty`, while the other outputs display `∅` as notation only—not a compatible input regex. Input symbols must be single characters, and conversion is capped at 48 states to keep generated expressions readable.
 
 ---
 
@@ -336,10 +354,11 @@ python3 -m pip install -r requirements-lean.txt
 
 Restart `src/python/server.py` afterwards. On Windows, WSL is recommended for the Lean toolchain. See the [PyPantograph install notes](https://github.com/stanford-centaur/PyPantograph#installation) for platform details.
 
-- **Check with Lean** checks the drawn machine directly: start states and transition endpoints must be valid; DFA, Moore, and Mealy transition tables must be deterministic and complete; every Moore state and Mealy transition must have an output label. For NFA, it checks the graph structure. This is a structural check, not a proof of language equivalence.
-- **Verify with Lean** (formal syntax only) checks that the ε‑NFA the tool built, and the DFA built from it, are *exactly* what an independent implementation written in Lean produces for that regex.
+- **Validate** runs the editor's JavaScript checks: start-arrow count, labels and alphabet, deterministic completeness where required, and warnings such as unreachable states. It does not call Pyformlang, PyFoma, or Lean.
+- **Check with Lean** first validates and encodes the graph in Python, then asks Lean to prove structural invariants: valid encoded start, accepting states and endpoints; valid NFA symbols; complete deterministic DFA/Moore/Mealy transition tables; and nonempty Moore/Mealy outputs. It does not check transition weights, intended language, or equivalence to a regex or grammar. Checks are limited to 512 states, 128 alphabet symbols, 2,048 transitions, and 2,048 state/symbol pairs for deterministic machines.
+- **Verify with Lean** (formal syntax, ε-NFA/DFA only) checks that the ε‑NFA the tool built, and the DFA built from it, are *exactly* what an independent implementation written in Lean produces for that regex.
 
-**What "Verify" does and does not show.** It confirms two implementations agree on that regex, which catches bugs in either one. It is **not** a proof that the construction always preserves the regex's language, and it does not cover the sink state added to complete a DFA. A wrong claim is reported as a failure (the test‑suite checks this), and a pass means Lean accepted it.
+**What these checks do not show.** Agreement can expose discrepancies but is **not** a general proof of correctness; the formal-regex check does not cover the sink state added to complete a DFA. Grammar output is not independently proved equivalent by either button. The editor and Lean can report different errors because their checks and limits differ. Lean remains optional and does not override editor validation or its export requirements.
 
 ---
 

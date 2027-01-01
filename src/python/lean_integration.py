@@ -55,7 +55,7 @@ def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> s
     if not isinstance(accepts, list) or not all(is_state(i) for i in accepts):
         raise ValueError("Every accepting state must be a valid state index.")
     accepting = sorted(set(accepts))
-    epsilon_names = {"ε", "ϵ", "λ", "epsilon", "eps", r"\epsilon"}
+    epsilon_names = {"ε", "ϵ", "λ", "epsilon", "eps", r"\epsilon", r"\varepsilon"}
     if not all(
         isinstance(s, str) and s and s == s.strip() and s.lower() not in epsilon_names
         for s in alphabet
@@ -114,8 +114,8 @@ def _lean_source(automaton: dict[str, Any], alphabet: list[str], kind: str) -> s
     # A canonical order makes the DFA property check a linear list equality,
     # instead of a quadratic pairwise comparison over every transition.
     rows = sorted(set(rows))
-    if kind == "dfa" and count * len(symbols) > 2048:
-        raise ValueError("Lean DFA checking is limited to 2,048 state/symbol pairs.")
+    if kind in {"dfa", "moore", "mealy"} and count * len(symbols) > 2048:
+        raise ValueError("Lean deterministic-machine checking is limited to 2,048 state/symbol pairs.")
 
     def lean_list(values: list[int]) -> str:
         return "[" + ", ".join(str(value) for value in values) + "]"

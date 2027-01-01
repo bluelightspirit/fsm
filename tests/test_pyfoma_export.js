@@ -36,7 +36,7 @@ test("weighted PyFoma export preserves transition and final-state weights", () =
   assert.match(source, /add_transition\(states\[1\], \("a",\), 2\.50\)/);
 });
 
-test("unweighted PyFoma export omits all weights", () => {
+test("unweighted PyFoma export sets final weights to zero", () => {
   const model = {
     nodes: [{ finalWeight: "0" }, { finalWeight: "0" }],
     starts: [0],
@@ -45,7 +45,7 @@ test("unweighted PyFoma export omits all weights", () => {
   };
   const source = exporter.toPyFoma(model, "nfa", false);
 
-  assert.doesNotMatch(source, /finalweight/);
+  assert.match(source, /states\[1\]\.finalweight = 0/);
   assert.match(source, /states\[0\]\.add_transition\(states\[1\], \("a",\)\)/);
 });
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import string
 import sys
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -62,6 +63,192 @@ CASES: tuple[RegexCase, ...] = (
     RegexCase(4, "backref", r"<(\w+)>[^<]*</\1>", ("<b>hi</b>",), ("<b>hi</i>",)),
 )
 
+# Equivalent expressions for the project's four input dialects. The examples
+# and expected words above remain the source of the comparison cases.
+PROJECT_PATTERNS = {
+    "alt_gray_grey": ("gray|grey", "gray|grey", "g.r.a.y+g.r.e.y", "gray+grey"),
+    "group_alt": ("gr(a|e)y", "gr(a|e)y", "g.r.(a+e).y", "gr(a+e)y"),
+    "kleene_star": ("go*gle", "go*gle", "g.o*.g.l.e", "go*gle"),
+    "plus_quant": ("go+gle", "go+gle", "g.o.o*.g.l.e", "goo*gle"),
+    "range_repeat": ("z{3,6}", "z{3,6}", "z.z.z.(epsilon+z).(epsilon+z).(epsilon+z)",
+                     "zzz(ε+z)(ε+z)(ε+z)"),
+    "char_class": ("gr[ae]y", "gr[ae]y", "g.r.(a+e).y", "gr(a+e)y"),
+    "empty_string": ("$", "''", "$", "ε"),
+}
+PROJECT_SYNTAXES = ("python", "pyfoma", "pyformlang", "theory")
+
+
+def project_accepts(machine: dict, word: str) -> bool:
+    """Evaluate the editor's exact token labels, including epsilon closure."""
+    epsilon, moves = {}, {}
+    for edge in machine["edges"]:
+        if edge["symbol"] == "ε":
+            epsilon.setdefault(edge["from"], set()).add(edge["to"])
+        else:
+            moves.setdefault((edge["from"], edge["symbol"]), set()).add(edge["to"])
+
+    def close(states):
+        reached, pending = set(states), list(states)
+        while pending:
+            for target in epsilon.get(pending.pop(), ()):
+                if target not in reached:
+                    reached.add(target)
+                    pending.append(target)
+        return reached
+
+    current = close(machine["starts"])
+    for char in word:
+        current = close({target for state in current for target in moves.get((state, char), ())})
+    return bool(current.intersection(machine["accepts"]))
+
+
+def project_cases():
+    return (case for case in CASES if case.name in PROJECT_PATTERNS)
+
+
+def compile_project_case(case: RegexCase, syntax: str, mode: str):
+    from automata_integration import regex_to_automaton
+
+    pattern = PROJECT_PATTERNS[case.name][PROJECT_SYNTAXES.index(syntax)]
+    return regex_to_automaton({"regex": pattern, "syntax": syntax, "mode": mode})
+
+
+def project_matrix():
+    """Print sizes and checked sample mismatches; exit unsuccessfully on discrepancies."""
+    failures = 0
+    print("case\tsyntax\tmode\tstates\ttransitions\tresult")
+    for case in project_cases():
+        for syntax in PROJECT_SYNTAXES:
+            for mode in ("nfa", "dfa"):
+                machine = compile_project_case(case, syntax, mode)
+                mismatches = [repr(word) for word in case.accept if not project_accepts(machine, word)]
+                mismatches += [repr(word) for word in case.reject if project_accepts(machine, word)]
+                failures += bool(mismatches)
+                result = "MISMATCH " + ", ".join(mismatches) if mismatches else "PASS"
+                print(f"{case.name}\t{syntax}\t{mode}\t{len(machine['nodes'])}\t{len(machine['edges'])}\t{result}")
+    return failures
+
+
+SIZE_CASES = (
+    ("epsilon", "$", "''"),
+    ("duplicate union", "a|a", "a|a"),
+    ("ends in abb", "(a|b)*abb", "(a|b)*abb"),
+    ("sixth from end", "[ab]*a[ab]{5}", "[ab]*a[ab]{5}"),
+    ("lowercase letter", "[a-z]", "[a-z]"),
+    ("optional suffix", "(ab|a)*b?", "(ab|a)*b?"),
+    ("bounded repeat", "z{3,6}", "z{3,6}"),
+    ("all binary strings", "(a|b)*", "(a|b)*"),
+    ("alternatives", "gray|grey", "gray|grey"),
+    ("factored", "gr(a|e)y", "gr(a|e)y"),
+)
+
+
+def distinguishing_word(left: dict, right: dict):
+    """Return a token tuple witnessing a difference, or None for equivalence."""
+    def transitions(machine):
+        epsilon, moves = {}, {}
+        for edge in machine["edges"]:
+            table, key = (epsilon, edge["from"]) if edge["symbol"] == "ε" else (
+                moves, (edge["from"], edge["symbol"])
+            )
+            table.setdefault(key, set()).add(edge["to"])
+
+        def close(states):
+            reached, pending = set(states), list(states)
+            while pending:
+                for target in epsilon.get(pending.pop(), ()):
+                    if target not in reached:
+                        reached.add(target)
+                        pending.append(target)
+            return frozenset(reached)
+
+        def advance(states, symbol):
+            return close({target for state in states for target in moves.get((state, symbol), ())})
+
+        return close(machine["starts"]), advance
+
+    left_start, left_move = transitions(left)
+    right_start, right_move = transitions(right)
+    alphabet = sorted(set(left["alphabet"]) | set(right["alphabet"]))
+    queue = deque([(left_start, right_start, ())])
+    seen = {(left_start, right_start)}
+    while queue:
+        left_states, right_states, word = queue.popleft()
+        if bool(left_states.intersection(left["accepts"])) != bool(right_states.intersection(right["accepts"])):
+            return word
+        for symbol in alphabet:
+            pair = (left_move(left_states, symbol), right_move(right_states, symbol))
+            if pair not in seen:
+                seen.add(pair)
+                queue.append((*pair, word + (symbol,)))
+    return None
+
+
+def minimized_complete_dfa(machine: dict):
+    """Prototype: minimize a generated DFA, keeping its alphabet and completeness."""
+    from pyformlang.finite_automaton import DeterministicFiniteAutomaton
+    from automata_integration import _complete_dfa, _pyformlang_to_dict
+
+    dfa = DeterministicFiniteAutomaton()
+    for state in machine["starts"]:
+        dfa.add_start_state(state)
+    for state in machine["accepts"]:
+        dfa.add_final_state(state)
+    for edge in machine["edges"]:
+        dfa.add_transition(edge["from"], edge["symbol"], edge["to"])
+    result = _pyformlang_to_dict(dfa.minimize())
+    result["alphabet"] = machine["alphabet"][:]
+    if not result["accepts"]:
+        result["edges"] = [{"from": 0, "to": 0, "symbol": sym} for sym in result["alphabet"]]
+    else:
+        result = _complete_dfa(result)
+    result["nodes"] = list(range(result["states"]))
+    return result
+
+
+def uncapped_python_dfa(pattern: str):
+    """Measure an intermediate DFA before the editor applies output limits."""
+    from automata_integration import _build_python_nfa, _complete_dfa, _determinize_nfa
+
+    result = _complete_dfa(_determinize_nfa(_build_python_nfa(pattern)))
+    result["nodes"] = list(range(result["states"]))
+    return result
+
+
+def size_report():
+    from automata_integration import regex_to_automaton
+
+    failures = 0
+    print("case\tsyntax\tnfa states/edges\tdfa states/edges\tminimized complete dfa states/edges\tequivalence")
+    for name, python_pattern, pyfoma_pattern in SIZE_CASES:
+        reference = None
+        for syntax, pattern in (("python", python_pattern), ("pyfoma", pyfoma_pattern)):
+            nfa, dfa = (regex_to_automaton({"regex": pattern, "syntax": syntax, "mode": mode})
+                        for mode in ("nfa", "dfa"))
+            minimized = minimized_complete_dfa(dfa)
+            comparisons = [distinguishing_word(nfa, dfa), distinguishing_word(dfa, minimized)]
+            if reference is not None:
+                comparisons.append(distinguishing_word(reference, nfa))
+            else:
+                reference = nfa
+            mismatches = [word for word in comparisons if word is not None]
+            failures += bool(mismatches)
+            counts = [f"{len(m['nodes'])}/{len(m['edges'])}" for m in (nfa, dfa, minimized)]
+            result = f"FAIL {mismatches!r}" if mismatches else "PASS"
+            print(f"{name}\t{syntax}\t" + "\t".join(counts) + "\t" + result)
+    pattern = "[a-z][a-z][a-z]"
+    intermediate = uncapped_python_dfa(pattern)
+    minimized = minimized_complete_dfa(intermediate)
+    foma = regex_to_automaton({"regex": pattern, "syntax": "pyfoma", "mode": "dfa"})
+    mismatches = [word for word in (distinguishing_word(intermediate, minimized),
+                                     distinguishing_word(intermediate, foma)) if word is not None]
+    failures += bool(mismatches)
+    result = f"FAIL {mismatches!r}" if mismatches else "PASS"
+    print(f"three lowercase letters\tpython (pre-limit)\t—\t{len(intermediate['nodes'])}/{len(intermediate['edges'])}"
+          f"\t{len(minimized['nodes'])}/{len(minimized['edges'])}\t{result}")
+    return failures
+
+
 Adapter = Callable[[str], Callable[[str], bool]]
 
 MAX_LEAN_DFA_EDGES = 100
@@ -88,10 +275,6 @@ def _get_lean_ctx():
         return _SHARED_LEAN
     from pantograph import Server
 
-    fsm_root = str(Path.home() / "fsm")
-    if fsm_root not in sys.path:
-        sys.path.insert(0, fsm_root)
-
     from classic_regex import parse_classic_regex
     from lean_integration import _compile_errors
     from lean_regex_check import (
@@ -108,6 +291,19 @@ def _get_lean_ctx():
     _SHARED_LEAN["ast_to_lean"] = _ast_to_lean_term
     _SHARED_LEAN["char_lit"] = _char_literal
     return _SHARED_LEAN
+
+
+def _lean_accepts(server, compile_errors, source: str, word: str) -> bool:
+    from lean_integration import _lean_string
+
+    term = f"acceptsWord dfa {_lean_string(word)}"
+    errors_true = compile_errors(server.check_compile(f"{source}\ntheorem chk : {term} = true := by decide\n"))
+    if not errors_true:
+        return True
+    errors_false = compile_errors(server.check_compile(f"{source}\ntheorem chk : {term} = false := by decide\n"))
+    if not errors_false:
+        return False
+    raise RuntimeError(f"Lean could not decide either result: {errors_true}; {errors_false}")
 
 
 def _verify_dfa_in_lean(
@@ -131,9 +327,7 @@ def _verify_dfa_in_lean(
     )
 
     def accepts_word(s: str) -> bool:
-        esc = s.replace("\\", "\\\\").replace('"', '\\"')
-        thm = f'{src}theorem chk : acceptsWord dfa "{esc}" = true := by decide\n'
-        return len(compile_errors(server.check_compile(thm))) == 0
+        return _lean_accepts(server, compile_errors, src, s)
 
     return accepts_word
 
@@ -222,13 +416,20 @@ def make_automata_lib_adapter() -> Adapter:
 
 
 def make_pynini_adapter() -> Adapter:
+    import pynini
+
     lit, compiled = _build_pynini_map()
 
     def compile_fn(pattern: str) -> Callable[[str], bool]:
         if pattern not in compiled:
             raise NotImplementedError("No Pynini FST mapping for this pattern")
         fst = compiled[pattern]
-        return lambda s: (lit(s) @ fst).num_states() > 0
+        def accepts(s: str) -> bool:
+            composed = lit(s) @ fst
+            composed.connect()
+            return composed.start() != pynini.NO_STATE_ID
+
+        return accepts
 
     return compile_fn
 
@@ -250,9 +451,7 @@ def make_lean_pantograph_adapter() -> Adapter:
         )
 
         def accepts(s: str) -> bool:
-            esc = s.replace("\\", "\\\\").replace('"', '\\"')
-            thm = f'{src}theorem chk : acceptsWord dfa "{esc}" = true := by decide\n'
-            return len(compile_errors(server.check_compile(thm))) == 0
+            return _lean_accepts(server, compile_errors, src, s)
 
         return accepts
 
@@ -420,4 +619,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--project-matrix"]:
+        raise SystemExit(bool(project_matrix()))
+    if sys.argv[1:] == ["--size-report"]:
+        raise SystemExit(bool(size_report()))
     main()

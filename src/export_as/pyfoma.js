@@ -58,7 +58,8 @@ function ExportAsPyFoma() {
         return id !== model.starts[0];
       }));
       mooreOrder.forEach(function (nodeId) {
-        mooreIds.set(nodeId, addState("moore:" + nodeId, model.nodes[nodeId].output === "accept", model.nodes[nodeId].finalWeight));
+        var node = model.nodes[nodeId];
+        mooreIds.set(nodeId, addState("moore:" + nodeId, true, node.output === "accept" ? node.finalWeight : "0"));
       });
       transitions.push({ from: rootId, to: mooreIds.get(model.starts[0]), input: "", output: model.nodes[model.starts[0]].output, weight: "0" });
       model.edges.forEach(function (edge) {
@@ -69,7 +70,7 @@ function ExportAsPyFoma() {
       var start = model.starts[0], queue = [];
       function addMealyState(stateId, accepted) {
         var key = "mealy:" + stateId + ":" + (accepted ? "1" : "0");
-        var id = addState(key, accepted, model.nodes[stateId].finalWeight);
+        var id = addState(key, true, accepted ? model.nodes[stateId].finalWeight : "0");
         var queuedKey = stateId + ":" + (accepted ? "1" : "0");
         if (queue.indexOf(queuedKey) < 0) queue.push(queuedKey);
         return id;
@@ -101,9 +102,13 @@ function ExportAsPyFoma() {
       "# The initial state is states[0]; arcs use PyFoma's one- or two-tape label tuples.",
     ];
     if (json) lines.push("# fsm-data: " + String(json).replace(/[\r\n]+/g, " "));
+    if (type === "moore" || type === "mealy") {
+      lines.push("# All input/output paths are exported, not only paths ending in an 'accept' output.");
+      lines.push("# Final weights apply to 'accept' outputs; other stopping points have zero final weight.");
+    }
     lines.push(includeWeights
       ? "# Weighted PyFoma export: transition and final-state weights are included."
-      : "# Unweighted PyFoma export: all transition and final-state weights are omitted.");
+      : "# Unweighted PyFoma export: transition weights default to zero; final weights are set to zero.");
     lines.push(
       "from pyfoma import FST, State",
       "",
@@ -113,7 +118,8 @@ function ExportAsPyFoma() {
       "myfst.initialstate = states[" + initial + "]",
     );
     finalIds.forEach(function (finalState) {
-      if (includeWeights) lines.push("states[" + finalState.id + "].finalweight = " + weightLiteral(finalState.weight, "Final-state"));
+      lines.push("states[" + finalState.id + "].finalweight = " +
+        (includeWeights ? weightLiteral(finalState.weight, "Final-state") : "0"));
       lines.push("myfst.finalstates.add(states[" + finalState.id + "])");
     });
     transitions.forEach(function (transition) {

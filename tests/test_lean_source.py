@@ -37,6 +37,17 @@ class Validation(unittest.TestCase):
         source = _lean_source(dfa(nodes=[{"output": 'x" \\ y'}]), ["a"], "moore")
         self.assertIn(r'["x\" \\ y"]', source)
 
+    def test_varepsilon_matches_the_editor_epsilon_alias(self):
+        source = _lean_source(dfa(edges=[{"from": 0, "to": 0, "symbol": r"\varepsilon"}]), ["a"], "nfa")
+        self.assertIn("def transitions : List (Nat × Nat × Nat) := [(0, 1, 0)]", source)
+
+    def test_deterministic_pair_limit_applies_to_output_machines(self):
+        machine = dfa(nodes=[{}] * 17, edges=[])
+        alphabet = [f"s{i}" for i in range(128)]
+        for kind in ("dfa", "moore", "mealy"):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "2,048 state/symbol pairs"):
+                _lean_source(machine, alphabet, kind)
+
     def test_dfa_verification_source_builds(self):
         self.assertIn("pythonDfaNumStates : Nat := 5", build_dfa_verification_source("(a+b)*abb"))
 

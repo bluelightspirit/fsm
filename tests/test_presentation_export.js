@@ -6,14 +6,14 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function presentationExports(size, locked, fontSize) {
+function presentationExports(size, locked, fontSize, dark = false, custom = false) {
   const context = {
     window: null,
     document: { getElementById: () => null },
     nodes: [],
     links: [],
-    styleStateColor: "",
-    styleArrowColor: "",
+    styleStateColor: custom ? "#123456" : "",
+    styleArrowColor: custom ? "#abcdef" : "",
     styleFontName: "Latin Modern Roman",
     styleStateFontSize: fontSize || 20,
     styleLinkFontSize: fontSize || 18,
@@ -33,6 +33,11 @@ function presentationExports(size, locked, fontSize) {
   const margins = context.pageMarginsForExport();
   const latex = new context.ExportAsLaTeX();
   const typst = new context.ExportAsTypst();
+  for (const exporter of [latex, typst]) {
+    exporter.darkPage = dark;
+    exporter.strokeStyle = custom ? "#123456" : dark ? "white" : "black";
+    exporter.fillStyle = custom ? "#123456" : dark ? "white" : "black";
+  }
   for (let page = 0; page < 2; page++) {
     const origin = context.pageOrigin(page);
     if (locked) {
@@ -44,18 +49,28 @@ function presentationExports(size, locked, fontSize) {
       exporter.arc(origin.x + 200, origin.y + 200, 30, 0, Math.PI * 2, false);
       exporter.stroke();
       exporter.advancedFillText("q0", "q_0", origin.x + 200, origin.y + 200, null, "typst");
+      if (custom) exporter.fillStyle = "#abcdef";
       exporter.advancedFillText("a", "a", origin.x + 300, origin.y + 200, 0, "latex");
+      if (custom) exporter.fillStyle = "#123456";
     }
     if (locked) {
       latex.endNodeClip();
       typst.endNodeClip();
     }
   }
+  const flow = {
+    width: 816, contentWidth: 624, left: 96, right: 96, top: 96, bottom: 96, gap: 24,
+    bounds: { x: 100, y: 100, width: 300, height: 200 },
+    pageBounds: [{ x: 100, y: 100, width: 300, height: 200, empty: false }],
+    diagramTop: 120, diagramHeight: 320,
+  };
   return {
     latex: latex.toLaTeX('{"test":true}', false, 2, margins, locked, false, "", null, "", true),
     typst: typst.toTypst('{"test":true}', false, 2, margins, locked, false, "", null, "", true),
     ordinaryLatex: latex.toLaTeX(null, true, 2, margins, locked, true),
     ordinaryTypst: typst.toTypst(null, true, 2, margins, locked, true),
+    flowLatex: latex.toLaTeX(null, true, 1, margins, locked, "flow", "After", flow, "Before"),
+    flowTypst: typst.toTypst(null, true, 1, margins, locked, "flow", "After", flow, "Before"),
   };
 }
 
@@ -73,6 +88,33 @@ test("presentation export wraps TikZ and CeTZ in one Beamer or Touying slide per
     assert.doesNotMatch(output.ordinaryLatex, /\\documentclass\{beamer\}/);
     assert.doesNotMatch(output.ordinaryTypst, /@preview\/touying/);
   }
+});
+
+test("dark document exports set page and diagram colors", () => {
+  const output = presentationExports("letter-landscape", true, 20, true);
+  const flow = presentationExports("letter-landscape", false, 20, true);
+  for (const latex of [output.latex, output.ordinaryLatex, flow.flowLatex]) {
+    assert.match(latex, /\\pagecolor\{black\}/);
+    assert.match(latex, /\\color\{white\}/);
+    assert.match(latex, /draw=white/);
+    assert.match(latex, /text=white/);
+  }
+  for (const typst of [output.typst, output.ordinaryTypst, flow.flowTypst]) {
+    assert.match(typst, /#set page\(fill: black\)/);
+    assert.match(typst, /#set text\(fill: white\)/);
+    assert.match(typst, /paint: white/);
+    assert.match(typst, /text\(fill: white/);
+  }
+});
+
+test("document exports retain independent custom state and transition label colors", () => {
+  const output = presentationExports("letter-landscape", true, 20, true, true);
+  assert.match(output.latex, /text=fsmStateColor/);
+  assert.match(output.latex, /text=fsmArrowColor/);
+  assert.match(output.latex, /\\definecolor\{fsmStateColor\}\{HTML\}\{123456\}/);
+  assert.match(output.latex, /\\definecolor\{fsmArrowColor\}\{HTML\}\{ABCDEF\}/);
+  assert.match(output.typst, /text\(fill: rgb\(7\.06%, 20\.39%, 33\.73%\)/);
+  assert.match(output.typst, /text\(fill: rgb\(67\.06%, 80\.39%, 93\.73%\)/);
 });
 
 test("IEEE-sized labels export at 28 pt in Beamer and Touying", () => {

@@ -89,6 +89,7 @@ test("additional raster downloads preserve image modes, page names, and error re
     pageOrigin: (page) => ({ x: page * 110, y: 0 }),
     activeFSMFileName: (extension) => "diagram." + extension,
     getExportColors: () => ({}),
+    fillExportBackground: () => {},
     drawUsing: () => {},
     document: { createElement: () => ({
       getContext: () => ({ scale: () => {}, translate: () => {} }),
@@ -117,4 +118,51 @@ test("additional raster downloads preserve image modes, page names, and error re
   context.console = { error: () => {} };
   await context.saveAsAdditionalRaster("gif");
   assert.match(messages.pop()[0], /GIF export failed: encoder unavailable/);
+});
+
+test("export theme uses contrasting default colors and preserves custom colors", () => {
+  const select = { value: "light" };
+  const c = {
+    window: null,
+    document: { getElementById: () => select },
+    styleStateColor: "",
+    styleArrowColor: "",
+  };
+  c.window = c;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/main/fsm.js"), "utf8"), c);
+  assert.equal(c.exportBackgroundColor(), "white");
+  assert.equal(c.getExportColors().state, "black");
+  select.value = "dark";
+  assert.equal(c.exportBackgroundColor(), "black");
+  assert.equal(c.getExportColors().state, "white");
+  c.styleStateColor = "#123456";
+  assert.equal(c.getExportColors().state, "#123456");
+  assert.equal(c.getExportColors().arrow, "white");
+  c.styleArrowColor = "#abcdef";
+  assert.equal(c.getExportColors().arrow, "#abcdef");
+});
+
+test("SVG backgrounds and fit-content text use the export theme", () => {
+  const c = {
+    fixed: (number, digits) => Number(number).toFixed(digits),
+    pageHeightPx: () => 100,
+    pageWidthPx: () => 200,
+    canvasWidthPx: () => 200,
+    canvasHeightPx: () => 100,
+    pageOrigin: () => ({ x: 0, y: 0 }),
+    styleFontName: "Arial",
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../src/export_as/svg.js"), "utf8"), c);
+  const svg = new c.ExportAsSVG();
+  svg.backgroundColor = "black";
+  svg.textColor = "white";
+  assert.match(svg.toSVG(1, {}, false, false), /<rect width="100%" height="100%" fill="black"\/>/);
+  const flow = svg.toSVG(1, {}, false, false, 0, {
+    width: 200, height: 100, left: 0, top: 0, bounds: { x: 0, y: 0 },
+    diagramTop: 0, diagramHeight: 50, gap: 0,
+    beforeLines: [{ text: "Before" }], afterLines: [{ text: "After" }],
+  });
+  assert.match(flow, /<rect width="100%" height="100%" fill="black"\/>/);
+  assert.match(flow, /<g fill="white"[^>]*>[\s\S]*Before/);
+  assert.match(flow, /<g fill="white"[^>]*>[\s\S]*After/);
 });

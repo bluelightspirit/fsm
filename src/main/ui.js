@@ -577,6 +577,7 @@ function wireUI() {
     };
     Theme.onChange(function () {
       updateThemeButton();
+      if (typeof syncStyleInputs === "function") syncStyleInputs();
       draw(); // re-render canvas with new theme colors
     });
     updateThemeButton();

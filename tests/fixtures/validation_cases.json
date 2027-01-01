@@ -1,0 +1,19 @@
+[
+  {"name":"complete DFA", "type":"dfa", "edges":[[0,0,"a"]], "valid":true, "accept":["","a","aa"], "reject":["b"]},
+  {"name":"duplicate identical DFA arrows", "type":"dfa", "edges":[[0,0,"a"],[0,0,"a"]], "valid":true},
+  {"name":"incomplete DFA", "type":"dfa", "edges":[], "valid":false},
+  {"name":"nondeterministic DFA", "type":"dfa", "outputs":["x","x"], "edges":[[0,0,"a"],[0,1,"a"],[1,1,"a"]], "valid":false},
+  {"name":"DFA epsilon transition", "type":"dfa", "edges":[[0,0,"a"],[0,0,"ε"]], "valid":false},
+  {"name":"transition outside alphabet", "type":"dfa", "edges":[[0,0,"b"]], "valid":false},
+  {"name":"missing transition label", "type":"nfa", "edges":[[0,0,""]], "valid":false},
+  {"name":"missing start", "type":"dfa", "starts":[], "edges":[[0,0,"a"]], "valid":false},
+  {"name":"epsilon NFA with varepsilon", "type":"nfa", "outputs":["x","x"], "accepts":[1], "edges":[[0,1,"\\varepsilon"],[1,1,"a"]], "valid":true, "accept":["","a","aa"], "reject":["b"]},
+  {"name":"nondeterministic NFA", "type":"nfa", "outputs":["x","x"], "accepts":[1], "edges":[[0,0,"a"],[0,1,"a"]], "valid":true, "accept":["a","aa"], "reject":["","b"]},
+  {"name":"complete Moore machine", "type":"moore", "edges":[[0,0,"a"]], "valid":true},
+  {"name":"Moore state without output", "type":"moore", "outputs":[""], "edges":[[0,0,"a"]], "valid":false},
+  {"name":"incomplete Moore machine", "type":"moore", "edges":[], "valid":false},
+  {"name":"complete Mealy machine", "type":"mealy", "edges":[[0,0,"a/x"]], "valid":true},
+  {"name":"Mealy transition without output", "type":"mealy", "edges":[[0,0,"a"]], "valid":false},
+  {"name":"Mealy conflicting outputs", "type":"mealy", "edges":[[0,0,"a/x"],[0,0,"a/y"]], "valid":false},
+  {"name":"Mealy epsilon transition", "type":"mealy", "edges":[[0,0,"a/x"],[0,0,"ε/x"]], "valid":false}
+]
