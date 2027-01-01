@@ -676,6 +676,13 @@
       overflow-wrap: anywhere;
     }
 
+    .analysis-results .analysis-item {
+      padding: 7px 8px;
+      font-size: 12px;
+      line-height: 1.4;
+      white-space: pre-line;
+    }
+
     .analysis-item.error {
       color: var(--error);
     }
@@ -1518,6 +1525,9 @@
               delimiters; quoted literal symbols remain available. Math preview fonts may differ from the selected
               plain-text font. Run <code>npm ci &amp;&amp; npm run build:math-preview</code> for local KaTeX assets and
               install <code>typst==0.15.2</code> in the server's Python environment for Typst preview.</li>
+            <li><b>Typst symbols:</b> Wrapped Typst math is checked without converting Lean-style shortcuts (after
+              line-break interpretation): use <code>$Sigma$</code> for Σ, not the LaTeX command <code>$\Sigma$</code>.
+              Unwrapped labels also support Lean-style shortcuts.</li>
             <li><b>LaTeX labels:</b> Math examples include <code>$q_0$</code>, <code>$\Sigma^*$</code>,
               <code>$\epsilon$</code>, <code>$\alpha$</code>, <code>$\emptyset$</code>, <code>$\{a,b\}$</code>,
               <code>$\cup$</code>, <code>$\cap$</code>, <code>$\setminus$</code>, <code>$\in$</code>,

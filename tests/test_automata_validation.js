@@ -24,3 +24,22 @@ test("editor validation agrees with expected structural cases", () => {
     assert.equal(result.valid, item.valid, `${item.name}: ${result.errors.join("; ")}`);
   }
 });
+
+test("label diagnostics put individual issues on separate lines", () => {
+  const model = {
+    nodes: [{ id: 0, name: "q0", accepting: true }],
+    starts: [0], accepts: [0], edges: [],
+    labelIssues: [
+      { description: "State 1", message: "Invalid subscript." },
+      { description: "Arrow 1 → 1", message: "Invalid syntax." },
+      { description: "Arrow 1 → 2", message: "Invalid command." },
+      { description: "State 2", message: "Another issue." },
+    ],
+  };
+  const result = context.automataAnalyze(model, "nfa", []);
+  assert.equal(result.valid, false);
+  assert.equal(result.errors[0],
+    "4 label(s) may not match their selected input mode or could not be parsed:\n" +
+    "• State 1: Invalid subscript.\n• Arrow 1 → 1: Invalid syntax.\n" +
+    "• Arrow 1 → 2: Invalid command.\nSee highlighted labels in States & arrows for the remaining 1.");
+});

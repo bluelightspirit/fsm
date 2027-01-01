@@ -178,7 +178,7 @@ test("examples and generated machines preserve semantics in all label modes", ()
   let switchedModel = c.automataBuildModel();
   let switchedReport = c.automataAnalyze(switchedModel, "dfa", c.automataAlphabet(switchedModel));
   assert.equal(switchedReport.valid, false);
-  assert.match(switchedReport.errors.join(" "), /selected input mode.*LaTeX/);
+  assert.match(switchedReport.errors.join(" "), /selected input mode.*LaTeX/s);
   assert.deepEqual(Array.from(c.links, (link) => link.text), Array.from(originalLabels));
   c.setAllLabelModes("lean4");
   switchedModel = c.automataBuildModel();

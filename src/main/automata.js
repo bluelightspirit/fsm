@@ -259,9 +259,9 @@ function automataAnalyze(model, type, alphabet) {
   var errors = [], warnings = [], n = model.nodes.length;
   var issues = model.labelIssues || [];
   if (issues.length) {
-    errors.push(issues.length + " label(s) may not match their selected input mode or could not be parsed: " +
-      issues.slice(0, 3).map(function (issue) { return issue.description + ": " + issue.message; }).join(" ") +
-      (issues.length > 3 ? " See highlighted labels in States & arrows." : ""));
+    errors.push(issues.length + " label(s) may not match their selected input mode or could not be parsed:\n" +
+      issues.slice(0, 3).map(function (issue) { return "• " + issue.description + ": " + issue.message; }).join("\n") +
+      (issues.length > 3 ? "\nSee highlighted labels in States & arrows for the remaining " + (issues.length - 3) + "." : ""));
   }
   (model.labelWarnings || []).forEach(function (message) { warnings.push("Label preview unavailable: " + message); });
   if (model.labelPending) warnings.push("Compiler checks pending for " + model.labelPending + " label(s).");

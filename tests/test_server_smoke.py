@@ -298,6 +298,8 @@ class TypstLabelWorkerTests(unittest.TestCase):
                 result = server.run_typst_label_worker({"text": expression})
                 self.assertIn("<svg", result["svg"])
         self.assertIn("delimiter", server.run_typst_label_worker({"text": "frac("})["error"])
+        self.assertIn("unknown variable", server.run_typst_label_worker({"text": r"\Sigma"})["error"])
+        self.assertIn("<svg", server.run_typst_label_worker({"text": "Sigma"})["svg"])
         for expression in ('#read("/etc/passwd")', '//"\n#read("/etc/passwd")', r'\" #read("x")', '`" #read("x")'):
             with self.subTest(expression=expression):
                 self.assertIn("math only", server.run_typst_label_worker({"text": expression})["unavailable"])

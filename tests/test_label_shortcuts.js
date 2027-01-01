@@ -84,6 +84,9 @@ test("mode mismatch checks flag distinctive foreign markup but allow shared or l
 
 test("compiler inputs preserve native math and normalize plain Typst labels", () => {
   assert.equal(context.labelPreviewExpression("$frac(a,b)$", "typst"), "frac(a,b)");
+  assert.equal(context.labelPreviewExpression(String.raw`$\Sigma$`, "typst"), String.raw`\Sigma`);
+  assert.equal(context.labelPreviewExpression("$Sigma$", "typst"), "Sigma");
+  assert.equal(context.labelPreviewExpression(String.raw`$"\Sigma"$`, "typst"), String.raw`"\Sigma"`);
   assert.equal(context.labelPreviewExpression("q_0 / even", "typst"), 'q_0 "/" "even"');
   assert.equal(context.labelPreviewExpression(String.raw`\alpha`, "typst"), "α");
   assert.equal(context.labelToLatexMath(String.raw`$\frac{a}{b}$`, "latex"), String.raw`\frac{a}{b}`);
@@ -167,5 +170,13 @@ test("compiler status changes invalidate labels and drive the canvas preview", (
   assert.equal(drawn.length, 0);
   assert.equal(images.length, 1);
   assert.equal(images[0][3], 20);
+  const typst = String.raw`$\Sigma$`;
+  const typstCheck = context.labelCompilerCheck(typst, "typst", true);
+  assert.equal(typstCheck.entries[0].expression, String.raw`\Sigma`);
+  typstCheck.entries[0].state = "invalid";
+  typstCheck.entries[0].message = "unknown variable: igma";
+  drawn.length = 0;
+  context.drawText(canvas, typst, 0, 0, null, false, "typst", true);
+  assert.deepEqual(drawn, [typst]);
   assert.equal(context.labelCompilerCheck("q_{0}", "lean4", true), null);
 });

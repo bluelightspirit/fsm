@@ -8,7 +8,7 @@ var PAGE_MARGIN_PRESETS = {
   chicago: { label: "Chicago", top: 1, bottom: 1, left: 1, right: 1 },
   mla: { label: "MLA", top: 1, bottom: 1, left: 1, right: 1 },
   apa: { label: "APA", top: 1, bottom: 1, left: 1, right: 1 },
-  custom: { label: "Custom", top: 1, bottom: 1, left: 1, right: 1 },
+  custom: { label: "Custom (1 column)", top: 1, bottom: 1, left: 1, right: 1 },
   custom2: { label: "Custom (2 columns)", top: 1, bottom: 1, left: 1, right: 1 },
 };
 function marginPresetValues(key, sizeKey) {

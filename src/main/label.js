@@ -251,6 +251,7 @@ function labelPreviewExpression(line, mode) {
     if (wrapped) text = wrapped[1] == null ? wrapped[2] : wrapped[1];
   }
   if (mode === "typst") {
+    if (mathWrapped) return text;
     var out = "";
     for (var i = 0; i < text.length;) {
       var quoted = /^"(?:\\.|[^"\\])*"/.exec(text.slice(i));

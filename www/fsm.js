@@ -2671,9 +2671,9 @@ function automataAnalyze(model, type, alphabet) {
   var errors = [], warnings = [], n = model.nodes.length;
   var issues = model.labelIssues || [];
   if (issues.length) {
-    errors.push(issues.length + " label(s) may not match their selected input mode or could not be parsed: " +
-      issues.slice(0, 3).map(function (issue) { return issue.description + ": " + issue.message; }).join(" ") +
-      (issues.length > 3 ? " See highlighted labels in States & arrows." : ""));
+    errors.push(issues.length + " label(s) may not match their selected input mode or could not be parsed:\n" +
+      issues.slice(0, 3).map(function (issue) { return "• " + issue.description + ": " + issue.message; }).join("\n") +
+      (issues.length > 3 ? "\nSee highlighted labels in States & arrows for the remaining " + (issues.length - 3) + "." : ""));
   }
   (model.labelWarnings || []).forEach(function (message) { warnings.push("Label preview unavailable: " + message); });
   if (model.labelPending) warnings.push("Compiler checks pending for " + model.labelPending + " label(s).");
@@ -7746,6 +7746,7 @@ function labelPreviewExpression(line, mode) {
     if (wrapped) text = wrapped[1] == null ? wrapped[2] : wrapped[1];
   }
   if (mode === "typst") {
+    if (mathWrapped) return text;
     var out = "";
     for (var i = 0; i < text.length;) {
       var quoted = /^"(?:\\.|[^"\\])*"/.exec(text.slice(i));
@@ -8696,7 +8697,7 @@ var PAGE_MARGIN_PRESETS = {
   chicago: { label: "Chicago", top: 1, bottom: 1, left: 1, right: 1 },
   mla: { label: "MLA", top: 1, bottom: 1, left: 1, right: 1 },
   apa: { label: "APA", top: 1, bottom: 1, left: 1, right: 1 },
-  custom: { label: "Custom", top: 1, bottom: 1, left: 1, right: 1 },
+  custom: { label: "Custom (1 column)", top: 1, bottom: 1, left: 1, right: 1 },
   custom2: { label: "Custom (2 columns)", top: 1, bottom: 1, left: 1, right: 1 },
 };
 function marginPresetValues(key, sizeKey) {
