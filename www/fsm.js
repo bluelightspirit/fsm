@@ -2555,6 +2555,9 @@ function refreshAutomataPanel(force, manualValidationRequest) {
   var mode = document.getElementById("automata-type").value;
   var alphaInputEl = document.getElementById("automata-alphabet");
   var signature = JSON.stringify({ nodes: model.nodes, starts: model.starts, edges: model.edges, mode: mode, alpha: alphaInputEl ? alphaInputEl.value : "" });
+  if (typeof automataRefreshSimulationPanel === "function") {
+    automataRefreshSimulationPanel(model, signature, mode);
+  }
   var signatureChanged = signature !== automataPanelSignature;
   if (!force && !signatureChanged) return;
   if (manualValidationRequest) automataManualValidationVisible = true;
@@ -3184,7 +3187,7 @@ function automataVerifyRegexWithLean() {
     });
 }
 
-function automataGenerateRegex() {
+function automataGenerateRegex(nameOverride) {
   var input = document.getElementById("automata-regex");
   var mode = document.getElementById("automata-regex-mode").value;
   var syntaxSelect = ensureRegexSyntaxSelect();
@@ -3209,7 +3212,10 @@ function automataGenerateRegex() {
             : " [Pyformlang PythonRegex]";
       var labelModeSelect = document.getElementById("automata-regex-label-mode");
       var generatedLabelMode = labelModeSelect ? labelModeSelect.value : "latex";
-      automataCreateWorkspace("From regex: " + expression + tag, generated, generated.alphabet, generatedLabelMode);
+      var workspaceName = typeof nameOverride === "string" && nameOverride
+        ? nameOverride
+        : "From regex: " + expression + tag;
+      automataCreateWorkspace(workspaceName, generated, generated.alphabet, generatedLabelMode);
       if (generated.type === "mealy" && generated.emptyWordAccepted) {
         automataStatusMessage = "Created the Mealy machine, but it cannot represent acceptance of the empty word because it emits no output before input.";
         refreshAutomataPanel(true);
@@ -3630,6 +3636,7 @@ function wireAutomataUI() {
   if (pyfomaRegexButton) pyfomaRegexButton.addEventListener("click", function () { automataShowRegex("pyfoma"); });
   theoryRegexButton.addEventListener("click", function () { automataShowRegex("theory"); });
   if (lean4RegexButton) lean4RegexButton.addEventListener("click", function () { automataShowRegex("lean4"); });
+  if (typeof wireAutomataSimulationUI === "function") wireAutomataSimulationUI();
   refreshAutomataPanel(true);
 }
 
@@ -3647,6 +3654,148 @@ function addCreditLine() {
   footer.appendChild(a);
   footer.appendChild(document.createTextNode(" in 2026"));
 }
+
+function exampleNode(name, x, y, accepting) {
+  return { text: name, x: x, y: y, isAcceptState: !!accepting, labelMode: "lean4" };
+}
+
+function exampleLink(type, nodeA, nodeB, text, options) {
+  var link = {
+    type: type,
+    text: text,
+    labelMode: "lean4",
+    parallelPart: 0.5,
+    perpendicularPart: 0,
+  };
+  if (type === "Link") {
+    link.nodeA = nodeA;
+    link.nodeB = nodeB;
+  } else {
+    link.node = nodeA;
+  }
+  return Object.assign(link, options || {});
+}
+
+function exampleStart(node) {
+  return {
+    type: "StartLink",
+    node: node,
+    text: "",
+    labelMode: "lean4",
+    deltaX: 0,
+    deltaY: -60,
+  };
+}
+
+function exampleData(type, alphabet, nodes, links) {
+  return {
+    nodes: nodes,
+    links: links,
+    pages: 1,
+    labelModeDefault: "lean4",
+    automataType: type,
+    automataAlphabet: alphabet.join(", "),
+  };
+}
+
+var FSM_EXAMPLES = [
+  {
+    name: "Even number of 1s",
+    description: "A DFA over {0, 1} accepting strings with an even number of 1s.",
+    data: exampleData("dfa", ["0", "1"], [
+      exampleNode("q₀", 240, 280, true),
+      exampleNode("q₁", 460, 280, false),
+    ], [
+      exampleStart(0),
+      exampleLink("SelfLink", 0, 0, "0", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "1"),
+      exampleLink("Link", 1, 0, "1"),
+      exampleLink("SelfLink", 1, 1, "0", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "Strings ending in 01",
+    description: "A DFA over {0, 1} accepting exactly the strings whose final two symbols are 01.",
+    data: exampleData("dfa", ["0", "1"], [
+      exampleNode("q₀", 180, 280, false),
+      exampleNode("q₁", 390, 280, false),
+      exampleNode("q₂", 600, 280, true),
+    ], [
+      exampleStart(0),
+      exampleLink("Link", 0, 1, "0"),
+      exampleLink("SelfLink", 0, 0, "1", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("SelfLink", 1, 1, "0", { anchorAngle: Math.PI / 2 }),
+      exampleLink("Link", 1, 2, "1"),
+      exampleLink("Link", 2, 1, "0"),
+      exampleLink("Link", 2, 0, "1"),
+    ]),
+  },
+  {
+    name: "Contains 101",
+    description: "A DFA over {0, 1} accepting strings that contain 101 as a substring.",
+    data: exampleData("dfa", ["0", "1"], [
+      exampleNode("q₀", 150, 320, false),
+      exampleNode("q₁", 360, 210, false),
+      exampleNode("q₂", 570, 320, false),
+      exampleNode("q₃", 780, 320, true),
+    ], [
+      exampleStart(0),
+      exampleLink("SelfLink", 0, 0, "0", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "1"),
+      exampleLink("Link", 1, 0, "1"),
+      exampleLink("Link", 1, 2, "0"),
+      exampleLink("Link", 2, 0, "0"),
+      exampleLink("Link", 2, 3, "1"),
+      exampleLink("SelfLink", 3, 3, "0, 1", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "ε-NFA for a or b",
+    description: "A small ε-NFA showing branching and automatic ε-closure during simulation.",
+    data: exampleData("nfa", ["a", "b"], [
+      exampleNode("q₀", 220, 300, false),
+      exampleNode("q₁", 440, 300, false),
+      exampleNode("q₂", 660, 300, true),
+    ], [
+      exampleStart(0),
+      exampleLink("Link", 0, 1, "ε"),
+      exampleLink("Link", 1, 2, "a, b"),
+    ]),
+  },
+  {
+    name: "Greek-symbol labels",
+    description: "A DFA using direct Unicode Greek input symbols and subscripts.",
+    data: exampleData("dfa", ["α", "β"], [
+      exampleNode("q₀", 340, 300, true),
+    ], [
+      exampleStart(0),
+      exampleLink("SelfLink", 0, 0, "α, β", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+];
+
+var FSM_REGEX_EXAMPLES = [
+  { name: "Literal: hello", regex: "hello", states: 10, transitions: 9 },
+  { name: "gray or grey", regex: "gray|grey", states: 18, transitions: 18 },
+  { name: "gr(a|e)y", regex: "gr(a|e)y", states: 12, transitions: 12 },
+  { name: "gr[ae]y", regex: "gr[ae]y", states: 12, transitions: 12 },
+  { name: "Vowel in bubble", regex: "b[aeiou]bble", states: 28, transitions: 31 },
+  { name: "Character-class ranges", regex: "[b-chm-pP]at|ot", states: 40, transitions: 47 },
+  { name: "Optional u", regex: "colou?r", states: 16, transitions: 16 },
+  { name: "Nested optional groups", regex: "rege(x(es)?|xps?)", states: 30, transitions: 32 },
+  { name: "Zero or more", regex: "go*gle", states: 12, transitions: 13 },
+  { name: "One or more", regex: "go+gle", states: 14, transitions: 15 },
+  { name: "Repeated group", regex: "g(oog)+le", states: 20, transitions: 21 },
+  { name: "Exactly three z characters", regex: "z{3}", states: 6, transitions: 5 },
+  { name: "Three to six z characters", regex: "z{3,6}", states: 24, transitions: 26 },
+  { name: "At least three z characters", regex: "z{3}z*", states: 10, transitions: 11 },
+  { name: "Escaped literal punctuation", regex: "[Bb]rainf\\*\\*k", states: 22, transitions: 22 },
+  { name: "Digit", regex: "\\d", states: 38, transitions: 46 },
+  { name: "US ZIP + 4", regex: "\\d{5}(-\\d{4})?", mode: "dfa", states: 93, transitions: 1023 },
+  { name: "11-digit number", regex: "1\\d{10}", mode: "dfa", states: 103, transitions: 1030 },
+  { name: "Integer 2 through 36", regex: "[2-9]|[12]\\d|3[0-6]", mode: "dfa", states: 28, transitions: 280 },
+  { name: "Decimal with two fractional digits", regex: "\\d+(\\.\\d\\d)?", mode: "dfa", states: 43, transitions: 473 },
+];
 
 // Export options row (under the export buttons).
 var EXPORT_STANDALONE_KEY = "fsm-export-standalone";
@@ -8331,6 +8480,260 @@ function flushHistory() {
   }
 }
 
+function automataSimulationTokenize(input, alphabet) {
+  var value = String(input == null ? "" : input);
+  if (!value.trim()) return [];
+  var symbols = (alphabet || []).filter(function (symbol) { return String(symbol).length > 0; });
+  var tokens;
+  if (/[,\r\n]/.test(value)) {
+    tokens = value.split(/[,\r\n]/).map(function (symbol) { return symbol.trim(); });
+    if (tokens.some(function (symbol) { return !symbol; })) {
+      throw new Error("Separate input symbols with commas; empty symbols are not allowed.");
+    }
+  } else {
+    var ways = new Array(value.length + 1).fill(0);
+    var choice = new Array(value.length);
+    ways[value.length] = 1;
+    for (var position = value.length - 1; position >= 0; position--) {
+      symbols.forEach(function (symbol) {
+        if (value.slice(position, position + symbol.length) !== symbol) return;
+        var following = position + symbol.length;
+        if (!ways[following]) return;
+        if (!choice[position]) choice[position] = { symbol: symbol, following: following };
+        ways[position] = Math.min(2, ways[position] + ways[following]);
+      });
+    }
+    if (!ways[0]) {
+      throw new Error("The input cannot be split into alphabet symbols. Use commas for multi-character symbols.");
+    }
+    if (ways[0] > 1) {
+      throw new Error("The input has more than one valid tokenization. Separate symbols with commas.");
+    }
+    tokens = [];
+    for (var index = 0; index < value.length;) {
+      var token = choice[index];
+      tokens.push(token.symbol);
+      index = token.following;
+    }
+  }
+  var invalid = tokens.find(function (symbol) { return symbols.indexOf(symbol) < 0; });
+  if (invalid) throw new Error("Input symbol “" + invalid + "” is outside the alphabet.");
+  return tokens;
+}
+
+function automataSimulationIsEpsilon(symbol) {
+  if (typeof automataEpsilon === "function") return automataEpsilon(symbol);
+  return ["ε", "ϵ", "λ", "epsilon", "eps", "\\epsilon", "\\varepsilon"].indexOf(
+    String(symbol == null ? "" : symbol).trim().toLowerCase(),
+  ) >= 0;
+}
+
+function automataSimulationClosure(model, stateIds) {
+  var reached = new Set(stateIds || []);
+  var queue = Array.from(reached);
+  for (var cursor = 0; cursor < queue.length; cursor++) {
+    var state = queue[cursor];
+    (model.edges || []).forEach(function (edge) {
+      if (edge.from !== state || !automataSimulationIsEpsilon(edge.symbol) || reached.has(edge.to)) return;
+      reached.add(edge.to);
+      queue.push(edge.to);
+    });
+  }
+  return Array.from(reached).sort(function (a, b) { return a - b; });
+}
+
+function automataSimulateNfa(model, input) {
+  if (!model || !Array.isArray(model.nodes) || !Array.isArray(model.edges)) {
+    throw new Error("The current machine graph is incomplete.");
+  }
+  var alphabet = Array.isArray(model.alphabet) ? model.alphabet : [];
+  var tokens = automataSimulationTokenize(input, alphabet);
+  var accepts = new Set(model.accepts || []);
+  var current = automataSimulationClosure(model, model.starts || []);
+  var steps = [{
+    index: 0,
+    symbol: null,
+    active: current,
+    transitions: [],
+  }];
+  tokens.forEach(function (symbol, index) {
+    var next = new Set();
+    var transitions = [];
+    (model.edges || []).forEach(function (edge) {
+      if (current.indexOf(edge.from) < 0 || edge.symbol !== symbol) return;
+      next.add(edge.to);
+      transitions.push({ from: edge.from, to: edge.to, symbol: symbol });
+    });
+    current = automataSimulationClosure(model, Array.from(next));
+    steps.push({
+      index: index + 1,
+      symbol: symbol,
+      active: current,
+      transitions: transitions,
+    });
+  });
+  return {
+    tokens: tokens,
+    steps: steps,
+    accepted: current.some(function (state) { return accepts.has(state); }),
+    stateNames: model.nodes.map(function (node, index) {
+      return node && node.name ? node.name : "q" + index;
+    }),
+  };
+}
+
+var automataSimulationSession = null;
+var automataSimulationNotice = "";
+var automataSimulationActiveStateIds = new Set();
+
+function automataSimulationStateNames(ids, result) {
+  return ids.map(function (id) {
+    return result.stateNames[id] || "q" + id;
+  });
+}
+
+function automataSimulationRender() {
+  var status = document.getElementById("automata-simulation-status");
+  var trace = document.getElementById("automata-simulation-trace");
+  var previous = document.getElementById("automata-simulation-previous");
+  var next = document.getElementById("automata-simulation-next");
+  var run = document.getElementById("automata-simulation-run");
+  while (trace.firstChild) trace.removeChild(trace.firstChild);
+
+  if (!automataSimulationSession) {
+    automataSimulationActiveStateIds.clear();
+    status.textContent = automataSimulationNotice || "Start a simulation to see the trace.";
+    previous.disabled = true;
+    next.disabled = true;
+    run.disabled = true;
+    return;
+  }
+
+  var session = automataSimulationSession;
+  var finalIndex = session.result.steps.length - 1;
+  var current = session.result.steps[session.step];
+  automataSimulationActiveStateIds = new Set(current.active);
+  previous.disabled = session.step === 0;
+  next.disabled = session.step >= finalIndex;
+  run.disabled = session.step >= finalIndex;
+  if (session.step === finalIndex) {
+    status.textContent = session.result.accepted
+      ? (session.result.tokens.length ? "Accepted after all input symbols." : "Accepted the empty input.")
+      : (session.result.tokens.length ? "Rejected after all input symbols." : "Rejected the empty input.");
+  } else {
+    status.textContent = session.step === 0
+      ? "Initial ε-closure."
+      : "Step " + session.step + " of " + finalIndex + " after " + JSON.stringify(current.symbol) + ".";
+  }
+  status.textContent += " Active states: " +
+    (automataSimulationStateNames(current.active, session.result).join(", ") || "none") + ".";
+
+  session.result.steps.forEach(function (step, index) {
+    var item = document.createElement("li");
+    var prefix = index === 0 ? "Start (ε-closure)" : "After " + JSON.stringify(step.symbol);
+    var activeNames = automataSimulationStateNames(step.active, session.result);
+    var transitionText = step.transitions.map(function (transition) {
+      var from = session.result.stateNames[transition.from] || "q" + transition.from;
+      var to = session.result.stateNames[transition.to] || "q" + transition.to;
+      return from + " —" + transition.symbol + "→ " + to;
+    });
+    item.textContent = prefix + ": " + (activeNames.join(", ") || "no active states") +
+      (transitionText.length ? " (" + transitionText.join("; ") + ")" : "");
+    if (index === session.step) item.setAttribute("aria-current", "step");
+    trace.appendChild(item);
+  });
+}
+
+function automataRefreshSimulationPanel(model, signature, mode) {
+  var input = document.getElementById("automata-simulation-input");
+  if (!input) return;
+  var supported = mode === "nfa" || mode === "dfa";
+  var reset = document.getElementById("automata-simulation-reset");
+  input.disabled = !supported;
+  reset.disabled = !supported;
+  if (!supported) {
+    automataSimulationSession = null;
+    automataSimulationNotice = "Simulation is available for NFA and DFA machines only.";
+  } else if (automataSimulationSession && automataSimulationSession.signature !== signature) {
+    automataSimulationSession = null;
+    automataSimulationNotice = "The machine changed. Start / reset to simulate the updated graph.";
+  }
+  automataSimulationRender();
+}
+
+function automataSimulationStart() {
+  var mode = automataSelectedType();
+  if (mode !== "nfa" && mode !== "dfa") {
+    automataSimulationNotice = "Simulation is available for NFA and DFA machines only.";
+    automataSimulationSession = null;
+    automataSimulationRender();
+    return;
+  }
+  var model = automataBuildModel();
+  var alphabet = automataAlphabet(model);
+  var alphaInput = document.getElementById("automata-alphabet");
+  var signature = JSON.stringify({
+    nodes: model.nodes,
+    starts: model.starts,
+    edges: model.edges,
+    mode: mode,
+    alpha: alphaInput ? alphaInput.value : "",
+  });
+  model.alphabet = alphabet;
+  try {
+    automataSimulationSession = {
+      result: automataSimulateNfa(model, document.getElementById("automata-simulation-input").value),
+      step: 0,
+      signature: signature,
+    };
+    automataSimulationNotice = "";
+  } catch (error) {
+    automataSimulationSession = null;
+    automataSimulationNotice = error.message;
+  }
+  automataSimulationRender();
+  if (typeof draw === "function") draw();
+}
+
+function wireAutomataSimulationUI() {
+  var reset = document.getElementById("automata-simulation-reset");
+  var previous = document.getElementById("automata-simulation-previous");
+  var next = document.getElementById("automata-simulation-next");
+  var run = document.getElementById("automata-simulation-run");
+  var input = document.getElementById("automata-simulation-input");
+  if (!reset || reset.dataset.wired) return;
+  reset.dataset.wired = "1";
+  reset.addEventListener("click", automataSimulationStart);
+  input.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      automataSimulationStart();
+    }
+  });
+  previous.addEventListener("click", function () {
+    if (!automataSimulationSession) return;
+    automataSimulationSession.step = Math.max(0, automataSimulationSession.step - 1);
+    automataSimulationRender();
+    if (typeof draw === "function") draw();
+  });
+  next.addEventListener("click", function () {
+    if (!automataSimulationSession) return;
+    automataSimulationSession.step = Math.min(
+      automataSimulationSession.result.steps.length - 1,
+      automataSimulationSession.step + 1,
+    );
+    automataSimulationRender();
+    if (typeof draw === "function") draw();
+  });
+  run.addEventListener("click", function () {
+    if (!automataSimulationSession) return;
+    automataSimulationSession.step = automataSimulationSession.result.steps.length - 1;
+    automataSimulationRender();
+    if (typeof draw === "function") draw();
+  });
+  automataSimulationRender();
+}
+
 // Global diagram style: one value for every state / arrow / label.
 // nodeRadius (defined in fsm.js) is reused for the state radius.
 var styleStateFontSize = 20; // state names
@@ -8695,7 +9098,17 @@ function prepareTylaxForLatexExport() {
 
 function wireUI() {
   var sidebarList = document.getElementById("fsm-list");
+  var exampleList = document.getElementById("example-fsm-list");
+  var yourFsmsTab = document.getElementById("tab-your-fsms");
+  var examplesTab = document.getElementById("tab-example-fsms");
+  var yourFsmsPanel = document.getElementById("your-fsms-panel");
+  var exampleFsmsPanel = document.getElementById("example-fsms-panel");
   var newBtn = document.getElementById("btn-new-fsm");
+  var selectAllBtn = document.getElementById("btn-select-all-fsms");
+  var deleteSelectedBtn = document.getElementById("btn-delete-selected-fsms");
+  var exportWorkspaceBtn = document.getElementById("btn-export-workspace");
+  var importWorkspaceBtn = document.getElementById("btn-import-workspace");
+  var importWorkspaceFile = document.getElementById("workspace-import-file");
   var undoBtn = document.getElementById("btn-undo");
   var redoBtn = document.getElementById("btn-redo");
   var clearBtn = document.getElementById("btn-clear");
@@ -8705,10 +9118,17 @@ function wireUI() {
   var latexBtn = document.getElementById("btn-latex");
   var titleEl = document.getElementById("current-fsm-name");
   var themeBtn = document.getElementById("btn-theme");
+  var selectedFsmIds = new Set();
+  var activeSidebarTab = "your";
   var allLabelModes;
 
   function switchToFsm(id) {
-    if (id === Workspace.getActiveId()) return;
+    selectedFsmIds.clear();
+    setSidebarTab("your");
+    if (id === Workspace.getActiveId()) {
+      renderSidebar();
+      return;
+    }
     flushHistory();
     saveBackup();
     Workspace.switchTo(id);
@@ -8716,6 +9136,16 @@ function wireUI() {
     History.reset(snapshotJSON());
     draw();
     updateTitle();
+  }
+
+  function setSidebarTab(tab) {
+    activeSidebarTab = tab === "examples" ? "examples" : "your";
+    var showingExamples = activeSidebarTab === "examples";
+    yourFsmsTab.setAttribute("aria-selected", String(!showingExamples));
+    examplesTab.setAttribute("aria-selected", String(showingExamples));
+    yourFsmsPanel.hidden = showingExamples;
+    exampleFsmsPanel.hidden = !showingExamples;
+    newBtn.hidden = showingExamples;
   }
 
   function promptRename(fsm) {
@@ -8727,7 +9157,9 @@ function wireUI() {
     updateTitle();
   }
 
-  function deleteFsm(fsm) {
+  function deleteFsms(fsms) {
+    var ids = fsms.map(function (fsm) { return fsm.id; });
+    if (!ids.length) return;
     // Avoid window.confirm here: browsers suppress repeated native dialogs after
     // several deletions, which made the delete buttons appear to stop working.
     var dialog = document.getElementById("delete-fsm-dialog");
@@ -8746,27 +9178,90 @@ function wireUI() {
         dialog.close("delete");
       };
     }
-    dialog.querySelector(".delete-fsm-message").textContent =
-      'Delete “' + fsm.name + '”? This cannot be undone.';
+    var deletingAll = ids.length === Workspace.list().length;
+    dialog.querySelector(".delete-fsm-message").textContent = ids.length === 1
+      ? 'Delete “' + fsms[0].name + '”? This cannot be undone.'
+      : "Delete " + ids.length + " selected FSMs? This cannot be undone." +
+        (deletingAll ? " An empty FSM will remain in the workspace." : "");
+    dialog.querySelector('[data-action="delete"]').textContent =
+      ids.length === 1 ? "Delete FSM" : "Delete " + ids.length + " FSMs";
     dialog.onclose = function () {
       if (dialog.returnValue !== "delete") return;
       // The sidebar may have changed while the confirmation was open.
-      if (!Workspace.list().some(function (item) { return item.id === fsm.id; })) return;
-      var wasActive = fsm.id === Workspace.getActiveId();
-      Workspace.remove(fsm.id);
-      if (wasActive) {
+      var existingIds = new Set(Workspace.list().map(function (item) { return item.id; }));
+      var idsToRemove = ids.filter(function (id) { return existingIds.has(id); });
+      if (!idsToRemove.length) return;
+      var activeWasRemoved = idsToRemove.indexOf(Workspace.getActiveId()) >= 0;
+      Workspace.removeMany(idsToRemove);
+      selectedFsmIds.clear();
+      renderSidebar();
+      if (activeWasRemoved) {
         restoreBackup();
         History.reset(snapshotJSON());
         draw();
       }
+      showToast("Deleted " + idsToRemove.length + (idsToRemove.length === 1 ? " FSM" : " FSMs"));
       updateTitle();
     };
     dialog.showModal();
   }
 
+  function deleteFsm(fsm) {
+    deleteFsms([fsm]);
+  }
+
+  function toggleFsmSelection(id) {
+    if (selectedFsmIds.has(id)) selectedFsmIds.delete(id);
+    else selectedFsmIds.add(id);
+    renderSidebar();
+  }
+
+  function createExample(example) {
+    flushHistory();
+    saveBackup();
+    try {
+      var id = Workspace.createWithData(example.name, example.data);
+      selectedFsmIds.clear();
+      setSidebarTab("your");
+      Workspace.switchTo(id);
+      restoreBackup();
+      History.reset(snapshotJSON());
+      draw();
+      updateTitle();
+      showToast("Added example: " + example.name);
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  }
+
+  function generateRegexExample(example) {
+    var regexInput = document.getElementById("automata-regex");
+    var modeSelect = document.getElementById("automata-regex-mode");
+    var labelModeSelect = document.getElementById("automata-regex-label-mode");
+    if (!regexInput || typeof automataGenerateRegex !== "function") {
+      showToast("Regex examples are unavailable.", "error");
+      return;
+    }
+    if ((example.states > 64 || example.transitions > 256) &&
+      !confirm("This example may create a large diagram (" + example.states + " states and " +
+        example.transitions + " transitions). Continue?")) return;
+    var syntaxSelect = ensureRegexSyntaxSelect();
+    regexInput.value = example.regex;
+    if (modeSelect) modeSelect.value = example.mode || "nfa";
+    if (labelModeSelect) labelModeSelect.value = "lean4";
+    if (syntaxSelect) syntaxSelect.value = "python";
+    selectedFsmIds.clear();
+    setSidebarTab("your");
+    automataGenerateRegex("Example: " + example.name);
+  }
+
   function renderSidebar() {
     var fsms = Workspace.list();
     var activeId = Workspace.getActiveId();
+    var existingIds = new Set(fsms.map(function (fsm) { return fsm.id; }));
+    selectedFsmIds.forEach(function (id) {
+      if (!existingIds.has(id)) selectedFsmIds.delete(id);
+    });
 
     // rebuild list
     while (sidebarList.firstChild)
@@ -8774,15 +9269,23 @@ function wireUI() {
 
     fsms.forEach(function (fsm) {
       var li = document.createElement("li");
-      li.className = fsm.id === activeId ? "active" : "";
+      var selected = selectedFsmIds.has(fsm.id);
+      li.className = (fsm.id === activeId ? "active " : "") + (selected ? "multi-selected" : "");
+      li.onclick = function (event) {
+        if (event.ctrlKey || event.metaKey) {
+          toggleFsmSelection(fsm.id);
+          return;
+        }
+        switchToFsm(fsm.id);
+      };
 
-      var name = document.createElement("span");
+      var name = document.createElement("button");
+      name.type = "button";
       name.className = "name";
       name.textContent = fsm.name;
       name.title = fsm.name;
-      name.onclick = function () {
-        switchToFsm(fsm.id);
-      };
+      name.setAttribute("aria-pressed", String(selected));
+      if (fsm.id === activeId) name.setAttribute("aria-current", "true");
       name.ondblclick = function (e) {
         e.stopPropagation();
         promptRename(fsm);
@@ -8811,6 +9314,47 @@ function wireUI() {
       li.appendChild(delBtn);
       sidebarList.appendChild(li);
     });
+
+    var allSelected = fsms.length > 0 && selectedFsmIds.size === fsms.length;
+    selectAllBtn.textContent = allSelected ? "Clear selection" : "Select all";
+    deleteSelectedBtn.disabled = selectedFsmIds.size === 0;
+    deleteSelectedBtn.textContent = selectedFsmIds.size
+      ? "Delete selected (" + selectedFsmIds.size + ")"
+      : "Delete selected";
+
+    while (exampleList.firstChild) exampleList.removeChild(exampleList.firstChild);
+    (typeof FSM_EXAMPLES === "undefined" ? [] : FSM_EXAMPLES).forEach(function (example) {
+      var li = document.createElement("li");
+      var name = document.createElement("span");
+      name.className = "name";
+      name.textContent = example.name;
+      name.title = example.description || example.name;
+      var useBtn = document.createElement("button");
+      useBtn.className = "icon";
+      useBtn.style.opacity = "0.75";
+      useBtn.title = "Add an editable copy to Your FSMs";
+      useBtn.textContent = "+";
+      useBtn.onclick = function () { createExample(example); };
+      li.appendChild(name);
+      li.appendChild(useBtn);
+      exampleList.appendChild(li);
+    });
+    (typeof FSM_REGEX_EXAMPLES === "undefined" ? [] : FSM_REGEX_EXAMPLES).forEach(function (example) {
+      var li = document.createElement("li");
+      var name = document.createElement("span");
+      name.className = "name";
+      name.textContent = example.name;
+      name.title = example.regex;
+      var useBtn = document.createElement("button");
+      useBtn.className = "icon";
+      useBtn.style.opacity = "0.75";
+      useBtn.title = "Generate an FSM from this Pyformlang PythonRegex";
+      useBtn.textContent = "+";
+      useBtn.onclick = function () { generateRegexExample(example); };
+      li.appendChild(name);
+      li.appendChild(useBtn);
+      exampleList.appendChild(li);
+    });
   }
 
   function updateTitle() {
@@ -8823,15 +9367,190 @@ function wireUI() {
     redoBtn.disabled = !History.canRedo();
   }
 
+  var pendingWorkspaceArchive = null;
+  var selectedImportMode = "append";
+  var workspaceImportDialog = null;
+  var workspaceReplaceDialog = null;
+
+  function ensureWorkspaceImportDialogs() {
+    if (workspaceImportDialog) return;
+    workspaceImportDialog = document.createElement("dialog");
+    workspaceImportDialog.id = "workspace-import-dialog";
+    workspaceImportDialog.innerHTML =
+      '<p class="workspace-import-message"></p>' +
+      '<div class="workspace-import-options" role="group" aria-label="Import behavior">' +
+      '<button type="button" data-mode="append" aria-pressed="true"><span>Append FSMs</span><span class="workspace-import-check" aria-hidden="true">✓</span><small>Keep existing FSMs and add imported ones.</small></button>' +
+      '<button type="button" data-mode="replace" aria-pressed="false"><span>Replace workspace</span><span class="workspace-import-check" aria-hidden="true" hidden>✓</span><small>Remove existing FSMs and use only the imported ones.</small></button></div>' +
+      '<p class="workspace-import-warning" hidden></p>' +
+      '<div class="delete-fsm-actions"><button type="button" data-action="cancel">Cancel</button>' +
+      '<button type="button" data-action="import">Append FSMs</button></div>';
+    document.body.appendChild(workspaceImportDialog);
+
+    workspaceReplaceDialog = document.createElement("dialog");
+    workspaceReplaceDialog.id = "workspace-replace-dialog";
+    workspaceReplaceDialog.innerHTML =
+      '<p class="delete-fsm-message"></p>' +
+      '<div class="delete-fsm-actions"><button type="button" data-action="cancel">Go back</button>' +
+      '<button type="button" data-action="replace">Replace workspace</button></div>';
+    document.body.appendChild(workspaceReplaceDialog);
+
+    workspaceImportDialog.querySelectorAll("[data-mode]").forEach(function (button) {
+      button.onclick = function () {
+        selectedImportMode = button.getAttribute("data-mode");
+        workspaceImportDialog.querySelectorAll("[data-mode]").forEach(function (option) {
+          var selected = option === button;
+          option.setAttribute("aria-pressed", String(selected));
+          option.querySelector(".workspace-import-check").hidden = !selected;
+        });
+        var warning = workspaceImportDialog.querySelector(".workspace-import-warning");
+        warning.hidden = selectedImportMode !== "replace";
+        var currentCount = Workspace.list().length;
+        warning.textContent = "Replacing permanently removes " + currentCount +
+          (currentCount === 1 ? " current FSM. " : " current FSMs. ") + "This cannot be undone.";
+        workspaceImportDialog.querySelector('[data-action="import"]').textContent =
+          selectedImportMode === "replace" ? "Review replacement…" : "Append FSMs";
+      };
+    });
+    workspaceImportDialog.querySelector('[data-action="cancel"]').onclick = function () {
+      pendingWorkspaceArchive = null;
+      workspaceImportDialog.close("cancel");
+    };
+    workspaceImportDialog.addEventListener("close", function () {
+      if (!workspaceImportDialog.returnValue || workspaceImportDialog.returnValue === "cancel") {
+        pendingWorkspaceArchive = null;
+      }
+    });
+    workspaceReplaceDialog.querySelector('[data-action="cancel"]').onclick = function () {
+      workspaceReplaceDialog.close("cancel");
+    };
+    workspaceReplaceDialog.querySelector('[data-action="replace"]').onclick = function () {
+      performWorkspaceImport("replace");
+    };
+    workspaceImportDialog.querySelector('[data-action="import"]').onclick = function () {
+      if (selectedImportMode === "replace") {
+        var importedCount = pendingWorkspaceArchive && Array.isArray(pendingWorkspaceArchive.fsms)
+          ? pendingWorkspaceArchive.fsms.length
+          : 0;
+        var currentCount = Workspace.list().length;
+        workspaceReplaceDialog.querySelector(".delete-fsm-message").textContent =
+          "Replace " + currentCount + (currentCount === 1 ? " current FSM" : " current FSMs") +
+          " with " + importedCount + (importedCount === 1 ? " imported FSM" : " imported FSMs") +
+          "? This cannot be undone.";
+        workspaceReplaceDialog.returnValue = "";
+        workspaceReplaceDialog.showModal();
+      } else {
+        performWorkspaceImport("append");
+      }
+    };
+  }
+
+  function performWorkspaceImport(mode) {
+    try {
+      if (!pendingWorkspaceArchive) throw new Error("Choose a workspace JSON file first.");
+      var count = Workspace.importAll(pendingWorkspaceArchive, mode);
+      pendingWorkspaceArchive = null;
+      selectedFsmIds.clear();
+      setSidebarTab("your");
+      if (workspaceReplaceDialog.open) workspaceReplaceDialog.close("imported");
+      if (workspaceImportDialog.open) workspaceImportDialog.close("imported");
+      if (mode === "replace") {
+        restoreBackup();
+        History.reset(snapshotJSON());
+        draw();
+        updateTitle();
+      }
+      showToast(mode === "replace"
+        ? "Replaced workspace with " + count + (count === 1 ? " FSM" : " FSMs")
+        : "Imported " + count + (count === 1 ? " FSM; existing FSMs were kept." : " FSMs; existing FSMs were kept."));
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  }
+
+  function openWorkspaceImportDialog(file, archive) {
+    ensureWorkspaceImportDialogs();
+    pendingWorkspaceArchive = archive;
+    selectedImportMode = "append";
+    var importedCount = Array.isArray(archive.fsms) ? archive.fsms.length : 0;
+    workspaceImportDialog.querySelector(".workspace-import-message").textContent =
+      "Import " + importedCount + (importedCount === 1 ? " FSM" : " FSMs") +
+      " from “" + file.name + "”. Choose what to do with your current workspace.";
+    workspaceImportDialog.querySelectorAll("[data-mode]").forEach(function (button) {
+      var selected = button.getAttribute("data-mode") === "append";
+      button.setAttribute("aria-pressed", String(selected));
+      button.querySelector(".workspace-import-check").hidden = !selected;
+    });
+    workspaceImportDialog.querySelector(".workspace-import-warning").hidden = true;
+    workspaceImportDialog.querySelector('[data-action="import"]').textContent = "Append FSMs";
+    workspaceImportDialog.returnValue = "";
+    workspaceImportDialog.showModal();
+  }
+
   newBtn.onclick = function () {
     flushHistory();
     saveBackup();
+    selectedFsmIds.clear();
+    setSidebarTab("your");
     var id = Workspace.create();
     Workspace.switchTo(id);
     restoreBackup();
     History.reset(snapshotJSON());
     draw();
     updateTitle();
+  };
+
+  yourFsmsTab.onclick = function () {
+    setSidebarTab("your");
+  };
+  examplesTab.onclick = function () {
+    setSidebarTab("examples");
+  };
+  selectAllBtn.onclick = function () {
+    var fsms = Workspace.list();
+    if (fsms.length && selectedFsmIds.size === fsms.length) {
+      selectedFsmIds.clear();
+    } else {
+      fsms.forEach(function (fsm) { selectedFsmIds.add(fsm.id); });
+    }
+    renderSidebar();
+  };
+  deleteSelectedBtn.onclick = function () {
+    var selected = Workspace.list().filter(function (fsm) { return selectedFsmIds.has(fsm.id); });
+    deleteFsms(selected);
+  };
+  exportWorkspaceBtn.onclick = function () {
+    try {
+      var archive = Workspace.exportAll();
+      if (!downloadBlob("fsm-workspace.json", JSON.stringify(archive, null, 2), "application/json;charset=utf-8")) {
+        throw new Error("The workspace file could not be downloaded.");
+      }
+      showToast("Exported " + archive.fsms.length + (archive.fsms.length === 1 ? " FSM" : " FSMs"));
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  };
+  importWorkspaceBtn.onclick = function () {
+    importWorkspaceFile.click();
+  };
+  importWorkspaceFile.onchange = function () {
+    var file = importWorkspaceFile.files && importWorkspaceFile.files[0];
+    importWorkspaceFile.value = "";
+    if (!file) return;
+    if (!/\.json$/i.test(file.name)) {
+      showToast("Choose a workspace .json file.", "error");
+      return;
+    }
+    file.text().then(function (text) {
+      var archive;
+      try {
+        archive = JSON.parse(text);
+      } catch (error) {
+        throw new Error("The workspace file is not valid JSON.");
+      }
+      openWorkspaceImportDialog(file, archive);
+    }).catch(function (error) {
+      showToast(error.message || "Could not read the workspace file.", "error");
+    });
   };
 
   undoBtn.onclick = function () {
@@ -8910,6 +9629,7 @@ function wireUI() {
   });
   History.onChange(updateToolbar);
 
+  setSidebarTab("your");
   renderSidebar();
   updateTitle();
   updateToolbar();
@@ -8961,7 +9681,9 @@ var Workspace = (function () {
   function safeSet(key, val) {
     try {
       localStorage.setItem(key, val);
+      return true;
     } catch (e) {}
+    return false;
   }
 
   function safeRemove(key) {
@@ -8981,7 +9703,7 @@ var Workspace = (function () {
   }
 
   function saveMeta() {
-    safeSet(WORKSPACE_KEY, JSON.stringify(meta));
+    return safeSet(WORKSPACE_KEY, JSON.stringify(meta));
   }
 
   function readData(id) {
@@ -8995,7 +9717,53 @@ var Workspace = (function () {
   }
 
   function writeData(id, data) {
-    safeSet(dataKey(id), JSON.stringify(data));
+    return safeSet(dataKey(id), JSON.stringify(data));
+  }
+
+  function dataProblem(data) {
+    if (!data || !Array.isArray(data.nodes) || !Array.isArray(data.links)) {
+      return "Each FSM must contain nodes and links.";
+    }
+    function validNodeIndex(index) {
+      return Number.isInteger(index) && index >= 0 && index < data.nodes.length;
+    }
+    for (var i = 0; i < data.nodes.length; i++) {
+      var node = data.nodes[i];
+      if (!node || !Number.isFinite(node.x) || !Number.isFinite(node.y)) {
+        return "Each state must have finite canvas coordinates.";
+      }
+    }
+    for (var i = 0; i < data.links.length; i++) {
+      var link = data.links[i];
+      if (!link || ["Link", "SelfLink", "StartLink"].indexOf(link.type) < 0) {
+        return "An arrow has an unsupported type.";
+      }
+      if (link.type === "Link") {
+        if (!validNodeIndex(link.nodeA) || !validNodeIndex(link.nodeB)) {
+          return "An arrow points to a state that does not exist.";
+        }
+      } else if (!validNodeIndex(link.node)) {
+        return "An arrow points to a state that does not exist.";
+      }
+      if (link.curvePoints != null && (!Array.isArray(link.curvePoints) ||
+        link.curvePoints.some(function (point) {
+          return !point || !Number.isFinite(point.t) || !Number.isFinite(point.perpendicular);
+        }))) {
+        return "An arrow has invalid curve data.";
+      }
+    }
+    return null;
+  }
+
+  function uniqueName(name, reserved) {
+    var base = String(name || "").trim() || "FSM";
+    var candidate = base;
+    var suffix = 2;
+    while (reserved.has(candidate.toLowerCase())) {
+      candidate = base + " (" + suffix++ + ")";
+    }
+    reserved.add(candidate.toLowerCase());
+    return candidate;
   }
 
   function migrate() {
@@ -9101,6 +9869,88 @@ var Workspace = (function () {
       notify();
       return id;
     },
+    createWithData: function (name, data) {
+      var problem = dataProblem(data);
+      if (problem) throw new Error(problem);
+      var id = uuid();
+      var now = Date.now();
+      var fsm = {
+        id: id,
+        name: name || "FSM " + (meta.fsms.length + 1),
+        createdAt: now,
+        updatedAt: now,
+      };
+      if (!writeData(id, data)) throw new Error("Could not save the FSM in browser storage.");
+      meta.fsms.push(fsm);
+      if (!saveMeta()) {
+        meta.fsms.pop();
+        safeRemove(dataKey(id));
+        throw new Error("Could not update the workspace in browser storage.");
+      }
+      notify();
+      return id;
+    },
+    exportAll: function () {
+      return {
+        format: "fsm-workspace",
+        version: 1,
+        fsms: meta.fsms.map(function (fsm) {
+          return { name: fsm.name, data: readData(fsm.id) };
+        }),
+      };
+    },
+    importAll: function (archive, mode) {
+      if (!archive || archive.format !== "fsm-workspace" || archive.version !== 1 ||
+        !Array.isArray(archive.fsms) || !archive.fsms.length) {
+        throw new Error("This is not a supported FSM workspace JSON file.");
+      }
+      mode = mode || "append";
+      if (mode !== "append" && mode !== "replace") {
+        throw new Error("Choose whether to append or replace the workspace.");
+      }
+      var previousFsms = meta.fsms;
+      var previousActiveId = meta.activeId;
+      var reserved = new Set((mode === "append" ? meta.fsms : []).map(function (fsm) {
+        return fsm.name.toLowerCase();
+      }));
+      var imported = archive.fsms.map(function (entry) {
+        if (!entry || typeof entry.name !== "string") {
+          throw new Error("Every imported FSM must have a name.");
+        }
+        var problem = dataProblem(entry.data);
+        if (problem) throw new Error(problem);
+        return {
+          id: uuid(),
+          name: uniqueName(entry.name, reserved),
+          data: JSON.parse(JSON.stringify(entry.data)),
+        };
+      });
+      var now = Date.now();
+      var records = imported.map(function (entry) {
+        return { id: entry.id, name: entry.name, createdAt: now, updatedAt: now };
+      });
+      var writtenIds = [];
+      for (var i = 0; i < imported.length; i++) {
+        if (!writeData(imported[i].id, imported[i].data)) {
+          writtenIds.forEach(function (id) { safeRemove(dataKey(id)); });
+          throw new Error("Could not save the imported FSMs in browser storage.");
+        }
+        writtenIds.push(imported[i].id);
+      }
+      meta.fsms = (mode === "replace" ? [] : previousFsms).concat(records);
+      if (mode === "replace") meta.activeId = records[0].id;
+      if (!saveMeta()) {
+        meta.fsms = previousFsms;
+        meta.activeId = previousActiveId;
+        writtenIds.forEach(function (id) { safeRemove(dataKey(id)); });
+        throw new Error("Could not update the workspace in browser storage.");
+      }
+      if (mode === "replace") {
+        previousFsms.forEach(function (fsm) { safeRemove(dataKey(fsm.id)); });
+      }
+      notify();
+      return records.length;
+    },
     rename: function (id, name) {
       var fsm = findFsm(id);
       if (!fsm) return;
@@ -9123,6 +9973,21 @@ var Workspace = (function () {
       ensureNonEmpty();
       saveMeta();
       notify();
+    },
+    removeMany: function (ids) {
+      var requested = new Set(ids || []);
+      var removed = meta.fsms.filter(function (fsm) { return requested.has(fsm.id); });
+      if (!removed.length) return 0;
+      var remaining = meta.fsms.filter(function (fsm) { return !requested.has(fsm.id); });
+      removed.forEach(function (fsm) { safeRemove(dataKey(fsm.id)); });
+      meta.fsms = remaining;
+      if (removed.some(function (fsm) { return fsm.id === meta.activeId; })) {
+        meta.activeId = remaining.length ? remaining[0].id : null;
+      }
+      ensureNonEmpty();
+      saveMeta();
+      notify();
+      return removed.length;
     },
     switchTo: function (id) {
       if (!findFsm(id)) return;
@@ -9684,6 +10549,22 @@ Node.prototype.setAnchorPoint = function (x, y) {
 };
 
 Node.prototype.draw = function (c) {
+  var simulationIndex = typeof nodes !== "undefined" ? nodes.indexOf(this) : -1;
+  if (simulationIndex >= 0 && typeof automataSimulationActiveStateIds !== "undefined" &&
+    automataSimulationActiveStateIds.has(simulationIndex)) {
+    var accent = "#2563eb";
+    if (typeof getComputedStyle === "function" && typeof document !== "undefined") {
+      accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || accent;
+    }
+    c.save();
+    c.strokeStyle = accent;
+    c.lineWidth = Math.max(2, c.lineWidth || 1);
+    c.beginPath();
+    c.arc(this.x, this.y, nodeRadius + 4, 0, 2 * Math.PI, false);
+    c.stroke();
+    c.restore();
+  }
+
   // draw the circle
   c.beginPath();
   c.arc(this.x, this.y, nodeRadius, 0, 2 * Math.PI, false);

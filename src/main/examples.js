@@ -1,0 +1,141 @@
+function exampleNode(name, x, y, accepting) {
+  return { text: name, x: x, y: y, isAcceptState: !!accepting, labelMode: "lean4" };
+}
+
+function exampleLink(type, nodeA, nodeB, text, options) {
+  var link = {
+    type: type,
+    text: text,
+    labelMode: "lean4",
+    parallelPart: 0.5,
+    perpendicularPart: 0,
+  };
+  if (type === "Link") {
+    link.nodeA = nodeA;
+    link.nodeB = nodeB;
+  } else {
+    link.node = nodeA;
+  }
+  return Object.assign(link, options || {});
+}
+
+function exampleStart(node) {
+  return {
+    type: "StartLink",
+    node: node,
+    text: "",
+    labelMode: "lean4",
+    deltaX: 0,
+    deltaY: -60,
+  };
+}
+
+function exampleData(type, alphabet, nodes, links) {
+  return {
+    nodes: nodes,
+    links: links,
+    pages: 1,
+    labelModeDefault: "lean4",
+    automataType: type,
+    automataAlphabet: alphabet.join(", "),
+  };
+}
+
+var FSM_EXAMPLES = [
+  {
+    name: "Even number of 1s",
+    description: "A DFA over {0, 1} accepting strings with an even number of 1s.",
+    data: exampleData("dfa", ["0", "1"], [
+      exampleNode("q₀", 240, 280, true),
+      exampleNode("q₁", 460, 280, false),
+    ], [
+      exampleStart(0),
+      exampleLink("SelfLink", 0, 0, "0", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "1"),
+      exampleLink("Link", 1, 0, "1"),
+      exampleLink("SelfLink", 1, 1, "0", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "Strings ending in 01",
+    description: "A DFA over {0, 1} accepting exactly the strings whose final two symbols are 01.",
+    data: exampleData("dfa", ["0", "1"], [
+      exampleNode("q₀", 180, 280, false),
+      exampleNode("q₁", 390, 280, false),
+      exampleNode("q₂", 600, 280, true),
+    ], [
+      exampleStart(0),
+      exampleLink("Link", 0, 1, "0"),
+      exampleLink("SelfLink", 0, 0, "1", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("SelfLink", 1, 1, "0", { anchorAngle: Math.PI / 2 }),
+      exampleLink("Link", 1, 2, "1"),
+      exampleLink("Link", 2, 1, "0"),
+      exampleLink("Link", 2, 0, "1"),
+    ]),
+  },
+  {
+    name: "Contains 101",
+    description: "A DFA over {0, 1} accepting strings that contain 101 as a substring.",
+    data: exampleData("dfa", ["0", "1"], [
+      exampleNode("q₀", 150, 320, false),
+      exampleNode("q₁", 360, 210, false),
+      exampleNode("q₂", 570, 320, false),
+      exampleNode("q₃", 780, 320, true),
+    ], [
+      exampleStart(0),
+      exampleLink("SelfLink", 0, 0, "0", { anchorAngle: -Math.PI / 2 }),
+      exampleLink("Link", 0, 1, "1"),
+      exampleLink("Link", 1, 0, "1"),
+      exampleLink("Link", 1, 2, "0"),
+      exampleLink("Link", 2, 0, "0"),
+      exampleLink("Link", 2, 3, "1"),
+      exampleLink("SelfLink", 3, 3, "0, 1", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+  {
+    name: "ε-NFA for a or b",
+    description: "A small ε-NFA showing branching and automatic ε-closure during simulation.",
+    data: exampleData("nfa", ["a", "b"], [
+      exampleNode("q₀", 220, 300, false),
+      exampleNode("q₁", 440, 300, false),
+      exampleNode("q₂", 660, 300, true),
+    ], [
+      exampleStart(0),
+      exampleLink("Link", 0, 1, "ε"),
+      exampleLink("Link", 1, 2, "a, b"),
+    ]),
+  },
+  {
+    name: "Greek-symbol labels",
+    description: "A DFA using direct Unicode Greek input symbols and subscripts.",
+    data: exampleData("dfa", ["α", "β"], [
+      exampleNode("q₀", 340, 300, true),
+    ], [
+      exampleStart(0),
+      exampleLink("SelfLink", 0, 0, "α, β", { anchorAngle: -Math.PI / 2 }),
+    ]),
+  },
+];
+
+var FSM_REGEX_EXAMPLES = [
+  { name: "Literal: hello", regex: "hello", states: 10, transitions: 9 },
+  { name: "gray or grey", regex: "gray|grey", states: 18, transitions: 18 },
+  { name: "gr(a|e)y", regex: "gr(a|e)y", states: 12, transitions: 12 },
+  { name: "gr[ae]y", regex: "gr[ae]y", states: 12, transitions: 12 },
+  { name: "Vowel in bubble", regex: "b[aeiou]bble", states: 28, transitions: 31 },
+  { name: "Character-class ranges", regex: "[b-chm-pP]at|ot", states: 40, transitions: 47 },
+  { name: "Optional u", regex: "colou?r", states: 16, transitions: 16 },
+  { name: "Nested optional groups", regex: "rege(x(es)?|xps?)", states: 30, transitions: 32 },
+  { name: "Zero or more", regex: "go*gle", states: 12, transitions: 13 },
+  { name: "One or more", regex: "go+gle", states: 14, transitions: 15 },
+  { name: "Repeated group", regex: "g(oog)+le", states: 20, transitions: 21 },
+  { name: "Exactly three z characters", regex: "z{3}", states: 6, transitions: 5 },
+  { name: "Three to six z characters", regex: "z{3,6}", states: 24, transitions: 26 },
+  { name: "At least three z characters", regex: "z{3}z*", states: 10, transitions: 11 },
+  { name: "Escaped literal punctuation", regex: "[Bb]rainf\\*\\*k", states: 22, transitions: 22 },
+  { name: "Digit", regex: "\\d", states: 38, transitions: 46 },
+  { name: "US ZIP + 4", regex: "\\d{5}(-\\d{4})?", mode: "dfa", states: 93, transitions: 1023 },
+  { name: "11-digit number", regex: "1\\d{10}", mode: "dfa", states: 103, transitions: 1030 },
+  { name: "Integer 2 through 36", regex: "[2-9]|[12]\\d|3[0-6]", mode: "dfa", states: 28, transitions: 280 },
+  { name: "Decimal with two fractional digits", regex: "\\d+(\\.\\d\\d)?", mode: "dfa", states: 43, transitions: 473 },
+];

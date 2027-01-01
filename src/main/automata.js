@@ -316,6 +316,9 @@ function refreshAutomataPanel(force, manualValidationRequest) {
   var mode = document.getElementById("automata-type").value;
   var alphaInputEl = document.getElementById("automata-alphabet");
   var signature = JSON.stringify({ nodes: model.nodes, starts: model.starts, edges: model.edges, mode: mode, alpha: alphaInputEl ? alphaInputEl.value : "" });
+  if (typeof automataRefreshSimulationPanel === "function") {
+    automataRefreshSimulationPanel(model, signature, mode);
+  }
   var signatureChanged = signature !== automataPanelSignature;
   if (!force && !signatureChanged) return;
   if (manualValidationRequest) automataManualValidationVisible = true;
@@ -945,7 +948,7 @@ function automataVerifyRegexWithLean() {
     });
 }
 
-function automataGenerateRegex() {
+function automataGenerateRegex(nameOverride) {
   var input = document.getElementById("automata-regex");
   var mode = document.getElementById("automata-regex-mode").value;
   var syntaxSelect = ensureRegexSyntaxSelect();
@@ -970,7 +973,10 @@ function automataGenerateRegex() {
             : " [Pyformlang PythonRegex]";
       var labelModeSelect = document.getElementById("automata-regex-label-mode");
       var generatedLabelMode = labelModeSelect ? labelModeSelect.value : "latex";
-      automataCreateWorkspace("From regex: " + expression + tag, generated, generated.alphabet, generatedLabelMode);
+      var workspaceName = typeof nameOverride === "string" && nameOverride
+        ? nameOverride
+        : "From regex: " + expression + tag;
+      automataCreateWorkspace(workspaceName, generated, generated.alphabet, generatedLabelMode);
       if (generated.type === "mealy" && generated.emptyWordAccepted) {
         automataStatusMessage = "Created the Mealy machine, but it cannot represent acceptance of the empty word because it emits no output before input.";
         refreshAutomataPanel(true);
@@ -1391,5 +1397,6 @@ function wireAutomataUI() {
   if (pyfomaRegexButton) pyfomaRegexButton.addEventListener("click", function () { automataShowRegex("pyfoma"); });
   theoryRegexButton.addEventListener("click", function () { automataShowRegex("theory"); });
   if (lean4RegexButton) lean4RegexButton.addEventListener("click", function () { automataShowRegex("lean4"); });
+  if (typeof wireAutomataSimulationUI === "function") wireAutomataSimulationUI();
   refreshAutomataPanel(true);
 }

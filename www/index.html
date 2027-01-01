@@ -209,6 +209,32 @@
       background: var(--accent-hover);
     }
 
+    .sidebar-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .sidebar-tabs button,
+    .workspace-actions button,
+    .workspace-selection-actions button {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      color: var(--text);
+      background: var(--surface);
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .sidebar-tabs button[aria-selected="true"] {
+      border-color: var(--accent);
+      color: var(--accent-text);
+      background: var(--accent);
+    }
+
     .fsm-list {
       list-style: none;
       margin: 0;
@@ -240,12 +266,31 @@
       background: var(--accent);
     }
 
+    .fsm-list li.multi-selected:not(.active) {
+      box-shadow: inset 0 0 0 2px var(--accent);
+    }
+
+    .fsm-list li.multi-selected.active {
+      box-shadow: inset 0 0 0 2px var(--accent-text);
+    }
+
     .fsm-list .name {
       flex: 1;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       font-size: 13px;
+    }
+
+    .fsm-list button.name {
+      border: 0;
+      padding: 0;
+      color: inherit;
+      background: transparent;
+      font: inherit;
+      font-size: 13px;
+      text-align: left;
+      cursor: pointer;
     }
 
     .fsm-list button.icon {
@@ -277,7 +322,39 @@
       background: var(--icon-hover-bg-on-accent);
     }
 
-    #delete-fsm-dialog {
+    .sidebar-note {
+      margin: 4px 0 8px;
+      color: var(--text-muted);
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
+    .workspace-selection-actions,
+    .workspace-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .workspace-actions button,
+    .workspace-selection-actions button {
+      flex: 1;
+    }
+
+    .workspace-actions button:disabled,
+    .workspace-selection-actions button:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+
+    .workspace-selection-actions button[data-action="delete"] {
+      border-color: #b42318;
+      color: #b42318;
+    }
+
+    #delete-fsm-dialog,
+    #workspace-import-dialog,
+    #workspace-replace-dialog {
       width: min(360px, calc(100vw - 40px));
       border: 1px solid var(--border-strong);
       border-radius: 8px;
@@ -287,12 +364,63 @@
       box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
     }
 
-    #delete-fsm-dialog::backdrop {
+    #delete-fsm-dialog::backdrop,
+    #workspace-import-dialog::backdrop,
+    #workspace-replace-dialog::backdrop {
       background: rgba(0, 0, 0, 0.55);
     }
 
     .delete-fsm-message {
       margin: 0 0 20px;
+    }
+
+    .workspace-import-message {
+      margin: 0 0 12px;
+    }
+
+    .workspace-import-options {
+      display: grid;
+      gap: 8px;
+      margin: 0 0 14px;
+    }
+
+    .workspace-import-options button {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 2px 10px;
+      padding: 9px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      background: var(--surface);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .workspace-import-options button[aria-pressed="true"] {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+
+    .workspace-import-options small {
+      grid-column: 1;
+      color: var(--text-muted);
+      font-size: 11px;
+    }
+
+    .workspace-import-check {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      align-self: center;
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .workspace-import-warning {
+      margin: 0 0 14px;
+      color: #b42318;
+      font-size: 12px;
     }
 
     .delete-fsm-actions {
@@ -402,6 +530,25 @@
       display: grid;
       gap: 6px;
       font-size: 12px;
+    }
+
+    .simulation-trace {
+      margin: 6px 0 0;
+      padding-left: 24px;
+      max-height: 220px;
+      overflow-y: auto;
+      font-size: 11px;
+    }
+
+    .simulation-trace li {
+      padding: 3px 5px;
+      border-radius: 4px;
+      overflow-wrap: anywhere;
+    }
+
+    .simulation-trace li[aria-current="step"] {
+      color: var(--accent-text);
+      background: var(--accent);
     }
 
     .analysis-item {
@@ -834,7 +981,29 @@
           + New
         </button>
       </div>
-      <ul class="fsm-list" id="fsm-list"></ul>
+      <nav class="sidebar-tabs" role="tablist" aria-label="FSM collections">
+        <button id="tab-your-fsms" type="button" role="tab" aria-selected="true"
+          aria-controls="your-fsms-panel">Your FSMs</button>
+        <button id="tab-example-fsms" type="button" role="tab" aria-selected="false"
+          aria-controls="example-fsms-panel">Examples</button>
+      </nav>
+      <section id="your-fsms-panel" role="tabpanel" aria-labelledby="tab-your-fsms">
+        <ul class="fsm-list" id="fsm-list" aria-label="Your FSMs"></ul>
+        <div class="workspace-selection-actions">
+          <button id="btn-select-all-fsms" type="button">Select all</button>
+          <button id="btn-delete-selected-fsms" type="button" data-action="delete" disabled>Delete selected</button>
+        </div>
+        <div class="workspace-actions">
+          <button id="btn-export-workspace" type="button">Export all (.json)</button>
+          <button id="btn-import-workspace" type="button">Import JSON</button>
+          <input id="workspace-import-file" type="file" accept=".json,application/json" hidden />
+        </div>
+        <div class="sidebar-note">Workspace JSON includes all your FSMs and is separate from per-diagram exports. Import appends by default; replacing requires confirmation.</div>
+      </section>
+      <section id="example-fsms-panel" role="tabpanel" aria-labelledby="tab-example-fsms" hidden>
+        <div class="sidebar-note">Choose an example to add an editable copy to Your FSMs. Regex examples use whole-input matching; large diagrams ask before generation. Anchors are literal here, <code>mi.....ft</code> exceeds the 512-state limit, and patterns with alphabet symbols the comma-delimited field cannot represent (such as a literal comma or control characters) are omitted.</div>
+        <ul class="fsm-list" id="example-fsm-list" aria-label="Example FSMs"></ul>
+      </section>
     </aside>
 
     <section class="canvas-area">
@@ -901,6 +1070,8 @@
               Move the last handle to the page fragment where the arrowhead should land</li>
             <li><b>Move an arrow's label:</b> select the arrow, then alt-drag (alt-double-click resets it)</li>
             <li><b>Clear selection:</b> press Escape</li>
+            <li><b>Manage FSMs:</b> use the Your FSMs and Examples tabs. Ctrl/Cmd-click FSMs to select several, or use Select all; Delete selected asks for confirmation and keeps one empty FSM if you remove everything.</li>
+            <li><b>Import/export a workspace:</b> use the JSON buttons below Your FSMs. Export all saves one JSON file; import appends by default, or replace the current workspace after a separate confirmation. This is separate from per-diagram exports.</li>
           </ul>
           <ul>
             <li><b>Create a new FSM from a regex:</b> in <i>Machine properties</i>, enter a regex under <i>Regex →
@@ -931,6 +1102,10 @@
             <li><b>Multi-select states:</b> drag a rectangle on empty canvas (or press <kbd>Cmd/Ctrl</kbd>+<kbd>A</kbd>)
               to select multiple states, then drag any selected state to move them together, double-click to toggle
               accept, or press <kbd>Delete</kbd> to remove them all</li>
+            <li><b>Simulate an NFA/DFA:</b> in <i>Machine properties</i>, enter an input under <i>Simulate input</i>,
+              then use Start / reset, Previous, Next, or Run. One-character symbols can be typed together; separate
+              multi-character symbols with commas. ε-closures are automatic, and active states are highlighted on the
+              canvas.</li>
             <li>
               <b>Delete something:</b> select it, press <kbd>Delete</kbd> or
               <kbd>Cmd/Ctrl</kbd>+<kbd>⌫</kbd>
@@ -1165,6 +1340,22 @@
       </div>
       <div class="analysis-summary" id="automata-summary">Read the current states and arrows.</div>
       <div class="analysis-results" id="automata-results" aria-live="polite"></div>
+      <hr class="analysis-separator" />
+      <h3>Simulate input (NFA / DFA)</h3>
+      <div class="analysis-controls">
+        <label>Input symbols
+          <input id="automata-simulation-input" type="text" placeholder="101 or ab, token" autocomplete="off" />
+        </label>
+        <div class="analysis-muted">Enter one-character symbols as text, or separate multi-character symbols with commas. ε-transitions are followed automatically.</div>
+        <div class="analysis-actions">
+          <button id="automata-simulation-reset" type="button">Start / reset</button>
+          <button id="automata-simulation-previous" type="button" disabled>Previous</button>
+          <button id="automata-simulation-next" type="button" disabled>Next</button>
+          <button id="automata-simulation-run" type="button" disabled>Run</button>
+        </div>
+        <div class="analysis-muted" id="automata-simulation-status" role="status" aria-live="polite">Start a simulation to see the trace.</div>
+        <ol class="simulation-trace" id="automata-simulation-trace"></ol>
+      </div>
       <hr class="analysis-separator" />
       <h3>Regex → automaton</h3>
       <div class="analysis-controls">

@@ -19,6 +19,22 @@ Node.prototype.setAnchorPoint = function (x, y) {
 };
 
 Node.prototype.draw = function (c) {
+  var simulationIndex = typeof nodes !== "undefined" ? nodes.indexOf(this) : -1;
+  if (simulationIndex >= 0 && typeof automataSimulationActiveStateIds !== "undefined" &&
+    automataSimulationActiveStateIds.has(simulationIndex)) {
+    var accent = "#2563eb";
+    if (typeof getComputedStyle === "function" && typeof document !== "undefined") {
+      accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || accent;
+    }
+    c.save();
+    c.strokeStyle = accent;
+    c.lineWidth = Math.max(2, c.lineWidth || 1);
+    c.beginPath();
+    c.arc(this.x, this.y, nodeRadius + 4, 0, 2 * Math.PI, false);
+    c.stroke();
+    c.restore();
+  }
+
   // draw the circle
   c.beginPath();
   c.arc(this.x, this.y, nodeRadius, 0, 2 * Math.PI, false);

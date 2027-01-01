@@ -3,7 +3,17 @@
 
 function wireUI() {
   var sidebarList = document.getElementById("fsm-list");
+  var exampleList = document.getElementById("example-fsm-list");
+  var yourFsmsTab = document.getElementById("tab-your-fsms");
+  var examplesTab = document.getElementById("tab-example-fsms");
+  var yourFsmsPanel = document.getElementById("your-fsms-panel");
+  var exampleFsmsPanel = document.getElementById("example-fsms-panel");
   var newBtn = document.getElementById("btn-new-fsm");
+  var selectAllBtn = document.getElementById("btn-select-all-fsms");
+  var deleteSelectedBtn = document.getElementById("btn-delete-selected-fsms");
+  var exportWorkspaceBtn = document.getElementById("btn-export-workspace");
+  var importWorkspaceBtn = document.getElementById("btn-import-workspace");
+  var importWorkspaceFile = document.getElementById("workspace-import-file");
   var undoBtn = document.getElementById("btn-undo");
   var redoBtn = document.getElementById("btn-redo");
   var clearBtn = document.getElementById("btn-clear");
@@ -13,10 +23,17 @@ function wireUI() {
   var latexBtn = document.getElementById("btn-latex");
   var titleEl = document.getElementById("current-fsm-name");
   var themeBtn = document.getElementById("btn-theme");
+  var selectedFsmIds = new Set();
+  var activeSidebarTab = "your";
   var allLabelModes;
 
   function switchToFsm(id) {
-    if (id === Workspace.getActiveId()) return;
+    selectedFsmIds.clear();
+    setSidebarTab("your");
+    if (id === Workspace.getActiveId()) {
+      renderSidebar();
+      return;
+    }
     flushHistory();
     saveBackup();
     Workspace.switchTo(id);
@@ -24,6 +41,16 @@ function wireUI() {
     History.reset(snapshotJSON());
     draw();
     updateTitle();
+  }
+
+  function setSidebarTab(tab) {
+    activeSidebarTab = tab === "examples" ? "examples" : "your";
+    var showingExamples = activeSidebarTab === "examples";
+    yourFsmsTab.setAttribute("aria-selected", String(!showingExamples));
+    examplesTab.setAttribute("aria-selected", String(showingExamples));
+    yourFsmsPanel.hidden = showingExamples;
+    exampleFsmsPanel.hidden = !showingExamples;
+    newBtn.hidden = showingExamples;
   }
 
   function promptRename(fsm) {
@@ -35,7 +62,9 @@ function wireUI() {
     updateTitle();
   }
 
-  function deleteFsm(fsm) {
+  function deleteFsms(fsms) {
+    var ids = fsms.map(function (fsm) { return fsm.id; });
+    if (!ids.length) return;
     // Avoid window.confirm here: browsers suppress repeated native dialogs after
     // several deletions, which made the delete buttons appear to stop working.
     var dialog = document.getElementById("delete-fsm-dialog");
@@ -54,27 +83,90 @@ function wireUI() {
         dialog.close("delete");
       };
     }
-    dialog.querySelector(".delete-fsm-message").textContent =
-      'Delete “' + fsm.name + '”? This cannot be undone.';
+    var deletingAll = ids.length === Workspace.list().length;
+    dialog.querySelector(".delete-fsm-message").textContent = ids.length === 1
+      ? 'Delete “' + fsms[0].name + '”? This cannot be undone.'
+      : "Delete " + ids.length + " selected FSMs? This cannot be undone." +
+        (deletingAll ? " An empty FSM will remain in the workspace." : "");
+    dialog.querySelector('[data-action="delete"]').textContent =
+      ids.length === 1 ? "Delete FSM" : "Delete " + ids.length + " FSMs";
     dialog.onclose = function () {
       if (dialog.returnValue !== "delete") return;
       // The sidebar may have changed while the confirmation was open.
-      if (!Workspace.list().some(function (item) { return item.id === fsm.id; })) return;
-      var wasActive = fsm.id === Workspace.getActiveId();
-      Workspace.remove(fsm.id);
-      if (wasActive) {
+      var existingIds = new Set(Workspace.list().map(function (item) { return item.id; }));
+      var idsToRemove = ids.filter(function (id) { return existingIds.has(id); });
+      if (!idsToRemove.length) return;
+      var activeWasRemoved = idsToRemove.indexOf(Workspace.getActiveId()) >= 0;
+      Workspace.removeMany(idsToRemove);
+      selectedFsmIds.clear();
+      renderSidebar();
+      if (activeWasRemoved) {
         restoreBackup();
         History.reset(snapshotJSON());
         draw();
       }
+      showToast("Deleted " + idsToRemove.length + (idsToRemove.length === 1 ? " FSM" : " FSMs"));
       updateTitle();
     };
     dialog.showModal();
   }
 
+  function deleteFsm(fsm) {
+    deleteFsms([fsm]);
+  }
+
+  function toggleFsmSelection(id) {
+    if (selectedFsmIds.has(id)) selectedFsmIds.delete(id);
+    else selectedFsmIds.add(id);
+    renderSidebar();
+  }
+
+  function createExample(example) {
+    flushHistory();
+    saveBackup();
+    try {
+      var id = Workspace.createWithData(example.name, example.data);
+      selectedFsmIds.clear();
+      setSidebarTab("your");
+      Workspace.switchTo(id);
+      restoreBackup();
+      History.reset(snapshotJSON());
+      draw();
+      updateTitle();
+      showToast("Added example: " + example.name);
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  }
+
+  function generateRegexExample(example) {
+    var regexInput = document.getElementById("automata-regex");
+    var modeSelect = document.getElementById("automata-regex-mode");
+    var labelModeSelect = document.getElementById("automata-regex-label-mode");
+    if (!regexInput || typeof automataGenerateRegex !== "function") {
+      showToast("Regex examples are unavailable.", "error");
+      return;
+    }
+    if ((example.states > 64 || example.transitions > 256) &&
+      !confirm("This example may create a large diagram (" + example.states + " states and " +
+        example.transitions + " transitions). Continue?")) return;
+    var syntaxSelect = ensureRegexSyntaxSelect();
+    regexInput.value = example.regex;
+    if (modeSelect) modeSelect.value = example.mode || "nfa";
+    if (labelModeSelect) labelModeSelect.value = "lean4";
+    if (syntaxSelect) syntaxSelect.value = "python";
+    selectedFsmIds.clear();
+    setSidebarTab("your");
+    automataGenerateRegex("Example: " + example.name);
+  }
+
   function renderSidebar() {
     var fsms = Workspace.list();
     var activeId = Workspace.getActiveId();
+    var existingIds = new Set(fsms.map(function (fsm) { return fsm.id; }));
+    selectedFsmIds.forEach(function (id) {
+      if (!existingIds.has(id)) selectedFsmIds.delete(id);
+    });
 
     // rebuild list
     while (sidebarList.firstChild)
@@ -82,15 +174,23 @@ function wireUI() {
 
     fsms.forEach(function (fsm) {
       var li = document.createElement("li");
-      li.className = fsm.id === activeId ? "active" : "";
+      var selected = selectedFsmIds.has(fsm.id);
+      li.className = (fsm.id === activeId ? "active " : "") + (selected ? "multi-selected" : "");
+      li.onclick = function (event) {
+        if (event.ctrlKey || event.metaKey) {
+          toggleFsmSelection(fsm.id);
+          return;
+        }
+        switchToFsm(fsm.id);
+      };
 
-      var name = document.createElement("span");
+      var name = document.createElement("button");
+      name.type = "button";
       name.className = "name";
       name.textContent = fsm.name;
       name.title = fsm.name;
-      name.onclick = function () {
-        switchToFsm(fsm.id);
-      };
+      name.setAttribute("aria-pressed", String(selected));
+      if (fsm.id === activeId) name.setAttribute("aria-current", "true");
       name.ondblclick = function (e) {
         e.stopPropagation();
         promptRename(fsm);
@@ -119,6 +219,47 @@ function wireUI() {
       li.appendChild(delBtn);
       sidebarList.appendChild(li);
     });
+
+    var allSelected = fsms.length > 0 && selectedFsmIds.size === fsms.length;
+    selectAllBtn.textContent = allSelected ? "Clear selection" : "Select all";
+    deleteSelectedBtn.disabled = selectedFsmIds.size === 0;
+    deleteSelectedBtn.textContent = selectedFsmIds.size
+      ? "Delete selected (" + selectedFsmIds.size + ")"
+      : "Delete selected";
+
+    while (exampleList.firstChild) exampleList.removeChild(exampleList.firstChild);
+    (typeof FSM_EXAMPLES === "undefined" ? [] : FSM_EXAMPLES).forEach(function (example) {
+      var li = document.createElement("li");
+      var name = document.createElement("span");
+      name.className = "name";
+      name.textContent = example.name;
+      name.title = example.description || example.name;
+      var useBtn = document.createElement("button");
+      useBtn.className = "icon";
+      useBtn.style.opacity = "0.75";
+      useBtn.title = "Add an editable copy to Your FSMs";
+      useBtn.textContent = "+";
+      useBtn.onclick = function () { createExample(example); };
+      li.appendChild(name);
+      li.appendChild(useBtn);
+      exampleList.appendChild(li);
+    });
+    (typeof FSM_REGEX_EXAMPLES === "undefined" ? [] : FSM_REGEX_EXAMPLES).forEach(function (example) {
+      var li = document.createElement("li");
+      var name = document.createElement("span");
+      name.className = "name";
+      name.textContent = example.name;
+      name.title = example.regex;
+      var useBtn = document.createElement("button");
+      useBtn.className = "icon";
+      useBtn.style.opacity = "0.75";
+      useBtn.title = "Generate an FSM from this Pyformlang PythonRegex";
+      useBtn.textContent = "+";
+      useBtn.onclick = function () { generateRegexExample(example); };
+      li.appendChild(name);
+      li.appendChild(useBtn);
+      exampleList.appendChild(li);
+    });
   }
 
   function updateTitle() {
@@ -131,15 +272,190 @@ function wireUI() {
     redoBtn.disabled = !History.canRedo();
   }
 
+  var pendingWorkspaceArchive = null;
+  var selectedImportMode = "append";
+  var workspaceImportDialog = null;
+  var workspaceReplaceDialog = null;
+
+  function ensureWorkspaceImportDialogs() {
+    if (workspaceImportDialog) return;
+    workspaceImportDialog = document.createElement("dialog");
+    workspaceImportDialog.id = "workspace-import-dialog";
+    workspaceImportDialog.innerHTML =
+      '<p class="workspace-import-message"></p>' +
+      '<div class="workspace-import-options" role="group" aria-label="Import behavior">' +
+      '<button type="button" data-mode="append" aria-pressed="true"><span>Append FSMs</span><span class="workspace-import-check" aria-hidden="true">✓</span><small>Keep existing FSMs and add imported ones.</small></button>' +
+      '<button type="button" data-mode="replace" aria-pressed="false"><span>Replace workspace</span><span class="workspace-import-check" aria-hidden="true" hidden>✓</span><small>Remove existing FSMs and use only the imported ones.</small></button></div>' +
+      '<p class="workspace-import-warning" hidden></p>' +
+      '<div class="delete-fsm-actions"><button type="button" data-action="cancel">Cancel</button>' +
+      '<button type="button" data-action="import">Append FSMs</button></div>';
+    document.body.appendChild(workspaceImportDialog);
+
+    workspaceReplaceDialog = document.createElement("dialog");
+    workspaceReplaceDialog.id = "workspace-replace-dialog";
+    workspaceReplaceDialog.innerHTML =
+      '<p class="delete-fsm-message"></p>' +
+      '<div class="delete-fsm-actions"><button type="button" data-action="cancel">Go back</button>' +
+      '<button type="button" data-action="replace">Replace workspace</button></div>';
+    document.body.appendChild(workspaceReplaceDialog);
+
+    workspaceImportDialog.querySelectorAll("[data-mode]").forEach(function (button) {
+      button.onclick = function () {
+        selectedImportMode = button.getAttribute("data-mode");
+        workspaceImportDialog.querySelectorAll("[data-mode]").forEach(function (option) {
+          var selected = option === button;
+          option.setAttribute("aria-pressed", String(selected));
+          option.querySelector(".workspace-import-check").hidden = !selected;
+        });
+        var warning = workspaceImportDialog.querySelector(".workspace-import-warning");
+        warning.hidden = selectedImportMode !== "replace";
+        var currentCount = Workspace.list().length;
+        warning.textContent = "Replacing permanently removes " + currentCount +
+          (currentCount === 1 ? " current FSM. " : " current FSMs. ") + "This cannot be undone.";
+        workspaceImportDialog.querySelector('[data-action="import"]').textContent =
+          selectedImportMode === "replace" ? "Review replacement…" : "Append FSMs";
+      };
+    });
+    workspaceImportDialog.querySelector('[data-action="cancel"]').onclick = function () {
+      pendingWorkspaceArchive = null;
+      workspaceImportDialog.close("cancel");
+    };
+    workspaceImportDialog.addEventListener("close", function () {
+      if (!workspaceImportDialog.returnValue || workspaceImportDialog.returnValue === "cancel") {
+        pendingWorkspaceArchive = null;
+      }
+    });
+    workspaceReplaceDialog.querySelector('[data-action="cancel"]').onclick = function () {
+      workspaceReplaceDialog.close("cancel");
+    };
+    workspaceReplaceDialog.querySelector('[data-action="replace"]').onclick = function () {
+      performWorkspaceImport("replace");
+    };
+    workspaceImportDialog.querySelector('[data-action="import"]').onclick = function () {
+      if (selectedImportMode === "replace") {
+        var importedCount = pendingWorkspaceArchive && Array.isArray(pendingWorkspaceArchive.fsms)
+          ? pendingWorkspaceArchive.fsms.length
+          : 0;
+        var currentCount = Workspace.list().length;
+        workspaceReplaceDialog.querySelector(".delete-fsm-message").textContent =
+          "Replace " + currentCount + (currentCount === 1 ? " current FSM" : " current FSMs") +
+          " with " + importedCount + (importedCount === 1 ? " imported FSM" : " imported FSMs") +
+          "? This cannot be undone.";
+        workspaceReplaceDialog.returnValue = "";
+        workspaceReplaceDialog.showModal();
+      } else {
+        performWorkspaceImport("append");
+      }
+    };
+  }
+
+  function performWorkspaceImport(mode) {
+    try {
+      if (!pendingWorkspaceArchive) throw new Error("Choose a workspace JSON file first.");
+      var count = Workspace.importAll(pendingWorkspaceArchive, mode);
+      pendingWorkspaceArchive = null;
+      selectedFsmIds.clear();
+      setSidebarTab("your");
+      if (workspaceReplaceDialog.open) workspaceReplaceDialog.close("imported");
+      if (workspaceImportDialog.open) workspaceImportDialog.close("imported");
+      if (mode === "replace") {
+        restoreBackup();
+        History.reset(snapshotJSON());
+        draw();
+        updateTitle();
+      }
+      showToast(mode === "replace"
+        ? "Replaced workspace with " + count + (count === 1 ? " FSM" : " FSMs")
+        : "Imported " + count + (count === 1 ? " FSM; existing FSMs were kept." : " FSMs; existing FSMs were kept."));
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  }
+
+  function openWorkspaceImportDialog(file, archive) {
+    ensureWorkspaceImportDialogs();
+    pendingWorkspaceArchive = archive;
+    selectedImportMode = "append";
+    var importedCount = Array.isArray(archive.fsms) ? archive.fsms.length : 0;
+    workspaceImportDialog.querySelector(".workspace-import-message").textContent =
+      "Import " + importedCount + (importedCount === 1 ? " FSM" : " FSMs") +
+      " from “" + file.name + "”. Choose what to do with your current workspace.";
+    workspaceImportDialog.querySelectorAll("[data-mode]").forEach(function (button) {
+      var selected = button.getAttribute("data-mode") === "append";
+      button.setAttribute("aria-pressed", String(selected));
+      button.querySelector(".workspace-import-check").hidden = !selected;
+    });
+    workspaceImportDialog.querySelector(".workspace-import-warning").hidden = true;
+    workspaceImportDialog.querySelector('[data-action="import"]').textContent = "Append FSMs";
+    workspaceImportDialog.returnValue = "";
+    workspaceImportDialog.showModal();
+  }
+
   newBtn.onclick = function () {
     flushHistory();
     saveBackup();
+    selectedFsmIds.clear();
+    setSidebarTab("your");
     var id = Workspace.create();
     Workspace.switchTo(id);
     restoreBackup();
     History.reset(snapshotJSON());
     draw();
     updateTitle();
+  };
+
+  yourFsmsTab.onclick = function () {
+    setSidebarTab("your");
+  };
+  examplesTab.onclick = function () {
+    setSidebarTab("examples");
+  };
+  selectAllBtn.onclick = function () {
+    var fsms = Workspace.list();
+    if (fsms.length && selectedFsmIds.size === fsms.length) {
+      selectedFsmIds.clear();
+    } else {
+      fsms.forEach(function (fsm) { selectedFsmIds.add(fsm.id); });
+    }
+    renderSidebar();
+  };
+  deleteSelectedBtn.onclick = function () {
+    var selected = Workspace.list().filter(function (fsm) { return selectedFsmIds.has(fsm.id); });
+    deleteFsms(selected);
+  };
+  exportWorkspaceBtn.onclick = function () {
+    try {
+      var archive = Workspace.exportAll();
+      if (!downloadBlob("fsm-workspace.json", JSON.stringify(archive, null, 2), "application/json;charset=utf-8")) {
+        throw new Error("The workspace file could not be downloaded.");
+      }
+      showToast("Exported " + archive.fsms.length + (archive.fsms.length === 1 ? " FSM" : " FSMs"));
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  };
+  importWorkspaceBtn.onclick = function () {
+    importWorkspaceFile.click();
+  };
+  importWorkspaceFile.onchange = function () {
+    var file = importWorkspaceFile.files && importWorkspaceFile.files[0];
+    importWorkspaceFile.value = "";
+    if (!file) return;
+    if (!/\.json$/i.test(file.name)) {
+      showToast("Choose a workspace .json file.", "error");
+      return;
+    }
+    file.text().then(function (text) {
+      var archive;
+      try {
+        archive = JSON.parse(text);
+      } catch (error) {
+        throw new Error("The workspace file is not valid JSON.");
+      }
+      openWorkspaceImportDialog(file, archive);
+    }).catch(function (error) {
+      showToast(error.message || "Could not read the workspace file.", "error");
+    });
   };
 
   undoBtn.onclick = function () {
@@ -218,6 +534,7 @@ function wireUI() {
   });
   History.onChange(updateToolbar);
 
+  setSidebarTab("your");
   renderSidebar();
   updateTitle();
   updateToolbar();
